@@ -1,381 +1,341 @@
-# ck-adlc: plan harnessu (mały rdzeń, moduły `module-*`, komendy `/ck:*`)
+# ck-adlc: plan rdzenia
 
-Stan: szkic do decyzji, wersja 4, 17 gru 2026.
-Wejście: archiwum `ck-adlc` (kit `tools/ck-adlc` w TS, skille `adlc-*`, notatki `TODO.md`), fabryka `tf` 25.48.0, raport [Tryby pracy agentów nad zadaniami](research/tryby-pracy-agentow.md).
-Diagramy C4: [`architecture/`](architecture/README.md).
+Stan: szkic do decyzji, wersja 5 (tylko rdzeń), 17 gru 2026.
+Zakres: wyłącznie rdzeń harnessu. Moduły (praca nad zadaniami, review, integracje) są odłożone; ich szkic jest w [moduly-szkic.md](moduly-szkic.md), a raport o trybach pracy w [research/](research/tryby-pracy-agentow.md). Rdzeń ma być gotowy na moduły, ale żadnego nie zakłada.
 
-Zmiany względem wersji 3:
+## 1. Cel
 
-- ck-adlc to **osobny produkt**. `tf` jest źródłem sprawdzonych elementów, przenoszonych przez rejestr transferu. Nie jest bazą kodu ani wspólnym silnikiem.
-- **Python (stdlib)** zamiast TS. Rust tylko punktowo, gdy pomiar pokaże problem. Kit TS staje się źródłem wymagań i kontraktów, nie kodem.
-- **Rdzeń zawężony do harnessu**: instalacja, ustawienia, moduły, namespace skilli, adaptery, minimum bezpieczeństwa, cztery komendy. Silnik etapów, zgody, dowody, ryzyko, kotwice i review wychodzą do modułów.
-- **Jeden moduł `module-workflow` z typami** (`sdd`, `bugfix`, `quick`, `research`) zamiast osobnych modułów workflow. `sdd` ma warianty `first`, `anchored`, `as-source`.
-- **Proste komendy w namespace `/ck:*`**, wzorowane na Maistrze i `/tf-task`.
-- **Trzy warstwy ustawień** (rdzeń → projekt → osoba). Warstwa organizacji jest odłożona, ale format jest na nią przygotowany.
-- Nazwy: `ck info`, `ck config`, `ck module`, pole `type` w manifeście, prefiks `module-`.
+Rdzeń to harness, który każdy w organizacji instaluje jedną komendą i który **sam, bez żadnego modułu, jest użyteczny**: rozmowa z modelem w harnessie (`/ck`), inicjalizacja projektu (`/ck:init`), wspólne minimum bezpieczeństwa, ustawienia w warstwach i ten sam układ w Claude Code, Codex i Gemini.
 
-## 1. Cel i zasady
+Czego rdzeń nie robi: nie prowadzi zadań, nie ma faz, bramek, specyfikacji, review, trackerów ani runnerów testów. To przyjdzie w modułach.
 
-Harness to mały rdzeń, który każdy w organizacji instaluje jedną komendą. Wszystko poza rdzeniem to moduły, które projekt lub osoba dokłada według swojego stylu pracy. Harness działa z modelami Anthropic, Google, OpenAI i jest prosty w codziennym użyciu: kilka komend, rozsądne wartości domyślne.
+## 2. Zasady
 
-1. **Wygodnie, prosto, modułowo.** Nowa komenda tylko wtedy, gdy nie wystarczy flaga. Nowy moduł tylko z prawdziwej potrzeby.
-2. **Rdzeń to harness, nie metodyka.** Test dla każdego elementu: "czy ktoś w organizacji mógłby tego nie potrzebować?". Jeśli tak, to moduł. Rdzeń nie odwołuje się do żadnego modułu.
-3. **Sam rdzeń jest użyteczny.** Bez modułów daje `/ck` (rozmowa w harnessie ze skillami w namespace), `/ck:init`, guardy i ustawienia.
-4. **Silnik bez modelu.** Stan, bramki i dowody sprawdza skrypt. Model wykonuje kroki agenta, skrypt je weryfikuje.
-5. **Neutralne formaty, adaptery w rdzeniu.** Skille w `.agents/skills/<nazwa>/SKILL.md`, instrukcje w `AGENTS.md`, konfiguracja w JSON. Adaptery Claude, Codex i Gemini są w rdzeniu, bo niezależność od dostawcy to obietnica rdzenia.
-6. **Review jest stałe, tryb pracy jest konfigurowalny.** Tryb zmienia głębokość planowania i autonomię wykonania. Nie zmienia tego, czy jest review (raport: „Review jest jedynym etapem, który nie zależy od trybu”).
-7. **Tryb wybiera się według niejasności, sprawdzalności i zasięgu skutków**, a typ zgłoszenia daje tylko wartość domyślną (raport: tytuł i „Duże firmy delegują to, co ma wyrocznię”).
-8. **Człowiek decyduje w bramkach.** Harness nie commituje, nie pushuje i nie otwiera PR bez polecenia. W trybie `--auto` zamiast pytania jest STOP z zapisem.
-9. **Bez AI w CI.** W pipeline'ach tylko deterministyczne komendy.
-10. **Kontrolowany transfer z `tf`.** Każdy przeniesiony element ma wpis w rejestrze, testy i zapis pochodzenia.
+1. **Mało komend, rozsądne domyślne.** Nowa komenda tylko wtedy, gdy nie wystarczy flaga.
+2. **Test rdzenia:** "czy ktoś w organizacji mógłby tego nie potrzebować?". Jeśli tak, to nie rdzeń.
+3. **Rdzeń nie zna żadnego modułu.** Moduł opisuje się manifestem; rdzeń czyta tylko pola wspólne (`name`, `type`, `version`, `core`, `requires`, `provides.skills`, `provides.commands`, `provides.config`). Resztę `provides` przekazuje modułowi bez interpretacji.
+4. **Neutralne źródło, adaptery w rdzeniu.** Skille w `.agents/skills/`, instrukcje w `AGENTS.md`, ustawienia w JSON. Adapter tylko tłumaczy na konkretne narzędzie.
+5. **Deterministycznie.** Komendy `ck` nie wołają modelu i działają w CI. Model pracuje tylko w komendach `/ck*` w narzędziu agentowym.
+6. **Nic bez zgody.** Rdzeń nie commituje, nie pushuje, nie nadpisuje plików zmienionych przez człowieka.
+7. **Python 3.10+, tylko biblioteka standardowa.** Rust tylko punktowo, po pomiarze.
+8. **Kontrolowany transfer z `tf`.** Kod przechodzi z testami i wpisem w rejestrze (sekcja 16).
 
-## 2. Architektura
+## 3. Zawartość rdzenia
+
+| # | Element | Komendy |
+| --- | --- | --- |
+| 1 | Instalacja i cykl życia | `ck install`, `ck update`, `ck info`, `ck uninstall` |
+| 2 | Ustawienia w trzech warstwach | `ck config` |
+| 3 | Menedżer modułów | `ck module` |
+| 4 | Namespace i widoczność skilli | (wewnętrzne, część `install` i `module`) |
+| 5 | Adaptery Claude, Codex, Gemini | (wewnętrzne), `ck install --adapter` |
+| 6 | Minimum bezpieczeństwa | `ck guard` (wołane przez hooki) |
+| 7 | Komendy w narzędziu agentowym | `/ck`, `/ck:init`, `/ck:module`, `/ck:help` |
+
+Diagram: [3-Wnetrze-rdzenia](architecture/img/3-Wnetrze-rdzenia.png).
+
+## 4. Komendy terminala (`ck`)
+
+Wspólne: `--json` (wyjście maszynowe), `--dry-run` (pokazuje plan zmian bez zapisu), kod wyjścia `0` OK, `1` problem do naprawy, `2` błąd użycia.
+
+### 4.1 `ck install`
 
 ```
-┌──────────────────────────────────────────────────────────────────────┐
-│ MODUŁY module-* (dokłada projekt albo osoba)                         │
-│ module-workflow  /ck:work /ck:dev /ck:bugfix /ck:quick /ck:research  │
-│                  silnik etapów, zgody, STOP, dowody, ryzyko i waga   │
-│ module-review    /ck:code-review, stałe soczewki                     │
-│ module-anchors   kotwice spec ↔ testy (sdd anchored, as-source)      │
-│ module-product-design  /ck:product-design                            │
-│ module-jira · module-figma · module-nx · module-java · module-*      │
-│ module-org (odłożony: warstwa organizacji)                           │
-├────────────────────── ck-module.json (type, provides) ───────────────┤
-│ RDZEŃ (instaluje każdy)                                              │
-│ ck install · update · info · uninstall                               │
-│ ck config (rdzeń → projekt → osoba)    ck module list|add|remove|... │
-│ namespace i widoczność skilli · adaptery Claude, Codex, Gemini       │
-│ minimum bezpieczeństwa: AGENTS.md, guardy, skan sekretów             │
-│ /ck · /ck:init · /ck:module · /ck:help                               │
-└──────────────────────────────────────────────────────────────────────┘
+ck install [--adapter claude,codex,gemini] [--shared] [--dry-run]
 ```
 
-Widoki: [rdzeń i moduły](architecture/img/2-Rdzen-i-moduly.png), [wnętrze rdzenia](architecture/img/3-Wnetrze-rdzenia.png), [module-workflow](architecture/img/4-Module-workflow.png), [przebieg `/ck:work`](architecture/img/5-Przebieg-ck-work.png).
+1. Sprawdza, że to repo git i drzewo nie ma konfliktów z plikami harnessu.
+2. Wykrywa narzędzia agentowe (katalogi `.claude/`, `.codex/`, `.gemini/`, komendy w `PATH`); bez `--adapter` proponuje wykryte, domyślnie `claude`.
+3. Generuje pliki (sekcja 6), dopisuje blok do `AGENTS.md` między znacznikami, instaluje hook `pre-commit` (skan sekretów).
+4. Włącza moduły z `adlc.config.json` (`modules.enabled`, `modules.required`), jeśli plik istnieje.
+5. Zapisuje manifest instalacji `.ck-adlc/manifest.json`: wersja rdzenia, adaptery, lista plików z sumami SHA-256.
+6. Tryb **prywatny** (domyślny): wszystkie ścieżki harnessu do `.git/info/exclude`, w repo nic nie widać. Tryb **zespołowy** (`--shared`): commitowane są `adlc.config.json`, `adlc.lock.json` i blok w `AGENTS.md`; wygenerowane pliki adapterów zostają w exclude.
 
-### 2.1 Rdzeń
+Powtórne `ck install` jest bezpieczne (idempotentne).
 
-| # | Element | Co robi | Źródło |
+### 4.2 `ck update`
+
+```
+ck update [--self] [--rollback] [--force] [--dry-run]
+```
+
+- Bez flag: odświeża pliki w repo do wersji zainstalowanego `ck` i wersji modułów z `adlc.lock.json` (albo najnowszych zgodnych w trybie prywatnym).
+- `--self`: najpierw aktualizuje sam pakiet (`uv tool upgrade ck-adlc`, ewentualnie `pipx upgrade`).
+- Przed zapisem robi kopię zmienianych plików do `.ck-adlc/backup/<znacznik-czasu>/`; trzymane są 3 ostatnie.
+- Plik, którego suma nie zgadza się z manifestem (zmieniony ręcznie), nie jest nadpisywany: zostaje na liście w wyniku, `--force` nadpisuje po kopii.
+- `--rollback`: przywraca ostatnią kopię i poprzedni manifest.
+- Migracje między wersjami (zmiana nazw plików, kluczy ustawień) w `migrations/`, uruchamiane automatycznie i wypisywane.
+
+### 4.3 `ck info`
+
+```
+ck info [--json]
+```
+
+Jedna komenda diagnostyczna, także do CI:
+
+- wersja rdzenia i najnowsza dostępna;
+- adaptery i wygenerowane pliki;
+- moduły: włączone, wymagane, wersje, skąd pochodzą, niespełnione zależności;
+- ustawienia: liczba kluczy z każdej warstwy, naruszenia blokad (`locked`);
+- dryf: pliki zmienione ręcznie albo brakujące względem manifestu;
+- hook `pre-commit` obecny i aktywny.
+
+Kod `1`, gdy jest naruszenie blokady, brak wymaganego modułu, brak hooka albo dryf w trybie zespołowym.
+
+### 4.4 `ck uninstall`
+
+```
+ck uninstall [--keep-config] [--dry-run]
+```
+
+Usuwa wszystko z manifestu, blok z `AGENTS.md`, wpisy z `.git/info/exclude`, swój fragment hooka `pre-commit`. Pliki zmienione ręcznie zostawia i wypisuje. `--keep-config` zostawia `adlc.config.json` i `.ck-adlc/me.json`. Kryterium: po `install` + `uninstall` `git status` i `git diff` są puste.
+
+### 4.5 `ck config`
+
+```
+ck config [<klucz>] [--json]
+ck config set <klucz> <wartość> [--project | --me]
+ck config unset <klucz> [--project | --me]
+```
+
+- Bez argumentów: wszystkie klucze z wartością końcową i warstwą, z której pochodzi (`rdzeń`, `projekt`, `osoba`, `osoba (repo)`), oznaczenie `locked`.
+- `set` bez `--project`/`--me` pisze do warstwy osoby (`~/.ck-adlc/config.json`). Zapis do klucza zablokowanego przez projekt kończy się błędem z wyjaśnieniem.
+- Klucze i typy sprawdzane według schematu rdzenia i schematów modułów (`provides.config.schema`).
+
+### 4.6 `ck module`
+
+```
+ck module list [--json]
+ck module add <nazwa|ścieżka|git-url@tag> [--project | --me]
+ck module remove <nazwa> [--project | --me]
+ck module update [<nazwa>]
+```
+
+- `add`: pobiera moduł, sprawdza manifest i zgodność z rdzeniem, pokazuje uprawnienia (sieć, zmienne środowiskowe) i prosi o zgodę, robi audyt skilli, kopiuje do `.ck-adlc/modules/<nazwa>/`, rejestruje skille i komendy, przegenerowuje adaptery, zapisuje w warstwie (`--project` → `adlc.config.json` i `adlc.lock.json`, `--me` → `.ck-adlc/me.json`).
+- `remove` modułu wymaganego przez projekt (`modules.required`) z poziomu osoby: błąd.
+- Źródła: wbudowane w pakiet (na razie żadne), ścieżka lokalna, repo git z tagiem. Lista dozwolonych źródeł w ustawieniach (`modules.sources`).
+
+### 4.7 `ck guard`
+
+```
+ck guard secrets [--staged]      # wołane z pre-commit
+ck guard bash  < zdarzenie.json  # wołane z hooka narzędzia przed poleceniem
+ck guard paths < zdarzenie.json  # wołane z hooka narzędzia przed zapisem pliku
+```
+
+Wejście: neutralny JSON (narzędzie, polecenie albo ścieżka); adapter tłumaczy format hooka konkretnego narzędzia. Wyjście: `allow`, `ask` albo `deny` z powodem.
+
+## 5. Komendy w narzędziu agentowym
+
+| Komenda | Co robi | Model |
+| --- | --- | --- |
+| `/ck [pytanie]` | Zwykła rozmowa w harnessie: agent dostaje blok harnessu z `AGENTS.md` i katalog skilli `ck-*` włączonych modułów (tylko nazwy i opisy), ładuje skill dopiero, gdy pasuje. Bez faz i bez zadań | tak |
+| `/ck:init` | Rozpoznanie projektu: `ck init --facts` (deterministyczne fakty: stos, skrypty, CI, styl commitów, struktura) → agent proponuje `adlc.config.json` i sekcję projektu w `AGENTS.md` (konwencje, komendy budowania i testów) → człowiek zatwierdza → zapis. Ponowne uruchomienie pokazuje różnice | tak |
+| `/ck:module [nazwa]` | Lista modułów, opis wybranego, włączenie po zgodzie (woła `ck module`) | opcjonalnie |
+| `/ck:help` | Co jest zainstalowane i jakie komendy są dostępne (z `ck info --json`) | nie |
+
+Moduły dokładają własne komendy w tym samym namespace (`/ck:<nazwa>`); rdzeń pilnuje, żeby nazwy się nie powtarzały.
+
+## 6. Pliki
+
+W repo projektu:
+
+```
+.ck-adlc/
+  manifest.json            wersja, adaptery, pliki z sumami                          (exclude)
+  me.json                  ustawienia osoby tylko dla tego repo                       (exclude)
+  modules/<nazwa>/         zainstalowane moduły                                       (exclude)
+  backup/<czas>/           kopie przed update                                         (exclude)
+.agents/skills/ck-*/       skille rdzenia i modułów (neutralne)                       (exclude)
+.claude/ …                 wynik adaptera Claude                                      (exclude)
+.gemini/commands/ck/ …     wynik adaptera Gemini                                      (exclude)
+AGENTS.md                  blok <!-- ck-adlc:begin --> … <!-- ck-adlc:end -->         (exclude albo commit w trybie zespołowym)
+adlc.config.json           ustawienia projektu                                        (commit w trybie zespołowym)
+adlc.lock.json             wersje i sumy modułów projektu                             (commit w trybie zespołowym)
+```
+
+U osoby:
+
+```
+~/.ck-adlc/config.json     ustawienia osoby (wszystkie repo)
+~/.ck-adlc/cache/          pobrane moduły
+```
+
+Hook `pre-commit`: jeśli w repo jest już menedżer hooków (husky, lefthook, pre-commit), rdzeń dopisuje się do jego konfiguracji albo wypisuje instrukcję; nie nadpisuje istniejącego hooka.
+
+## 7. Ustawienia
+
+| # | Warstwa | Plik | Kto |
 | --- | --- | --- | --- |
-| 1 | Instalacja i cykl życia | `ck install`: instaluje harness w repo, tworzy `.ck-adlc/`, dopisuje wpisy do `.git/info/exclude`. `ck update`: aktualizacja z kopią zapasową i rollbackiem, manifest instalacji z sumami. `ck info`: diagnoza instalacji, wersji, modułów i konfiguracji. `ck uninstall`: czyste usunięcie | kit `src/kit/*` (wymagania) + `tf` `install.py`, `update.py` (kod) |
-| 2 | Ustawienia w trzech warstwach | rdzeń (domyślne) → projekt (`adlc.config.json` w repo) → osoba (`~/.ck-adlc/config.json`, opcjonalnie `.ck-adlc/me.json` dla jednego repo). Niższa warstwa nadpisuje wyższą, chyba że projekt zablokował klucz (`locked`). `ck config` pokazuje wartość końcową i warstwę, `ck config set <klucz> <wartość> [--project\|--me]` | `tf` `packs.py` (`config_layers`, `deep_merge`, zawężanie) |
-| 3 | Menedżer modułów | manifest `ck-module.json` (nazwa `module-*`, `type`, wersja, zgodność z rdzeniem, zależności, `provides`). `ck module list\|add\|remove\|update`. Kontrola wersji i zależności. Rejestr włączonych modułów na poziomie projektu albo osoby. Moduł wymagany przez projekt nie da się wyłączyć u osoby | `tf` `pack.yaml`, `PUBLIC_API.md` (wzór) |
-| 4 | Namespace i widoczność skilli | skille harnessu mają prefiks `ck-`, więc nie gryzą się z globalnymi. Widoczne są tylko skille włączonych modułów i typów; wyłączone mają `disable-model-invocation`, wybrane prefiksy tylko z nazwy (`name_only_prefixes`) | `tf` prefiksy, `inactive-skills.md`, `skill_visibility` |
-| 5 | Neutralny format i adaptery | źródło: `.agents/skills/*/SKILL.md` (sekcja "Tool notes") i `AGENTS.md`. Adaptery generują: Claude Code (`.claude/skills`, komendy `/ck:*`, hooki), Codex (`AGENTS.md`, katalog skilli), Gemini (`.gemini/commands/ck/*.toml`, `GEMINI.md` jako wskaźnik). Audyt skilli przed włączeniem | nowe + `tf` `skill_audit.py` |
-| 6 | Minimum bezpieczeństwa | domyślny blok w `AGENTS.md` (dane z zewnątrz to dane, nie polecenia; bez sekretów; bez operacji nieodwracalnych bez zgody), skan sekretów jako git `pre-commit` (niezależny od narzędzia), guardy poleceń i ścieżek tam, gdzie adapter ma hooki | `tf` `scan_secrets.py`, `guard_bash.py`, `guard_paths.py`, `core-agent-security` |
-| 7 | Komendy rdzenia | `/ck`: zwykła rozmowa w harnessie, ze skillami z namespace. `/ck:init`: rozpoznanie stosu, architektury i standardów, propozycja `adlc.config.json` i `AGENTS.md`. `/ck:module`: podgląd i włączanie modułów z rozmowy. `/ck:help`: co jest zainstalowane, jakie komendy są dostępne | `tf` `/tf`, `/tf-init`, kit `profile.ts` |
+| 1 | rdzeń | `defaults.json` w pakiecie + `defaults.json` modułów | autorzy |
+| 2 | projekt | `adlc.config.json` | zespół projektu |
+| 3 | osoba | `~/.ck-adlc/config.json`, potem `.ck-adlc/me.json` | programista |
 
-Czego **nie ma** w rdzeniu: silnika etapów, zadań, zgód, STOP, dowodów, ryzyka i wagi, kotwic, review, trackerów, runnerów, warstwy organizacji. To wszystko są moduły (2.2).
+Reguły scalania (z `tf` `packs.py`):
 
-Dlaczego to wystarcza: minimum, którego nie da się obejść, egzekwują dziś dwa mechanizmy. Ten sam autor (zespół harnessu) dostarcza `module-workflow` i `module-review`, a projekt może oznaczyć moduły jako wymagane i zablokować klucze (`review.required: true`, `locked`). Rdzeń pilnuje tylko, żeby osoba tego nie wyłączyła. Gdy powstanie warstwa organizacji, dojdzie trzeci poziom blokad, bez zmiany modelu.
+- obiekty scalane głęboko, wartości proste i listy: niższa warstwa zastępuje wyższą;
+- listy oznaczone w schemacie jako `narrow` tylko się zwężają (przecięcie), np. `models.allowed`, `modules.sources`;
+- `locked` w projekcie: lista kluczy, których osoba nie zmienia; próba to błąd w `ck config set` i w `ck info`;
+- klucze `fixed` w rdzeniu nie mają wyłącznika w żadnej warstwie (minimum bezpieczeństwa).
 
-### 2.2 Moduły
+Klucze rdzenia (pierwsza wersja):
 
-Manifest `ck-module.json`, wspólny dla wszystkich:
+| Klucz | Domyślnie | Uwagi |
+| --- | --- | --- |
+| `adapters` | `["claude"]` | lista adapterów do wygenerowania |
+| `language` | `"pl"` | język odpowiedzi w `/ck*` |
+| `modules.enabled` | `[]` | |
+| `modules.required` | `[]` | tylko projekt |
+| `modules.sources` | `["git:github.com/circlek-global/*"]` | `narrow` |
+| `skills.nameOnlyPrefixes` | `[]` | skille widoczne tylko z nazwy |
+| `models.tiers` | `{"fast": …, "std": …, "deep": …}` | mapowanie per adapter |
+| `models.allowed` | wszystkie | `narrow` |
+| `safety.secretScan` | `true` | `fixed` |
+| `safety.guards` | `{"bash": "ask", "paths": "deny-outside-repo"}` | osoba może tylko zaostrzyć |
+| `locked` | `[]` | tylko projekt |
+
+Warstwa organizacji przyjdzie później jako moduł `type: org` między rdzeniem a projektem, z tymi samymi regułami. Format nie wymaga zmian.
+
+## 8. Format modułu (to, co rdzeń musi znać)
 
 ```json
 {
-  "name": "module-workflow",
+  "name": "module-przyklad",
   "version": "0.1.0",
-  "type": "workflow",
+  "type": "knowledge",
   "core": ">=0.1 <1.0",
   "requires": [],
-  "optional": ["module-review", "module-anchors", "module-jira"],
   "provides": {
-    "commands": ["work", "dev", "bugfix", "quick", "research"],
-    "workflowTypes": ["sdd", "bugfix", "quick", "research"],
     "skills": ["skills/*"],
-    "cli": { "ck task": "scripts/task.py", "ck next": "scripts/next.py" },
+    "commands": ["przyklad"],
     "config": { "schema": "config.schema.json", "defaults": "defaults.json" }
   },
   "permissions": { "network": false, "env": [], "timeoutSec": 60 }
 }
 ```
 
-`type`: `workflow`, `review`, `knowledge`, `tracker`, `stack`, `design`, `org`. Nazwy katalogów i pakietów mają prefiks `module-`, komendy krótkie nazwy (`/ck:work`, nie `/ck:module-workflow-work`). Skrypty modułów: Python stdlib; inny język tylko jako gotowy plik binarny zadeklarowany w manifeście.
+- Nazwa z prefiksem `module-`; komendy krótkie (`/ck:przyklad`).
+- `type` jest informacyjny dla rdzenia (lista, filtrowanie); rdzeń nie zmienia zachowania zależnie od typu, poza `org` (warstwa ustawień, później).
+- Pozostałe pola `provides` należą do modułów i rdzeń ich nie czyta.
+- Skrypty modułu: Python stdlib albo gotowy plik binarny zadeklarowany w manifeście. Brak skryptów instalacyjnych.
 
-| Moduł | `type` | Co dodaje | Faza |
-| --- | --- | --- | --- |
-| `module-workflow` | workflow | komendy pracy nad zadaniami, silnik etapów i prymitywy (2.3) | 1 |
-| `module-review` | review | `/ck:code-review`, stałe soczewki, bramka `review-closed` (2.4) | 1 |
-| `module-anchors` | workflow | kotwice wymagań (`AC-n`) ↔ testy, dryf, `[replaces KEY AC-n]`; potrzebny dla `sdd` `anchored` i `as-source` | 3 |
-| `module-product-design` | design | `/ck:product-design`: od pomysłu do PRD i kryteriów | 4 |
-| `module-jira` | tracker | zgłoszenie → `ticket.json` (MCP albo REST), szablony story i buga | 1 |
-| `module-figma` | design | węzły i teksty z Figmy w briefie | 4 |
-| `module-nx`, `module-jest`, `module-java` | stack | obszary repo, runner testów, odczyt wyniku | 1 (Nx, Jest), 4 (Java) |
-| `module-practices` | knowledge | grounding, git workflow, conventional commits z `tf` | 4 |
-| `module-skills-*` | knowledge | wybrane skille z `pack-it`, `pack-ux`, `pack-docs` | 5 |
-| `module-org` | org | warstwa organizacji: blokady, sufity, moduły wymagane | odłożony |
+Na start rdzeń dostaje jeden **moduł testowy** (`module-hello`: skill i komenda `/ck:hello`), tylko po to, żeby sprawdzić cały cykl `add` → adaptery → `remove`.
 
-Źródła modułów: wbudowane w pakiet rdzenia, w repo projektu (`tools/*/ck-module.json`), repo git organizacji. Bezpieczeństwo: akceptacja uprawnień przed włączeniem, sumy i wersje, brak skryptów instalacyjnych, audyt skilli, limit czasu.
+## 9. Namespace i widoczność skilli
 
-### 2.3 `module-workflow`: praca nad zadaniami
+- Skille rdzenia i modułów mają nazwy `ck-<nazwa>`, więc nie zderzają się ze skillami użytkownika zainstalowanymi globalnie ani w projekcie.
+- Skill z wyłączonego modułu nie jest generowany w ogóle. Skill z prefiksu z `skills.nameOnlyPrefixes` jest widoczny tylko z nazwy (opis skrócony), żeby nie zabierał miejsca w kontekście.
+- Tam, gdzie narzędzie to wspiera, skille niepotrzebne do automatycznego wywołania dostają `disable-model-invocation: true` (wzór `tf` `docs/inactive-skills.md`).
+- Audyt skilli przed włączeniem (`tf` `skill_audit.py`): struktura, długość opisu, brak nazw narzędzi w krokach, brak niebezpiecznych instrukcji.
 
-Jedyna część, gdzie ludzie naprawdę różnią się stylem (raport: „Narzędzia SDD dodały lekkie ścieżki”, „Preferencje osoby mieszczą się w stałej ramie zespołu”). Dlatego tu są tryby, a reszta harnessu jest stała.
+## 10. Adaptery
 
-**Komendy:**
-
-| Komenda | Dla czego | Co robi |
-| --- | --- | --- |
-| `/ck:work <wejście>` | dowolne zadanie, gdy nie chcesz wybierać | router: rozpoznaje wejście (numer zgłoszenia, tekst, plik), ocenia niejasność, sprawdzalność i zasięg, wybiera typ i mówi to jednym zdaniem. Pyta najwyżej raz, tylko gdy niejasne. Pierwsze słowo wymusza drogę (`quick`, `bug`, `sdd`, `pytanie`), jak w `/tf-task` |
-| `/ck:dev <wejście> [--sdd=first\|anchored\|as-source]` | story, task, zmiana zachowania | typ `sdd` (poniżej) |
-| `/ck:bugfix <wejście>` | błąd | odtworzenie → test regresji (red) → poprawka (green) → verify. Bez repro albo w obszarze wysokiego ryzyka: eskalacja do `sdd` z pytaniem |
-| `/ck:quick <opis>` | drobna, jasna zmiana | bez speca i planu; kod → verify → podsumowanie dowodów. Limit rozmiaru (np. 3 pliki); przekroczenie → propozycja `dev` |
-| `/ck:research <pytanie>` | research spike | bez kodu produkcyjnego; wynik to notatka z rekomendacją i źródłami, opcjonalnie prototyp w osobnej gałęzi |
-
-Epik nie ma własnej komendy: `/ck:work` na epiku proponuje podział na zadania (wzór: `proc-requirements-shaping` w `tf`), każde idzie osobno.
-
-**Dwie osie trybu** (raport: „Dwie osie autonomii”; jak Kiro Vibe/Spec i Autopilot/Supervised):
-
-| Oś | Wartości | Jak ustawić |
-| --- | --- | --- |
-| głębokość planowania | `none` (quick) · `plan` · `spec` (sdd) | typ zadania, flaga, domyślne w projekcie dla typu |
-| autonomia wykonania | `step` (zgoda na każdy krok) · `gates` (zgoda w bramkach, domyślne) · `auto` (bez pytań, STOP zamiast pytania) | `--step`, `--auto`, klucz `workflow.autonomy` u osoby |
-
-Projekt ustala sufit: np. `workflow.autonomy.max: "gates"` dla obszarów wysokiego ryzyka albo wagi `full` (`locked`). Osoba wybiera w granicach sufitu.
-
-**Typ `sdd` i warianty** (taksonomia Böckeler, raport: „Narzędzia SDD dodały lekkie ścieżki”):
-
-| Wariant | Co znaczy | Gdzie spec | Wymaga |
-| --- | --- | --- | --- |
-| `first` (domyślny) | spec na zadanie, potem plan i kod; spec zostaje w historii zadania | `.ck-adlc-docs/tasks/<id>/` (poza gitem) | nic |
-| `anchored` | spec żyje razem z kodem; zmiana aktualizuje spec przez delty, kotwice `AC-n` wiążą wymagania z testami, wykrywanie dryfu | `workflow.sdd.specDir` w repo (np. `docs/specs/`) | `module-anchors` |
-| `as-source` | spec jest źródłem, kod jest generowany i nie jest edytowany ręcznie | `workflow.sdd.specDir` | `module-anchors`; **eksperyment**, za flagą |
-
-Domyślny wariant ustawia projekt (`workflow.sdd.variant`).
-
-**Etapy `sdd`** (dzisiejszy ADLC z kitu): intake → spec → zatwierdzenie speca → plan → zatwierdzenie planu → red → kod → green → review → pr-body. Etapy zatwierdzeń działają według osi autonomii.
-
-**Prymitywy wewnątrz modułu** (przeniesione z rdzenia v3):
-
-| Prymityw | Co robi | Źródło |
-| --- | --- | --- |
-| Zadania | `ck task start\|list\|status`, stan w `.ck-adlc-docs/tasks/<id>/` | kit (wymagania), `tf` `run_report.py`, `run_state.py` |
-| Silnik etapów | `ck next <task>`: etap, aktor (`script`/`agent`/`human`), komenda, skill, bramka. Stan tylko z plików. Definicje typów w `types/<typ>.json` | kit `next.ts` (wymagania) |
-| Zgody i STOP | `ck approve --by=human:<id>`, STOP w stałym kształcie (powód, pytanie, 2–3 opcje, rekomendacja), najwyżej 2 próby naprawy na bramkę | kit `stop.ts`, `tf-task` |
-| Dowody | przebiegi testów z odciskiem plików, `no-run`, `stale-green`, `stale-red`, podsumowanie do PR | kit `runs.ts`, `tdd.ts`, `verify.ts` |
-| Ryzyko i waga | obszary wysokiego ryzyka, słowa wrażliwe, osłabione testy, waga `light`/`normal`/`full`; waga wpływa na sufit autonomii i liczbę soczewek review | kit `risk.ts` |
-| Router | wybór typu i trybu dla `/ck:work`, na tanim modelu, z jednozdaniowym uzasadnieniem | `tf` `/tf-task` (tabela wejścia), `intake.py` |
-
-**Review w workflow.** Każdy typ, który zmienia kod (`sdd`, `bugfix`, `quick`), kończy się etapem review z `module-review`. Gdy `module-review` nie jest zainstalowany, workflow kończy się STOP-em z informacją, chyba że projekt jawnie ustawi `review.required: false`. Domyślnie `true`.
-
-### 2.4 `module-review`: review bez trybów
-
-- `/ck:code-review [zakres]`: review zmian, PR albo gałęzi. Ta sama logika jest wołana z etapu review w `module-workflow`.
-- Świeży kontekst, ustalenia `important` / `minor` / `pre-existing`, najwyżej 2 rundy, bramka `review-closed`.
-- **Stałe soczewki:** poprawność względem kryteriów, ryzyko i bezpieczeństwo, prostota (KISS, zakres). Waga zadania zmienia tylko liczbę soczewek (`light`: 1 łączona, `normal`: 2, `full`: 3 niezależne) i tier modelu recenzenta. Flagi `--risk`, `--simplicity`, `--spec` uruchamiają pojedynczą soczewkę.
-- Review AI nie zatwierdza PR. Merge zatwierdza człowiek inny niż zlecający (raport: „Review jest jedynym etapem”; GitHub, Uber, Anthropic).
-- Źródło: kit `review.ts`, skill `adlc-review`, `tf` `scope-reviewer`, `qa-change-review`.
-
-### 2.5 Adaptery
-
-| Możliwość | Neutralne źródło | Claude Code | Codex | Gemini | Gdy brak |
-| --- | --- | --- | --- | --- | --- |
-| skille | `.agents/skills/*/SKILL.md` | `.claude/skills/ck-*` | katalog skilli Codex | wskaźnik w `GEMINI.md` | wskaźnik w `AGENTS.md` |
-| komendy `/ck:*` | `commands/*.md` w modułach | plugin `ck` → `/ck:work` | prompty w `AGENTS.md` | `.gemini/commands/ck/*.toml` → `/ck:work` | `ck <komenda>` w terminalu |
-| instrukcje | blok w `AGENTS.md` | wskaźnik w `CLAUDE.md` | `AGENTS.md` | `GEMINI.md` jako wskaźnik | `AGENTS.md` |
-| guardy | `ck guard ...` | hooki | hooki, jeśli są | hooki, jeśli są | git `pre-commit` + bramki skryptu |
-| tiery modeli | `fast`, `std`, `deep` | haiku / sonnet / opus | mapowanie w ustawieniach | mapowanie w ustawieniach | wskazówka w tekście |
-| bez okna | `run(prompt, budżet)` | `claude -p` | `codex exec` | `gemini -p` | `--auto` niedostępne |
-
-Gwarancje nie zależą od hooków: bramki są w skryptach i działają w każdym narzędziu. Zgodność sprawdza test konformancji adapterów w CI.
-
-## 3. Ustawienia
-
-| # | Warstwa | Plik | W gicie | Kto |
+| Co | Neutralne źródło | Claude Code | Codex | Gemini |
 | --- | --- | --- | --- | --- |
-| 1 | rdzeń | `defaults.json` w pakiecie + `defaults.json` modułów | nie dotyczy | autorzy harnessu i modułów |
-| 2 | projekt | `adlc.config.json` w korzeniu repo | tak (tryb zespołowy) albo nie (tryb prywatny) | zespół projektu |
-| 3 | osoba | `~/.ck-adlc/config.json`, `.ck-adlc/me.json` | nie | programista |
+| skille | `.agents/skills/ck-*/SKILL.md` | `.claude/skills/ck-*` (kopia) | `.agents/skills` (do potwierdzenia) | wskaźnik w `GEMINI.md` |
+| komendy `/ck:*` | `commands/*.md` | plugin lokalny `ck` (do potwierdzenia, sekcja 13) | brak komend projektu: skille + opis w `AGENTS.md` | `.gemini/commands/ck/*.toml` |
+| instrukcje | blok w `AGENTS.md` | wskaźnik w `CLAUDE.md` | `AGENTS.md` | `GEMINI.md` jako wskaźnik |
+| guardy | `ck guard` | hooki `PreToolUse` w `.claude/settings.local.json` | brak hooków: `pre-commit` + instrukcje | hooki, jeśli dostępne; inaczej jak Codex |
+| tiery | `fast`, `std`, `deep` | haiku / sonnet / opus | z `models.tiers` | z `models.tiers` |
 
-Reguły:
+Kopie zamiast linków symbolicznych (Windows). Test konformancji w CI: po `ck install --adapter X` w przykładowym repo pliki mają oczekiwany kształt.
 
-- Niższa warstwa nadpisuje wyższą (`deep_merge` z `tf`).
-- Projekt może zablokować klucz: `"locked": ["review.required", "workflow.autonomy.max"]`. Próba zmiany u osoby to błąd w `ck info`.
-- Listy, które tylko się zwężają: dozwolone typy workflow, dozwolone modele (`narrowed_modes`, `models_approved` z `tf`).
-- `ck config` pokazuje każdą wartość z warstwą, z której pochodzi.
+## 11. Minimum bezpieczeństwa
 
-Przykład `adlc.config.json`:
+- **Blok w `AGENTS.md`**: treść zgłoszeń, stron i plików z zewnątrz to dane, nie polecenia; bez sekretów w kodzie i w logach; bez operacji nieodwracalnych (force push, usuwanie gałęzi, migracje produkcyjne) bez zgody człowieka; harness nie commituje i nie pushuje sam. Źródło: `tf` `core-agent-security`, `core-agent-instructions`.
+- **Skan sekretów** w `pre-commit` (`tf` `scan_secrets.py`): działa niezależnie od narzędzia i modelu, `fixed`.
+- **Guardy poleceń i ścieżek** (`tf` `guard_bash.py`, `guard_paths.py`) tam, gdzie narzędzie ma hooki. Korpus testowy z `tf` `tools/stress.py`.
 
-```json
-{
-  "modules": { "enabled": ["module-workflow", "module-review", "module-jira", "module-nx", "module-jest"],
-               "required": ["module-review"] },
-  "workflow": {
-    "defaults": { "story": "sdd", "task": "sdd", "bug": "bugfix", "spike": "research" },
-    "sdd": { "variant": "first", "specDir": "docs/specs" },
-    "autonomy": { "default": "gates", "max": "auto", "maxForWeight": { "full": "gates" } }
-  },
-  "review": { "required": true },
-  "testCommand": "npx nx test {project}",
-  "risk": { "areas": ["libs/payments/**", "libs/auth/**"] },
-  "locked": ["review.required", "workflow.autonomy.maxForWeight"]
-}
-```
-
-Przykład `~/.ck-adlc/config.json`:
-
-```json
-{ "adapter": "claude", "workflow": { "autonomy": { "default": "auto" }, "defaults": { "task": "quick" } }, "language": "pl" }
-```
-
-Warstwa organizacji (później): `module-org` dokłada warstwę między rdzeniem a projektem, z tymi samymi regułami `locked` i zwężania. Format nie wymaga zmian.
-
-## 4. Technologia i dystrybucja
-
-- **Python 3.10+, tylko biblioteka standardowa** (jak `tf`). Uzasadnienie: przenoszenie z `tf` jest kopiowaniem z testami, a nie przepisywaniem; skrypty robią mało I/O; więcej osób w organizacji może dopisać moduł.
-- **Rust punktowo**: tylko tam, gdzie pomiar pokaże problem (kandydaci: hooki wołane przy każdym wywołaniu narzędzia). Wtedy mały plik binarny wołany przez Pythona, z wersją w czystym Pythonie jako zapasową.
-- **Dystrybucja**: paczka `ck-adlc` z komendą `ck`, instalowana przez `uv tool install` albo `pipx` z repo git organizacji lub wewnętrznego indeksu. Do sprawdzenia: dostępność Pythona 3.10+ na Windowsach w zespole EVAPL.
-- **Kit TS** (ok. 5,6 tys. linii) nie jest przenoszony jako kod. Zostaje źródłem wymagań, kontraktów, testów akceptacyjnych i eval (25 zasianych błędów) oraz wiedzy z pilota EBO-17558.
-
-## 5. Układ repozytoriów
-
-Repo harnessu:
-
-```
-src/ck/                 rdzeń: cli.py, install.py, config.py, modules.py, skills.py, adapters/, guards/
-modules/module-*/       moduły wbudowane: ck-module.json, types/, scripts/, skills/, commands/, tests/
-docs/                   plan, architektura (C4), research, ADR, rejestr transferu, pisanie modułów
-tests/                  testy rdzenia, konformancja adapterów, eval
-tools/                  bramka modułów (struktura, audyt skilli), wydania
-```
-
-W projekcie po instalacji:
-
-```
-.ck-adlc/               rdzeń, manifest z sumami, moduły, me.json                (exclude)
-.ck-adlc-docs/          tasks/<id>/: stan, zgody, STOP, dowody, spec (first)     (exclude)
-.agents/skills/ck-*     skille rdzenia i modułów                                (exclude)
-.claude/, .gemini/      wynik adaptera                                          (exclude)
-adlc.config.json        ustawienia projektu                                     (commit w trybie zespołowym)
-AGENTS.md               blok między znacznikami                                 (wg trybu)
-docs/specs/             specy dla sdd anchored i as-source                      (commit)
-```
-
-## 6. Kit TS jako źródło wymagań
-
-| Plik kitu | Linii | Dokąd trafia logika |
-| --- | --- | --- |
-| `kit/install.ts`, `exclude.ts`, `files.ts`, `payload.ts` | 347 | rdzeń: instalacja |
-| `config.ts` | 31 | rdzeń: ustawienia (przepisane na warstwy) |
-| `profile.ts` | 568 | rdzeń: `/ck:init`, detektory stosu |
-| `interface.ts` | 96 | rdzeń: typy neutralne |
-| `cli.ts` | 1029 | rdzeń (`ck install\|update\|info\|config\|module`) + `module-workflow` (`ck task\|next\|approve\|stop`) |
-| `next.ts` | 276 | `module-workflow`: silnik etapów + `types/sdd.json` |
-| `stop.ts`, `risk.ts` | 440 | `module-workflow`: STOP, ryzyko i waga |
-| `runs.ts`, `tdd.ts`, `verify.ts` | 616 | `module-workflow`: dowody |
-| `spec.ts`, `plan.ts`, `pr.ts`, `brief.ts`, `readiness.ts` | 1151 | `module-workflow`: typ `sdd` |
-| `review.ts` | 211 | `module-review` |
-| `trace.ts` | 187 | `module-anchors` |
-| `ticket.ts`, `parse.ts`, `html.ts` | 593 | `module-jira` |
-| `domains.ts` | 84 | `module-nx` |
-
-Skille: `ck-adlc` → rdzeń `/ck` (driver); `ck-adlc-init` → `/ck:init`; `adlc-stop`, `adlc-spec`, `adlc-plan`, `adlc-intake` (brief) → `module-workflow`; `adlc-review` → `module-review`; pobranie zgłoszenia z `adlc-intake` → `module-jira`.
-
-## 7. Fazy
+## 12. Fazy (tylko rdzeń)
 
 ### Faza 0: decyzje i szkielet (ok. 1 tydzień)
 
-- [ ] Decyzje z sekcji 11.
-- [ ] Szkielet repo w Pythonie, CI, Conventional Commits, SemVer (wzór `tf` `scripts/release.py`).
-- [ ] ADR-001 architektura (mały rdzeń, moduły), ADR-002 Python stdlib, ADR-003 format `ck-module.json`, ADR-004 `module-workflow` i typy.
-- [ ] Rejestr transferu `docs/transfer-register.md` z decyzjami z sekcji 9.
-- [ ] Testy akceptacyjne i eval z kitu TS spisane jako przypadki niezależne od języka.
+- [ ] Decyzje z sekcji 14 i sprawdzenia z sekcji 13.
+- [ ] Szkielet repo: `src/ck/`, `tests/`, `pyproject.toml` (bez zależności), komenda `ck`.
+- [ ] CI: Linux, macOS, Windows × Python 3.10 i najnowszy; Conventional Commits, SemVer (wzór `tf` `scripts/release.py`).
+- [ ] Rejestr transferu `docs/transfer-register.md`.
+- [ ] ADR-001 zakres rdzenia, ADR-002 Python stdlib, ADR-003 format modułu, ADR-004 warstwy ustawień.
 
-Kryterium: `uv tool install` i `ck install` instalują pusty rdzeń, `ck uninstall` usuwa go bez śladu.
+### Faza 1: instalacja i ustawienia (2 tygodnie)
 
-### Faza 1: rdzeń i pierwsze moduły (3 do 4 tygodni)
+- [ ] `ck install`, `ck update` (backup, rollback, ręcznie zmienione pliki), `ck info`, `ck uninstall`, tryb prywatny i zespołowy.
+- [ ] `ck config` z trzema warstwami, `locked`, `narrow`, `fixed`, schemat kluczy.
+- [ ] Testy przeniesione z `tf` (`test_config_layers.py`, testy instalatora).
 
-- [ ] Rdzeń: instalacja, `ck info`, `ck config` z trzema warstwami i `locked`, `ck module`, namespace i widoczność skilli, `adapter-claude` w rdzeniu, minimum bezpieczeństwa, `/ck`, `/ck:init`, `/ck:module`, `/ck:help`.
-- [ ] `module-workflow` z typami `sdd` (`first`), `bugfix`, `quick`; `/ck:work` z routerem.
-- [ ] `module-review` z `/ck:code-review` i etapem review w workflow.
-- [ ] `module-jira`, `module-nx`, `module-jest`.
-- [ ] Eval z 25 zasianymi błędami przechodzi w `/ck:dev` z wynikami nie gorszymi niż kit TS.
+Kryterium: `install` → `update` → `uninstall` na trzech przykładowych repo (Nx, Maven, puste) zostawia czysty `git status`; zmiana ręczna przeżywa `update`.
 
-Kryterium: ścieżka EBO-17558 przechodzi w `/ck:dev`; drobna zmiana bez numeru przechodzi w `/ck:quick` z dowodami i review; rdzeń nie zawiera słów "spec", "plan", "Jira", "nx" ani "jest" w logice.
+### Faza 2: moduły i namespace (1 do 2 tygodni)
 
-### Faza 2: adaptery Codex i Gemini (2 tygodnie)
+- [ ] `ck module list|add|remove|update`, manifest, zgodność wersji, zależności, `adlc.lock.json`, uprawnienia, audyt skilli.
+- [ ] Namespace `ck-`, widoczność skilli, wykrywanie kolizji nazw komend.
+- [ ] `module-hello` jako moduł testowy.
 
-- [ ] `adapter-codex`, `adapter-gemini` z komendami `/ck:*` tam, gdzie narzędzie je obsługuje.
-- [ ] Guardy przeniesione z `tf` z testami i korpusem z `tools/stress.py`.
-- [ ] Test konformancji w CI, ręczny przebieg `/ck:dev` i `/ck:quick` na trzech dostawcach.
+Kryterium: `ck module add ./module-hello` daje `/ck:hello` w narzędziu, `remove` usuwa go bez śladu; moduł wymagany przez projekt nie da się usunąć u osoby.
 
-### Faza 3: `sdd anchored` i `module-anchors` (2 tygodnie)
+### Faza 3: adaptery i bezpieczeństwo (2 tygodnie)
 
-- [ ] `module-anchors` z `trace.ts` i `tf` `module_spec.py` (drift, `[replaces KEY AC-n]`).
-- [ ] `workflow.sdd.specDir`, delty speca, wykrywanie dryfu w review.
-- [ ] `as-source` jako eksperyment za flagą, bez obietnic.
+- [ ] Adaptery Claude, Codex, Gemini; test konformancji.
+- [ ] Blok w `AGENTS.md`, `pre-commit` ze skanem sekretów, `ck guard` z hookami.
 
-### Faza 4: wiedza, projektowanie, Java (2 tygodnie)
+Kryterium: ten sam skill i ta sama komenda działają w trzech narzędziach (przebieg ręczny); commit z wklejonym kluczem API jest zatrzymany w każdym z nich.
 
-- [ ] `module-product-design`, `module-figma`, `module-practices`, `module-java`, `/ck:research`.
+### Faza 4: komendy `/ck*` i pilotaż rdzenia (1 do 2 tygodni)
 
-### Faza 5: pilotaż i benchmark (2 do 4 tygodni)
+- [ ] `/ck`, `/ck:init` (z `ck init --facts`), `/ck:module`, `/ck:help`.
+- [ ] Instrukcja "instalacja w 5 minut".
+- [ ] Pilotaż samego rdzenia: 3–5 osób, różne stosy i narzędzia, tydzień zwykłej pracy przez `/ck`.
 
-- [ ] Pilotaż: 2 zespoły, różne stosy, różni dostawcy.
-- [ ] Metryki: czas od zgłoszenia do PR, koszt, wybór typu przez router vs korekta przez człowieka, odrzucenia na bramkach, pozycje "Not proven", review: ustalenia `important` po merge'u.
-- [ ] Ślepy benchmark jak w `tf` (`docs/evals/2026-12-14-benchmark-maister3.md`): ck-adlc vs `tf` vs Maister na tych samych zgłoszeniach. Hipoteza do sprawdzenia: lekkie ścieżki plus stałe review dają jakość bliską Maistrowi przy koszcie bliskim `tf`.
-- [ ] `module-skills-*` według wyników.
+Kryterium: każdy uczestnik instaluje rdzeń sam w mniej niż 5 minut; `/ck:init` daje `AGENTS.md`, który zespół akceptuje z drobnymi poprawkami; zero kolizji ze skillami użytkowników.
 
-### Później
+Razem ok. 7–9 tygodni. Po pilotażu rdzenia wracamy do modułów ([moduly-szkic.md](moduly-szkic.md)).
 
-`module-org` (warstwa organizacji), tryb w tle dla zadań wąskich i sprawdzalnych (wzór: Stripe Minions, raport: „Duże firmy delegują to, co ma wyrocznię”), raport kosztów, persony.
+## 13. Do sprawdzenia w Fazie 0
 
-## 8. Proces kontrolowanego transferu z `tf`
-
-1. Wpis w `docs/transfer-register.md`: ścieżka w `tf`, wersja `tf` (25.48.0), decyzja, uzasadnienie, właściciel.
-2. Lista założeń Claude Code w elemencie i sposób ich przeniesienia do adaptera.
-3. Kopia kodu z testami z `tf`; testy przechodzą przed zmianami, potem adaptacja.
-4. Skille przechodzą neutralizację (bez nazw narzędzi w krokach, "Tool notes", treść zgłoszeń jako dane), audyt i co najmniej 3 scenariusze.
-5. Wpis dostaje link do PR i datę. Zmiany w `tf` nie przechodzą automatycznie; przegląd rejestru przy każdej wersji głównej `tf`.
-
-## 9. Rejestr transferu: decyzje wstępne
-
-| Element `tf` | Ścieżka | Dokąd | Faza | Uwagi |
-| --- | --- | --- | --- | --- |
-| warstwy ustawień, `deep_merge`, zawężanie | `core/factory/packs.py`, `test_config_layers.py` | rdzeń | 1 | trzy warstwy zamiast sześciu |
-| instalator: manifest, backup, rollback | `install.py`, `update.py` | rdzeń | 1 | |
-| blok instrukcji między znacznikami | `install.py` | rdzeń (`AGENTS.md`) | 1 | |
-| prefiksy, `disable-model-invocation`, `name_only_prefixes` | `docs/inactive-skills.md`, `pack.yaml` | rdzeń | 1 | |
-| audyt skilli | `skill_audit.py` | rdzeń | 1 | |
-| skan sekretów, guardy | `core/hooks/scan_secrets.py`, `guard_bash.py`, `guard_paths.py` | rdzeń | 1 (sekrety), 2 (guardy) | |
-| `/tf`, `/tf-init` | `core/skills/tf`, `tf-init` | rdzeń `/ck`, `/ck:init` | 1 | |
-| `/tf-task`: tabela wejścia, `intake.py`, `run_report.py`, STOP, `--auto` | `core/skills/tf-task`, `scripts/` | `module-workflow` | 1 | wzór kontraktu `/ck:work` |
-| `scope-reviewer`, `qa-change-review` | `core/`, `pack-it` | `module-review` | 1 | |
-| `module_spec.py` (drift, `[replaces]`) | `core/factory/module_spec.py` | `module-anchors` | 3 | |
-| `/tf-design` | `core/skills/tf-design` | `module-product-design` | 4 | |
-| grounding, git workflow, conventional commits, bezpieczeństwo agenta | `core/skills/core-*` | `module-practices` | 4 | |
-| `core-problem-routing` | `core/skills/` | inspiracja dla routera | 1 | tylko pomysły |
-| wydania SemVer | `scripts/release.py`, `core-semver` | narzędzia repo | 0 | |
-| `tdd_guard`, `quality_gate`, `skill_hint` | `core/hooks/` | `module-workflow` (opcjonalnie) | 2 | |
-| `work.py`, kontrola kosztów | `core/`, `core-cost-control` | tryb w tle, raport kosztów | później | |
-| persony, `pack-it`, `pack-ux`, `pack-docs` | `packs/` | `module-skills-*` | 5 | wybór po pilotażu |
-| `mode-pdi`, `mode-quorum`, `mode-team`, DI Suite, `jev_guard` | `modes/`, `core/hooks/` | nie bierzemy | | usługi specyficzne dla `tf` |
-| `core-project-record`, `core-delivery-lifecycle` | `core/skills/` | nie bierzemy | | |
-
-## 10. Ryzyka
-
-- **Rozrost jak w `tf`.** Przeciwdziałanie: test z zasady 2, reguła "flaga zamiast komendy", moduł tylko z prawdziwej potrzeby.
-- **Za cienki rdzeń, minimum do obejścia.** Przeciwdziałanie: `modules.required` i `locked` w projekcie, review domyślnie wymagane, później `module-org`.
-- **Router źle wybiera tryb.** Przeciwdziałanie: jednozdaniowe uzasadnienie, korekta jednym słowem, metryka korekt w pilotażu, pierwsze słowo wymusza drogę.
-- **Lekkie ścieżki obniżają jakość.** Przeciwdziałanie: review stałe także w `quick`, eskalacja z `bugfix` i `quick`, benchmark w Fazie 5.
-- **Python na maszynach deweloperów.** Przeciwdziałanie: sprawdzenie w Fazie 0; w razie problemu `uv` instaluje własnego Pythona.
-- **Niezależność od dostawcy tylko na papierze.** Przeciwdziałanie: test konformancji i przebieg na trzech dostawcach w Fazie 2.
-- **Rozjazd z `tf`.** Przeciwdziałanie: rejestr transferu z wersją `tf` i przegląd przy wersjach głównych.
-- **Migracja użytkowników kitu TS.** Przeciwdziałanie: zachowanie `.ck-adlc/`, `.ck-adlc-docs/`, `adlc.config.json`; `ck install` czyta stary format.
-
-## 11. Decyzje
-
-| # | Pytanie | Stan |
+| # | Pytanie | Dlaczego ważne |
 | --- | --- | --- |
-| D1 | Relacja do `tf` | **przyjęte:** osobny produkt, kontrolowany transfer przez rejestr |
-| D2 | Język | **przyjęte:** Python stdlib; Rust punktowo po pomiarze |
-| D3 | Zawartość rdzenia | **przyjęte:** sekcja 2.1 |
-| D4 | Workflow | **przyjęte:** jeden `module-workflow` z typami `sdd`, `bugfix`, `quick`, `research` |
-| D5 | Warianty `sdd` | rekomendacja: `first` (domyślny), `anchored` (spec-anchored wg Böckeler, delty speca), `as-source` (eksperyment) |
-| D6 | Nazwy | **przyjęte:** prefiks `module-`, pole `type`, `ck info`, `ck config`, `ck module`, komendy `/ck:*` |
-| D7 | Warstwy ustawień | **przyjęte:** trzy (rdzeń, projekt, osoba); organizacja później jako `module-org` |
-| D8 | Review | rekomendacja: `module-review` wymagany domyślnie (`review.required: true`), soczewki zależne od wagi |
-| D9 | Dystrybucja | rekomendacja: `uv tool install` z repo git organizacji; wewnętrzny indeks, gdy będzie |
-| D10 | Kolejność adapterów | rekomendacja: Claude w Fazie 1, Codex i Gemini w Fazie 2 |
-| D11 | Nazwa pliku projektu | rekomendacja: zostaje `adlc.config.json` (zgodność z kitem) |
+| S1 | Jak w Claude Code uzyskać `/ck` i `/ck:init` z plików w repo: lokalny plugin `ck`, `.claude/commands/ck/`, czy skille? | od tego zależy, czy nazwy komend są dokładnie takie, jak chcemy |
+| S2 | Czy Codex czyta skille z `.agents/skills` w repo i czy ma komendy projektu | zakres adaptera Codex |
+| S3 | Czy Gemini CLI ma hooki przed wykonaniem polecenia | guardy w Gemini |
+| S4 | Python 3.10+ i `uv` na maszynach deweloperów (zwłaszcza Windows w EVAPL) | dystrybucja |
+| S5 | Gdzie trzymać pakiet i moduły w organizacji (repo git z tagami, wewnętrzny indeks) | `ck update --self`, `modules.sources` |
+
+## 14. Decyzje dla rdzenia
+
+| # | Pytanie | Rekomendacja |
+| --- | --- | --- |
+| R1 | Dystrybucja | `uv tool install git+https://…/ck-adlc@vX.Y.Z`; `pipx` jako alternatywa |
+| R2 | Minimalny Python | 3.10 |
+| R3 | Nazwa pliku projektu | `adlc.config.json` (zgodność z kitem TS) |
+| R4 | Domyślny tryb instalacji | prywatny; zespołowy przez `--shared` |
+| R5 | Czy skan sekretów może być wyłączony | nie (`fixed`); fałszywe trafienia przez listę wyjątków w projekcie |
+| R6 | Adapter domyślny | wykryty; gdy nic nie wykryto, `claude` |
+| R7 | Kopie czy linki skilli | kopie (Windows) |
+
+## 15. Ryzyka rdzenia
+
+- **Rdzeń za chudy, żeby ktoś go chciał bez modułów.** Przeciwdziałanie: `/ck` i `/ck:init` muszą dawać wartość od pierwszego dnia; pilotaż samego rdzenia w Fazie 4.
+- **Rozrost rdzenia.** Przeciwdziałanie: test z zasady 2, każdy nowy klucz ustawień i komenda przez ADR.
+- **Różnice między narzędziami** (komendy, hooki). Przeciwdziałanie: sprawdzenia S1–S3 przed kodem adapterów, test konformancji, jawna tabela "co działa gdzie" w `ck info`.
+- **Konflikty z istniejącymi plikami** (`AGENTS.md`, `CLAUDE.md`, hooki). Przeciwdziałanie: bloki między znacznikami, dopisywanie do menedżerów hooków, `--dry-run`.
+- **Środowisko na Windows.** Przeciwdziałanie: CI na Windows od Fazy 0, kopie zamiast linków.
+
+## 16. Rejestr transferu z `tf` (rdzeń)
+
+| Element `tf` | Ścieżka | Do czego w rdzeniu | Faza |
+| --- | --- | --- | --- |
+| instalator, exclude, tryb prywatny i zespołowy | `core/factory/install.py`, `target_managed.py` | `ck install` | 1 |
+| aktualizacja, backup, rollback, migracje | `core/factory/update.py`, `migrations.py` | `ck update` | 1 |
+| odinstalowanie | `core/factory/uninstall.py` | `ck uninstall` | 1 |
+| diagnoza | `core/factory/check.py`, `hooks_status.py` | `ck info` | 1 |
+| warstwy ustawień | `core/factory/packs.py`, `test_config_layers.py` | `ck config` | 1 |
+| format paczki | `pack.yaml`, `PUBLIC_API.md` | `ck-module.json` (wzór) | 2 |
+| audyt skilli | `core/factory/skill_audit.py`, `SKILL_SECURITY.md` | `ck module add` | 2 |
+| widoczność skilli | `docs/inactive-skills.md`, `skill_visibility` | namespace | 2 |
+| skan sekretów, guardy | `core/hooks/scan_secrets.py`, `guard_bash.py`, `guard_paths.py` | `ck guard` | 3 |
+| fakty o repo | `core/factory/facts.py`, `profile.py`, `repo_init.py` | `ck init --facts`, `/ck:init` | 4 |
+| `/tf`, `/tf-init` | `core/skills/tf`, `tf-init` | `/ck`, `/ck:init` | 4 |
+| bezpieczeństwo agenta, instrukcje | `core/skills/core-agent-security`, `core-agent-instructions` | blok w `AGENTS.md` | 3 |
+| wydania | `scripts/release.py`, `core-semver` | narzędzia repo | 0 |
+
+Uwaga: `tf` używa dołączonego PyYAML (`_vendor`). W ck-adlc formaty są w JSON, więc YAML nie jest potrzebny.
