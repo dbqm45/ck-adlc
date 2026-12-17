@@ -1,0 +1,40 @@
+name: release
+
+# Po wejściu commita "chore(release): X.Y.Z" na main: tag vX.Y.Z i GitHub Release z wpisu w CHANGELOG.md
+# (docs/RELEASING.md). Wersję i wpis przygotowuje człowiek skryptem scripts/release.py.
+on:
+  push:
+    branches: [main]
+
+permissions:
+  contents: write
+
+jobs:
+  tag:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - name: Wersja z src/ck/__init__.py
+        id: v
+        run: |
+          version=$(python -c "import re,pathlib;print(re.search(r'__version__ = \"([^\"]+)\"', pathlib.Path('src/ck/__init__.py').read_text(encoding='utf-8')).group(1))")
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          if git rev-parse -q --verify "refs/tags/v$version" >/dev/null; then echo "exists=true" >> "$GITHUB_OUTPUT"; else echo "exists=false" >> "$GITHUB_OUTPUT"; fi
+      - name: Tag i release
+        if: steps.v.outputs.exists == 'false'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ steps.v.outputs.version }}
+        run: |
+          if ! python scripts/release_notes.py "$VERSION" > notes.md; then
+            echo "Brak wpisu ## [$VERSION] w CHANGELOG.md; to nie jest commit wydania, pomijam."
+            exit 0
+          fi
+          git tag -a "v$VERSION" -m "Release $VERSION"
+          git push origin "v$VERSION"
+          gh release create "v$VERSION" --title "ck-adlc $VERSION" --notes-file notes.md

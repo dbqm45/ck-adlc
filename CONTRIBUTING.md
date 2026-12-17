@@ -17,4 +17,8 @@ Na Windows w PowerShell: `$env:PYTHONPATH="src"; python -m unittest discover -s 
 
 ## Commity i wersje
 
-Conventional Commits (`feat:`, `fix:`, `docs:`, `test:`, `refactor:`, `chore:`). Wersje SemVer; numer w `src/ck/__init__.py`. Skrypt wydania (wzór `tf` `scripts/release.py`) dojdzie przed pierwszym wydaniem.
+Conventional Commits, sprawdzane hookiem: `git config core.hooksPath .githooks`. Wersje SemVer, numer w `src/ck/__init__.py`. Wydania: [docs/RELEASING.md](docs/RELEASING.md).
+
+## Dołączone biblioteki
+
+`src/ck/_vendor/` (PyYAML, tomli) tylko przez `ck.formats`; nie edytujemy, zasady w [VENDOR.md](src/ck/_vendor/VENDOR.md) i ADR-0005.

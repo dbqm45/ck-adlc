@@ -20,4 +20,5 @@ Status: `zaplanowane` → `w toku` (PR) → `przeniesione` (data, PR) albo `odrz
 | T10 | fakty o repo | `core/factory/facts.py`, `profile.py`, `repo_init.py` | `ck init --facts`, `/ck:init` | 4 | | zaplanowane | |
 | T11 | `/tf`, `/tf-init` | `core/skills/tf`, `tf-init` | `/ck`, `/ck:init` | 4 | narzędzia Claude w krokach skilli | zaplanowane | |
 | T12 | bezpieczeństwo agenta, instrukcje | `core/skills/core-agent-security`, `core-agent-instructions` | blok w `AGENTS.md` | 3 | | zaplanowane | |
-| T13 | wydania | `scripts/release.py`, `core-semver` | narzędzia repo | 0 | | zaplanowane | |
+| T13 | wydania | `scripts/release.py`, `conventional.py`, `release_notes.py`, `check_commit_message.py`, `core-semver/scripts/semver.py`, `.githooks/commit-msg`, `tests/test_release.py` | `scripts/`, `.githooks/`, `tests/test_release.py` | 0 | brak; zmiany: wersja w `src/ck/__init__.py`, `CHANGELOG.md` w korzeniu, pierwsze wydanie bez tagu, bez poszerzania `requires.core` paczek | przeniesione 17 gru 2026 | |
+| T14 | PyYAML (dołączony) | `core/factory/_vendor/yaml` | `src/ck/_vendor/yaml` (ADR-0005) | 0 | brak | przeniesione 17 gru 2026 | |

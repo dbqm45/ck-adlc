@@ -1,0 +1,4 @@
+#!/bin/sh
+# Conventional Commits przy każdym commicie (docs/RELEASING.md). Włączenie: git config core.hooksPath .githooks
+if command -v python3 >/dev/null 2>&1; then PY=python3; else PY=python; fi
+exec "$PY" scripts/check_commit_message.py --file "$1"

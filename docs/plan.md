@@ -356,10 +356,10 @@ Czego się nie da: `/ck:*` jako komend w Codex (tylko `$ck:*`); `/ck:init` w Cop
 - [ ] Wykrywanie systemu (moduł `ck.system` gotowy, użyty w `ck info`) w `ck install` i pliki lokalne tylko dla bieżącego systemu (sekcja 6.1).
 - [x] Szkielet repo: `src/ck/`, `tests/`, `pyproject.toml` (bez zależności), komenda `ck` (`--version`, `info`, pozostałe komendy zadeklarowane).
 - [x] CI: Linux, macOS, Windows × Python 3.10 i 3.13, test skryptów startowych; Conventional Commits i SemVer opisane w `CONTRIBUTING.md`.
-- [ ] Skrypt wydania (wzór `tf` `scripts/release.py`).
+- [x] Skrypt wydania (`scripts/release.py`, z `tf`), sprawdzanie commitów (`.githooks/commit-msg`), workflow `release` (tag i GitHub Release), `docs/RELEASING.md`.
 - [x] Rejestr transferu `docs/transfer-register.md`.
 - [x] ADR-0001 zakres rdzenia, ADR-0002 Python stdlib, ADR-0003 format modułu, ADR-0004 warstwy ustawień (`docs/adr/`).
-- [ ] ADR-0005 parsery YAML (frontmatter) i TOML (konfiguracja Codex) dla Pythona 3.10.
+- [x] ADR-0005 parsery YAML (frontmatter) i TOML (konfiguracja Codex): dołączone PyYAML i tomli, dostęp przez `ck.formats`.
 
 ### Faza 1: instalacja i ustawienia (2 tygodnie)
 
@@ -448,4 +448,4 @@ Razem ok. 7–9 tygodni. Po pilotażu rdzenia wracamy do modułów ([moduly-szki
 | bezpieczeństwo agenta, instrukcje | `core/skills/core-agent-security`, `core-agent-instructions` | blok w `AGENTS.md` | 3 |
 | wydania | `scripts/release.py`, `core-semver` | narzędzia repo | 0 |
 
-Uwaga o formatach: pliki pisane przez maszynę (manifest, lock, stan) i ustawienia są w JSON (biblioteka standardowa, schematy, przewidywalne diffy). YAML jest jednak potrzebny do odczytu frontmattera `SKILL.md` (audyt i widoczność skilli), więc rdzeń dołącza PyYAML jak `tf` (`_vendor`, tylko `safe_load`) albo ma mały parser frontmattera; decyzja w Fazie 0. TOML: komendy Gemini i pliki Codex rdzeń generuje, ale `ck info` musi czytać konfigurację użytkownika Codex (`~/.codex/config.toml`: zaufanie projektu i zgody na hooki). Python 3.10 nie ma `tomllib`, więc rdzeń dołącza `tomli` (to samo, co `tomllib` w 3.11, czysty Python, licencja MIT) albo pyta `codex app-server`; decyzja w Fazie 0.
+Uwaga o formatach: pliki pisane przez maszynę (manifest, lock, stan) i ustawienia są w JSON (biblioteka standardowa, schematy, przewidywalne diffy). YAML jest jednak potrzebny do odczytu frontmattera `SKILL.md` (audyt i widoczność skilli), więc rdzeń dołącza PyYAML jak `tf` (`_vendor`, tylko `safe_load`) albo ma mały parser frontmattera; decyzja: dołączony PyYAML (ADR-0005). TOML: komendy Gemini i pliki Codex rdzeń generuje, ale `ck info` musi czytać konfigurację użytkownika Codex (`~/.codex/config.toml`: zaufanie projektu i zgody na hooki). Python 3.10 nie ma `tomllib`, więc rdzeń dołącza `tomli` (to samo, co `tomllib` w 3.11, czysty Python, licencja MIT) albo pyta `codex app-server`; decyzja: dołączony `tomli` (ADR-0005).
