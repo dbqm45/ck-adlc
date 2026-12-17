@@ -13,7 +13,7 @@ Czego rdzeń nie robi: nie prowadzi zadań, nie ma faz, bramek, specyfikacji, re
 
 1. **Mało komend, rozsądne domyślne.** Nowa komenda tylko wtedy, gdy nie wystarczy flaga.
 2. **Test rdzenia:** "czy ktoś w organizacji mógłby tego nie potrzebować?". Jeśli tak, to nie rdzeń.
-3. **Rdzeń nie zna żadnego modułu.** Moduł opisuje się manifestem; rdzeń czyta tylko pola wspólne (`name`, `type`, `version`, `core`, `requires`, `provides.skills`, `provides.commands`, `provides.config`). Resztę `provides` przekazuje modułowi bez interpretacji.
+3. **Rdzeń nie zna żadnego modułu.** Moduł opisuje się manifestem; rdzeń czyta tylko pola wspólne (`name`, `type`, `version`, `core`, `requires`, `provides.skills`, `provides.commands`, `provides.agents`, `provides.config`). Resztę `provides` przekazuje modułowi bez interpretacji.
 4. **Neutralne źródło, adaptery w rdzeniu.** Skille w `.agents/skills/`, instrukcje w `AGENTS.md`, ustawienia w JSON. Adapter tylko tłumaczy na konkretne narzędzie.
 5. **Deterministycznie.** Komendy `ck` nie wołają modelu i działają w CI. Model pracuje tylko w komendach `/ck*` w narzędziu agentowym.
 6. **Nic bez zgody.** Rdzeń nie commituje, nie pushuje, nie nadpisuje plików zmienionych przez człowieka.
@@ -209,6 +209,7 @@ Warstwa organizacji przyjdzie później jako moduł `type: org` między rdzeniem
   "provides": {
     "skills": ["skills/*"],
     "commands": ["przyklad"],
+    "agents": ["agents/*.md"],
     "config": { "schema": "config.schema.json", "defaults": "defaults.json" }
   },
   "permissions": { "network": false, "env": [], "timeoutSec": 60 }
@@ -217,10 +218,11 @@ Warstwa organizacji przyjdzie później jako moduł `type: org` między rdzeniem
 
 - Nazwa z prefiksem `module-`; komendy krótkie (`/ck:przyklad`).
 - `type` jest informacyjny dla rdzenia (lista, filtrowanie); rdzeń nie zmienia zachowania zależnie od typu, poza `org` (warstwa ustawień, później).
+- `agents`: definicje agentów w neutralnym formacie (sekcja 9a).
 - Pozostałe pola `provides` należą do modułów i rdzeń ich nie czyta.
 - Skrypty modułu: Python stdlib albo gotowy plik binarny zadeklarowany w manifeście. Brak skryptów instalacyjnych.
 
-Na start rdzeń dostaje jeden **moduł testowy** (`module-hello`: skill i komenda `/ck:hello`), tylko po to, żeby sprawdzić cały cykl `add` → adaptery → `remove`.
+Na start rdzeń dostaje jeden **moduł testowy** (`module-hello`: skill, komenda `/ck:hello` i agent `ck-hello-reviewer`), tylko po to, żeby sprawdzić cały cykl `add` → adaptery → `remove`.
 
 ## 9. Namespace i widoczność skilli
 
@@ -228,6 +230,34 @@ Na start rdzeń dostaje jeden **moduł testowy** (`module-hello`: skill i komend
 - Skill z wyłączonego modułu nie jest generowany w ogóle. Skill z prefiksu z `skills.nameOnlyPrefixes` jest widoczny tylko z nazwy (opis skrócony), żeby nie zabierał miejsca w kontekście.
 - Tam, gdzie narzędzie to wspiera, skille niepotrzebne do automatycznego wywołania dostają `disable-model-invocation: true` (wzór `tf` `docs/inactive-skills.md`).
 - Audyt skilli przed włączeniem (`tf` `skill_audit.py`): struktura, długość opisu, brak nazw narzędzi w krokach, brak niebezpiecznych instrukcji.
+
+## 9a. Agenci (neutralny format)
+
+Moduł może dostarczyć agentów: wyspecjalizowanych wykonawców z własną instrukcją, zestawem skilli i tierem modelu, uruchamianych w osobnym kontekście tam, gdzie narzędzie ma subagentów. Rdzeń zna tylko format, sprawdza go i generuje pliki dla narzędzi. **Nie wie, co to persona ani zespół**: składanie person z ról, cech i skilli oraz dobór zespołu do zadania (koncepcja z `tf`) to przyszły moduł, który na wyjściu daje pliki w tym formacie.
+
+Plik `agents/<nazwa>.md` w module:
+
+```markdown
+---
+name: hello-reviewer            # w narzędziu: ck-hello-reviewer
+description: Kiedy go użyć (jedno, dwa zdania; to czyta model, wybierając agenta).
+tier: std                       # fast | std | deep → models.tiers
+skills: [ck-hello]              # skille, które agent ładuje (tylko z włączonych modułów)
+capabilities: [read, shell]     # read | edit | shell | web | mcp:<serwer>; brak = tylko read
+invocation: auto                # auto (model może wywołać sam) | explicit (tylko na prośbę)
+---
+
+Instrukcja agenta (rola, sposób pracy, czego nie robi, format wyniku).
+Bez nazw narzędzi konkretnego dostawcy; szczegóły w sekcji "Tool notes".
+```
+
+Zasady:
+
+- Nazwa w narzędziu zawsze z prefiksem `ck-`; kolizja nazw między modułami to błąd przy `ck module add`.
+- `capabilities` to abstrakcja; adapter mapuje je na listę narzędzi danego produktu. Agent nie dostaje więcej, niż deklaruje, a guardy rdzenia działają także w nim.
+- `skills` z modułu wyłączonego są pomijane z ostrzeżeniem w `ck info`.
+- Audyt agentów jak audyt skilli: struktura, długość opisu, brak niebezpiecznych instrukcji.
+- Gdy narzędzie nie ma subagentów, adapter generuje agenta jako skill `ck-agent-<nazwa>` ("pracuj jako …" w bieżącym kontekście). Zachowanie jest wtedy słabsze (brak osobnego kontekstu i własnego modelu) i `ck info` to pokazuje.
 
 ## 10. Adaptery
 
@@ -237,6 +267,7 @@ Na start rdzeń dostaje jeden **moduł testowy** (`module-hello`: skill i komend
 | komendy `/ck:*` | `commands/*.md` | plugin lokalny `ck` (do potwierdzenia, sekcja 13) | brak komend projektu: skille + opis w `AGENTS.md` | `.gemini/commands/ck/*.toml` |
 | instrukcje | blok w `AGENTS.md` | wskaźnik w `CLAUDE.md` | `AGENTS.md` | `GEMINI.md` jako wskaźnik |
 | guardy | `ck guard` | hooki `PreToolUse` w `.claude/settings.local.json` | brak hooków: `pre-commit` + instrukcje | hooki, jeśli dostępne; inaczej jak Codex |
+| agenci | `agents/*.md` (sekcja 9a) | `.claude/agents/ck-*.md` (model z tieru, narzędzia z `capabilities`) | skill `ck-agent-*` (do potwierdzenia, czy są subagenci) | subagenci, jeśli dostępni; inaczej skill (do potwierdzenia) |
 | tiery | `fast`, `std`, `deep` | haiku / sonnet / opus | z `models.tiers` | z `models.tiers` |
 
 Kopie zamiast linków symbolicznych (Windows). Test konformancji w CI: po `ck install --adapter X` w przykładowym repo pliki mają oczekiwany kształt.
@@ -269,14 +300,15 @@ Kryterium: `install` → `update` → `uninstall` na trzech przykładowych repo 
 ### Faza 2: moduły i namespace (1 do 2 tygodni)
 
 - [ ] `ck module list|add|remove|update`, manifest, zgodność wersji, zależności, `adlc.lock.json`, uprawnienia, audyt skilli.
-- [ ] Namespace `ck-`, widoczność skilli, wykrywanie kolizji nazw komend.
+- [ ] Namespace `ck-`, widoczność skilli, wykrywanie kolizji nazw komend i agentów.
+- [ ] Neutralny format agentów: parser, walidacja, audyt, mapowanie `capabilities`.
 - [ ] `module-hello` jako moduł testowy.
 
 Kryterium: `ck module add ./module-hello` daje `/ck:hello` w narzędziu, `remove` usuwa go bez śladu; moduł wymagany przez projekt nie da się usunąć u osoby.
 
 ### Faza 3: adaptery i bezpieczeństwo (2 tygodnie)
 
-- [ ] Adaptery Claude, Codex, Gemini; test konformancji.
+- [ ] Adaptery Claude, Codex, Gemini (skille, komendy, instrukcje, agenci); test konformancji.
 - [ ] Blok w `AGENTS.md`, `pre-commit` ze skanem sekretów, `ck guard` z hookami.
 
 Kryterium: ten sam skill i ta sama komenda działają w trzech narzędziach (przebieg ręczny); commit z wklejonym kluczem API jest zatrzymany w każdym z nich.

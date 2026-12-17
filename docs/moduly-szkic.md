@@ -180,6 +180,10 @@ Domyślny wariant ustawia projekt (`workflow.sdd.variant`).
 
 Gwarancje nie zależą od hooków: bramki są w skryptach i działają w każdym narzędziu. Zgodność sprawdza test konformancji adapterów w CI.
 
+### 2.6 Persony i zespół (z `tf`, później)
+
+Moduł `module-personas` (albo `module-team`): persony składane z ról, metod, stosu, skilli, cech i nawyków jak w `tf` (`packs/*/personas`, `roles`, `traits`), dispatcher dobierający skład do problemu (`core-problem-routing`, katalog). Na wyjściu pliki agentów w neutralnym formacie rdzenia (`provides.agents`, plan rdzenia sekcja 9a). Domyślnie jeden wykonawca; zespół tylko dla problemów złożonych lub ryzykownych (koszt: benchmark `tf` vs Maister).
+
 ## 3. Ustawienia
 
 | # | Warstwa | Plik | W gicie | Kto |
