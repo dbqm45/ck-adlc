@@ -42,7 +42,7 @@ Wspólne: `--json` (wyjście maszynowe), `--dry-run` (pokazuje plan zmian bez za
 ### 4.1 `ck install`
 
 ```
-ck install [--adapter claude,codex,gemini] [--shared] [--dry-run]
+ck install [--adapter claude,codex,gemini,copilot] [--private | --shared] [--yes] [--dry-run]
 ```
 
 1. Sprawdza, że to repo git i drzewo nie ma konfliktów z plikami harnessu.
@@ -51,9 +51,41 @@ ck install [--adapter claude,codex,gemini] [--shared] [--dry-run]
 4. Generuje pliki (sekcja 6), dopisuje blok do `AGENTS.md` między znacznikami, instaluje hook `pre-commit` (skan sekretów).
 5. Włącza moduły z `adlc.config.json` (`modules.enabled`, `modules.required`), jeśli plik istnieje.
 6. Zapisuje manifest instalacji `.ck-adlc/manifest.json`: wersja rdzenia, adaptery, lista plików z sumami SHA-256.
-7. Tryb **prywatny** (domyślny): wszystkie ścieżki harnessu do `.git/info/exclude`, w repo nic nie widać. Tryb **zespołowy** (`--shared`): commitowane są `adlc.config.json`, `adlc.lock.json` i blok w `AGENTS.md`; wygenerowane pliki adapterów zostają w exclude.
+7. Pyta o tryb instalacji, jeśli nie podano `--private` ani `--shared` (sekcja 4.1.1).
 
 Powtórne `ck install` jest bezpieczne (idempotentne).
+
+#### 4.1.1 Pytanie o tryb
+
+Bez `--private` / `--shared` i w terminalu interaktywnym `ck install` pyta (rekomendacja na pierwszym miejscu):
+
+```
+Jak zainstalować ck-adlc w tym repo?
+
+  1) prywatnie (zalecane)
+     Tylko u Ciebie. Nic nie trafia do gita: wszystkie pliki harnessu są w .git/info/exclude.
+     Dobre na start, do wypróbowania albo gdy zespół jeszcze nie używa ck-adlc.
+     Ustawienia projektu (adlc.config.json) zostają lokalne.
+
+  2) dla zespołu
+     Do gita trafiają adlc.config.json, adlc.lock.json i blok w AGENTS.md.
+     Cały zespół ma te same moduły, wersje i ustawienia projektu; reszta (pliki narzędzi) zostaje lokalna.
+     Wymaga commita i zwykle zgody zespołu.
+
+Wybór [1]:
+```
+
+Rekomendacja zależy od stanu repo:
+
+| Stan repo | Zalecane | Dlaczego |
+| --- | --- | --- |
+| brak `adlc.config.json` w gicie | prywatnie | nic nie zmienia się dla innych |
+| `adlc.config.json` już jest w gicie (ktoś zainstalował dla zespołu) | dla zespołu | dołączasz do ustawień zespołu; instalacja prywatna by je pominęła |
+| repo prywatne jednej osoby (jeden autor w historii) | prywatnie | brak zespołu do uzgadniania |
+
+Bez terminala (CI, skrypt) albo z `--yes`: bez pytania, według tej samej tabeli. Tryb można później zmienić: `ck install --shared` w repo zainstalowanym prywatnie przenosi pliki z `.git/info/exclude` do commitu i odwrotnie; `ck info` pokazuje bieżący tryb.
+
+Ta sama zasada dla innych pytań instalatora (adaptery, moduły wymagane): pytanie z opcjami, rekomendacją na pierwszym miejscu i jednym zdaniem "co to daje"; flaga, która je pomija; zachowanie bez terminala opisane w pomocy.
 
 ### 4.2 `ck update`
 
