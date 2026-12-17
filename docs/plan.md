@@ -251,7 +251,8 @@ Kopie zamiast linków symbolicznych (Windows). Test konformancji w CI: po `ck in
 
 ### Faza 0: decyzje i szkielet (ok. 1 tydzień)
 
-- [ ] Decyzje z sekcji 14 i sprawdzenia z sekcji 13.
+- [x] Decyzje z sekcji 14 (R1–R7 przyjęte).
+- [ ] Sprawdzenia z sekcji 13.
 - [ ] Szkielet repo: `src/ck/`, `tests/`, `pyproject.toml` (bez zależności), komenda `ck`.
 - [ ] CI: Linux, macOS, Windows × Python 3.10 i najnowszy; Conventional Commits, SemVer (wzór `tf` `scripts/release.py`).
 - [ ] Rejestr transferu `docs/transfer-register.md`.
@@ -302,7 +303,7 @@ Razem ok. 7–9 tygodni. Po pilotażu rdzenia wracamy do modułów ([moduly-szki
 
 ## 14. Decyzje dla rdzenia
 
-| # | Pytanie | Rekomendacja |
+| # | Pytanie | Decyzja (przyjęte 17 gru 2026) |
 | --- | --- | --- |
 | R1 | Dystrybucja | `uv tool install git+https://…/ck-adlc@vX.Y.Z`; `pipx` jako alternatywa |
 | R2 | Minimalny Python | 3.10 |
