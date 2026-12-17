@@ -339,4 +339,4 @@ Razem ok. 7–9 tygodni. Po pilotażu rdzenia wracamy do modułów ([moduly-szki
 | bezpieczeństwo agenta, instrukcje | `core/skills/core-agent-security`, `core-agent-instructions` | blok w `AGENTS.md` | 3 |
 | wydania | `scripts/release.py`, `core-semver` | narzędzia repo | 0 |
 
-Uwaga: `tf` używa dołączonego PyYAML (`_vendor`). W ck-adlc formaty są w JSON, więc YAML nie jest potrzebny.
+Uwaga o formatach: pliki pisane przez maszynę (manifest, lock, stan) i ustawienia są w JSON (biblioteka standardowa, schematy, przewidywalne diffy). YAML jest jednak potrzebny do odczytu frontmattera `SKILL.md` (audyt i widoczność skilli), więc rdzeń dołącza PyYAML jak `tf` (`_vendor`, tylko `safe_load`) albo ma mały parser frontmattera; decyzja w Fazie 0. TOML (komendy Gemini, konfiguracja Codex) rdzeń tylko generuje, bez parsowania (`tomllib` jest dopiero od Pythona 3.11).
