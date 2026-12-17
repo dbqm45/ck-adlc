@@ -46,11 +46,12 @@ ck install [--adapter claude,codex,gemini] [--shared] [--dry-run]
 ```
 
 1. Sprawdza, że to repo git i drzewo nie ma konfliktów z plikami harnessu.
-2. Wykrywa narzędzia agentowe (katalogi `.claude/`, `.codex/`, `.gemini/`, `.github/copilot/`, komendy w `PATH`); bez `--adapter` proponuje wykryte, domyślnie `claude`.
-3. Generuje pliki (sekcja 6), dopisuje blok do `AGENTS.md` między znacznikami, instaluje hook `pre-commit` (skan sekretów).
-4. Włącza moduły z `adlc.config.json` (`modules.enabled`, `modules.required`), jeśli plik istnieje.
-5. Zapisuje manifest instalacji `.ck-adlc/manifest.json`: wersja rdzenia, adaptery, lista plików z sumami SHA-256.
-6. Tryb **prywatny** (domyślny): wszystkie ścieżki harnessu do `.git/info/exclude`, w repo nic nie widać. Tryb **zespołowy** (`--shared`): commitowane są `adlc.config.json`, `adlc.lock.json` i blok w `AGENTS.md`; wygenerowane pliki adapterów zostają w exclude.
+2. Wykrywa system operacyjny (Linux, macOS, Windows; WSL traktowany jako Linux) i zapisuje go w manifeście (sekcja 6.1).
+3. Wykrywa narzędzia agentowe (katalogi `.claude/`, `.codex/`, `.gemini/`, `.github/copilot/`, komendy w `PATH`); bez `--adapter` proponuje wykryte, domyślnie `claude`.
+4. Generuje pliki (sekcja 6), dopisuje blok do `AGENTS.md` między znacznikami, instaluje hook `pre-commit` (skan sekretów).
+5. Włącza moduły z `adlc.config.json` (`modules.enabled`, `modules.required`), jeśli plik istnieje.
+6. Zapisuje manifest instalacji `.ck-adlc/manifest.json`: wersja rdzenia, adaptery, lista plików z sumami SHA-256.
+7. Tryb **prywatny** (domyślny): wszystkie ścieżki harnessu do `.git/info/exclude`, w repo nic nie widać. Tryb **zespołowy** (`--shared`): commitowane są `adlc.config.json`, `adlc.lock.json` i blok w `AGENTS.md`; wygenerowane pliki adapterów zostają w exclude.
 
 Powtórne `ck install` jest bezpieczne (idempotentne).
 
@@ -164,6 +165,16 @@ U osoby:
 ~/.ck-adlc/config.json     ustawienia osoby (wszystkie repo)
 ~/.ck-adlc/cache/          pobrane moduły
 ```
+
+### 6.1 Pliki pod system operacyjny
+
+Instalacja generuje tylko to, czego potrzebuje bieżący system. Na Macu nie ma niczego dla Windows i odwrotnie.
+
+- **Pakiet `ck`** jest wspólny (czysty Python). Ewentualne pliki binarne (Rust) idą jako paczki per platforma, więc `uv` pobiera tylko tę dla bieżącego systemu.
+- **Skrypt startowy** jest jeden na rodzinę systemów: `install.sh` (Linux, macOS) i `install.ps1` (Windows). Instrukcja pokazuje jedno polecenie dla wykrytego systemu.
+- **Pliki lokalne** (wyłączone z gita: hook `pre-commit`, pliki adapterów, wpisy w `.ck-adlc/`) mają postać dla bieżącego systemu: końce linii, sposób wywołania `ck`, ścieżki.
+- **Pliki współdzielone** (commitowane w trybie zespołowym: `adlc.config.json`, blok w `AGENTS.md`, fragmenty ustawień narzędzi) muszą działać w zespole z różnymi systemami, więc są neutralne: hooki wołają `ck guard …` z `PATH`, bez ścieżek bezwzględnych i bez składni konkretnej powłoki.
+- **Zmiana systemu** (repo skopiowane na inny komputer, przejście na WSL): `ck info` porównuje system z manifestem i podpowiada `ck update`, który przegenerowuje pliki lokalne.
 
 Hook `pre-commit`: jeśli w repo jest już menedżer hooków (husky, lefthook, pre-commit), rdzeń dopisuje się do jego konfiguracji albo wypisuje instrukcję; nie nadpisuje istniejącego hooka.
 
@@ -309,7 +320,8 @@ Czego się nie da: `/ck:*` jako komend w Codex (tylko `$ck:*`); `/ck:init` w Cop
 - [x] Sprawdzenia S1–S3 i Copilot (sekcja 13).
 - [x] Sprawdzenia S4–S5 (zamknięte decyzją: każda platforma, dowolne źródło).
 - [ ] Sprawdzenia S6–S9 (przy adapterach).
-- [ ] Skrypty startowe `install.sh` i `install.ps1`: instalują `uv`, jeśli go nie ma, potem `uv tool install ck-adlc` ze wskazanego źródła.
+- [ ] Skrypty startowe `install.sh` (Linux, macOS) i `install.ps1` (Windows): instalują `uv`, jeśli go nie ma, potem `uv tool install ck-adlc` ze wskazanego źródła.
+- [ ] Wykrywanie systemu w `ck install` i pliki lokalne tylko dla bieżącego systemu (sekcja 6.1).
 - [ ] Szkielet repo: `src/ck/`, `tests/`, `pyproject.toml` (bez zależności), komenda `ck`.
 - [ ] CI: Linux, macOS, Windows × Python 3.10 i najnowszy; Conventional Commits, SemVer (wzór `tf` `scripts/release.py`).
 - [ ] Rejestr transferu `docs/transfer-register.md`.
