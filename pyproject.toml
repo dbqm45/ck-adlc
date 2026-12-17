@@ -1,0 +1,26 @@
+[build-system]
+requires = ["hatchling>=1.25"]
+build-backend = "hatchling.build"
+
+[project]
+name = "ck-adlc"
+description = "Harness dla narzędzi agentowych (Claude Code, Codex, Gemini, Copilot): mały rdzeń i moduły."
+readme = "README.md"
+requires-python = ">=3.10"
+dependencies = []
+dynamic = ["version"]
+classifiers = [
+  "Programming Language :: Python :: 3",
+  "Operating System :: Microsoft :: Windows",
+  "Operating System :: MacOS",
+  "Operating System :: POSIX :: Linux",
+]
+
+[project.scripts]
+ck = "ck.cli:main"
+
+[tool.hatch.version]
+path = "src/ck/__init__.py"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/ck"]

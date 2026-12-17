@@ -1,0 +1,23 @@
+# Rejestr transferu z `tf`
+
+Każdy element przenoszony z fabryki `tf` ma tu wpis przed przeniesieniem. Proces: [plan, sekcja 16](plan.md#16-rejestr-transferu-z-tf-rdzeń) i [szkic modułów, sekcja 8](moduly-szkic.md).
+
+Wersja odniesienia: `tf` 25.48.0.
+
+Status: `zaplanowane` → `w toku` (PR) → `przeniesione` (data, PR) albo `odrzucone` (powód).
+
+| # | Element `tf` | Ścieżka w `tf` | Cel w ck-adlc | Faza | Założenia Claude Code do usunięcia | Status | PR |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| T1 | instalator, exclude, tryb prywatny i zespołowy | `core/factory/install.py`, `target_managed.py` | `ck install` | 1 | `.claude/`, `CLAUDE.local.md`, `settings.local.json` jako jedyny cel | zaplanowane | |
+| T2 | aktualizacja, backup, rollback, migracje | `core/factory/update.py`, `migrations.py` | `ck update` | 1 | | zaplanowane | |
+| T3 | odinstalowanie | `core/factory/uninstall.py` | `ck uninstall` | 1 | | zaplanowane | |
+| T4 | diagnoza | `core/factory/check.py`, `hooks_status.py` | `ck info` | 1 | hooki tylko Claude | zaplanowane | |
+| T5 | warstwy ustawień | `core/factory/packs.py`, `test_config_layers.py` | `ck config` | 1 | YAML → JSON; 6 warstw → 3 | zaplanowane | |
+| T6 | format paczki | `pack.yaml`, `PUBLIC_API.md` | `ck-module.json` (wzór) | 2 | | zaplanowane | |
+| T7 | audyt skilli | `core/factory/skill_audit.py`, `SKILL_SECURITY.md` | `ck module add` | 2 | nazwy narzędzi Claude w regułach | zaplanowane | |
+| T8 | widoczność skilli | `docs/inactive-skills.md`, `skill_visibility` | namespace | 2 | `disable-model-invocation` tylko tam, gdzie narzędzie wspiera | zaplanowane | |
+| T9 | skan sekretów, guardy | `core/hooks/scan_secrets.py`, `guard_bash.py`, `guard_paths.py` | `ck guard` | 3 | format wejścia hooka Claude → cztery formaty (plan 10.1) | zaplanowane | |
+| T10 | fakty o repo | `core/factory/facts.py`, `profile.py`, `repo_init.py` | `ck init --facts`, `/ck:init` | 4 | | zaplanowane | |
+| T11 | `/tf`, `/tf-init` | `core/skills/tf`, `tf-init` | `/ck`, `/ck:init` | 4 | narzędzia Claude w krokach skilli | zaplanowane | |
+| T12 | bezpieczeństwo agenta, instrukcje | `core/skills/core-agent-security`, `core-agent-instructions` | blok w `AGENTS.md` | 3 | | zaplanowane | |
+| T13 | wydania | `scripts/release.py`, `core-semver` | narzędzia repo | 0 | | zaplanowane | |

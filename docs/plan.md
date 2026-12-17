@@ -352,12 +352,14 @@ Czego się nie da: `/ck:*` jako komend w Codex (tylko `$ck:*`); `/ck:init` w Cop
 - [x] Sprawdzenia S1–S3 i Copilot (sekcja 13).
 - [x] Sprawdzenia S4–S5 (zamknięte decyzją: każda platforma, dowolne źródło).
 - [ ] Sprawdzenia S6–S9 (przy adapterach).
-- [ ] Skrypty startowe `install.sh` (Linux, macOS) i `install.ps1` (Windows): instalują `uv`, jeśli go nie ma, potem `uv tool install ck-adlc` ze wskazanego źródła.
-- [ ] Wykrywanie systemu w `ck install` i pliki lokalne tylko dla bieżącego systemu (sekcja 6.1).
-- [ ] Szkielet repo: `src/ck/`, `tests/`, `pyproject.toml` (bez zależności), komenda `ck`.
-- [ ] CI: Linux, macOS, Windows × Python 3.10 i najnowszy; Conventional Commits, SemVer (wzór `tf` `scripts/release.py`).
-- [ ] Rejestr transferu `docs/transfer-register.md`.
-- [ ] ADR-001 zakres rdzenia, ADR-002 Python stdlib, ADR-003 format modułu, ADR-004 warstwy ustawień.
+- [x] Skrypty startowe `install.sh` (Linux, macOS) i `install.ps1` (Windows): instalują `uv`, jeśli go nie ma, potem `uv tool install ck-adlc` ze wskazanego źródła.
+- [ ] Wykrywanie systemu (moduł `ck.system` gotowy, użyty w `ck info`) w `ck install` i pliki lokalne tylko dla bieżącego systemu (sekcja 6.1).
+- [x] Szkielet repo: `src/ck/`, `tests/`, `pyproject.toml` (bez zależności), komenda `ck` (`--version`, `info`, pozostałe komendy zadeklarowane).
+- [x] CI: Linux, macOS, Windows × Python 3.10 i 3.13, test skryptów startowych; Conventional Commits i SemVer opisane w `CONTRIBUTING.md`.
+- [ ] Skrypt wydania (wzór `tf` `scripts/release.py`).
+- [x] Rejestr transferu `docs/transfer-register.md`.
+- [x] ADR-0001 zakres rdzenia, ADR-0002 Python stdlib, ADR-0003 format modułu, ADR-0004 warstwy ustawień (`docs/adr/`).
+- [ ] ADR-0005 parsery YAML (frontmatter) i TOML (konfiguracja Codex) dla Pythona 3.10.
 
 ### Faza 1: instalacja i ustawienia (2 tygodnie)
 
