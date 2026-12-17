@@ -1,10 +1,12 @@
 # ck-adlc: plan harnessu (rdzeń, moduły, warstwy ustawień, niezależność od modelu)
 
-Stan: szkic do decyzji, wersja 2, 17 gru 2026.
+Stan: szkic do decyzji, wersja 3, 17 gru 2026.
 Wejście: archiwum `ck-adlc` (kit `tools/ck-adlc`, skille `adlc-*`, notatki `TODO.md`) i fabryka `tf` w wersji 25.48.0.
 Diagramy C4: [`architecture/`](architecture/README.md) (Structurizr DSL i obrazy).
 
 Zmiana względem wersji 1: sposób pracy (workflow) nie jest częścią rdzenia. Dzisiejsza pętla ADLC (intake, spec, plan, tdd, verify, review, pr-body) staje się modułem `workflow-sdd`. Rdzeń dostarcza harness i prymitywy, z których każdy workflow jest zbudowany, oraz minimum bramek, którego żaden workflow nie obejdzie.
+
+Zmiana w wersji 3: rdzeń zawężony do prymitywów, na których opiera się minimum organizacji. Kotwice i review przeszły do modułów bibliotecznych `lib-anchors` i `lib-review` (`kind: lib`), od których workflow zależą.
 
 ## 1. Cel i zasady
 
@@ -14,7 +16,7 @@ Harness to jeden rdzeń, który każdy w organizacji instaluje jedną komendą. 
 2. **Neutralne formaty, cienkie adaptery.** Skille w `.agents/skills/<nazwa>/SKILL.md` bez nazw narzędzi w krokach (szczegóły w sekcji "Tool notes"), instrukcje w `AGENTS.md`, konfiguracja w JSON. Adapter dostawcy tylko tłumaczy je na jedno narzędzie.
 3. **Rdzeń to harness, nie metodyka.** W rdzeniu jest to, czego potrzebuje każdy, niezależnie od sposobu pracy. Test: "czy ktoś w organizacji mógłby tego nie potrzebować?". Jeśli tak, to moduł. Rdzeń nie odwołuje się do żadnego modułu (reguła z `tf`, `tools/workspace.py refs`).
 4. **Każdy punkt wpięcia ma wersję domyślną w rdzeniu.** Sam rdzeń działa bez żadnego modułu: bez workflow (praca swobodna z guardami), z zadaniem z pliku `.md`, z testami przez komendę i kod wyjścia, z całym repo jako jednym obszarem, z `AGENTS.md`.
-5. **Minimum jest w rdzeniu.** Wspólne gwarancje (zgoda człowieka przy wysokim ryzyku, dowody przed oddaniem pracy, guardy) egzekwuje rdzeń w punktach kontrolnych, więc obowiązują w każdym workflow.
+5. **Minimum jest w rdzeniu, i tylko ono.** Wspólne gwarancje (zgoda człowieka przy wysokim ryzyku, dowody przed oddaniem pracy, guardy) egzekwuje rdzeń w punktach kontrolnych, więc obowiązują w każdym workflow. Prymityw trafia do rdzenia tylko wtedy, gdy minimum organizacji albo moduł przekrojowy musi na nim polegać niezależnie od workflow. Resztę wspólnej logiki workflow biorą z modułów `kind: lib`.
 6. **Kontrolowany transfer z `tf`.** Każdy element ma decyzję w rejestrze transferu, przechodzi osobną zmianą z testami i zapisem pochodzenia.
 7. **Człowiek decyduje w bramkach.** Harness nie commituje, nie pushuje i nie otwiera PR bez polecenia.
 8. **Bez AI w CI.** W pipeline'ach działają tylko deterministyczne komendy harnessu.
@@ -25,6 +27,7 @@ Harness to jeden rdzeń, który każdy w organizacji instaluje jedną komendą. 
 ┌─────────────────────────────────────────────────────────────────────┐
 │ MODUŁY (dokłada organizacja, projekt albo osoba)                    │
 │ workflow: sdd · lite · bugfix · anchored-spec (kandydat)            │
+│ biblioteki workflow: lib-anchors · lib-review                       │
 │ integracje: tracker-jira · tracker-github · design-figma            │
 │ stos: runner-jest · runner-vitest · runner-maven · layout-nx-domains│
 │ sprawdzenia: check-api-contract · check-domain-doctor · check-flags │
@@ -37,11 +40,10 @@ Harness to jeden rdzeń, który każdy w organizacji instaluje jedną komendą. 
 │ platforma: instalator · warstwy ustawień · loader modułów · haki ·  │
 │            audyt skilli · guardy bazowe · init (fakty o repo)       │
 │ prymitywy: zadania · silnik etapów (next) · punkty kontrolne i      │
-│            minimum org · zgody i stop · dowody · kotwice · review · │
-│            ryzyko i waga                                            │
+│            minimum org · zgody i stop · dowody · ryzyko i waga      │
 │ kontrakty: workflow · tracker · runner · layout · adapter           │
 │ skille: ck-adlc (driver) · ck-adlc-init · ck-adlc-modules ·         │
-│         adlc-stop · adlc-review                                     │
+│         adlc-stop                                                   │
 └─────────────────────────────────────────────────────────────────────┘
 ```
 
@@ -61,7 +63,9 @@ Widoki: [rdzeń i moduły](architecture/img/2-Rdzen-i-moduly.png), [wnętrze rdz
 
 ### 2.2 Rdzeń: prymitywy harnessu
 
-To elementy, z których buduje się każdy workflow. Dzięki nim workflow-moduł jest mały i nie pisze od nowa dowodów, zgód ani stanu.
+To elementy, na których opiera się minimum organizacji. Gdyby były modułem, workflow mógłby przynieść własną wersję (zgodę zawsze udzieloną, wagę zawsze `light`, dowody bez sprawdzania świeżości) i obejść minimum. Dlatego rdzeń jest właścicielem ich formatu i sprawdzenia.
+
+Test dla każdego kandydata na prymityw: **czy minimum organizacji albo moduł przekrojowy (`mode-auto`, `check-*`, CI) musi na tym polegać, niezależnie od workflow?** Jeśli nie, to moduł `kind: lib`.
 
 | Prymityw | Co robi | Źródło w kicie |
 | --- | --- | --- |
@@ -70,9 +74,18 @@ To elementy, z których buduje się każdy workflow. Dzięki nim workflow-moduł
 | Punkty kontrolne i minimum org | standardowe punkty `start`, `before-code`, `before-done`; workflow mapuje na nie swoje etapy, rdzeń dokłada bramki wymagane przez `policy` | nowe |
 | Zgody i stop | `approve --by=human:<id>`, `stop` w stałym kształcie (powód z zamkniętego zbioru, pytanie, 2 do 3 opcji, rekomendacja) | `stop.ts`, `weight --approve` |
 | Dowody | rekord przebiegów testów z odciskiem plików, `no-run`, `stale-green`, `stale-red`, podsumowanie dowodów | `runs.ts`, część `tdd.ts`, `verify.ts` |
-| Kotwice | identyfikatory wymagań (`AC-n`, `REQ-n`) powiązane z testami (i później z kodem), wykrywanie braków, testów pominiętych i skupionych | uogólnione `trace.ts` |
-| Review | ustalenia w świeżym kontekście (important, minor, pre-existing), najwyżej 2 rundy, kontrola na przyszłość dla important | `review.ts` |
-| Ryzyko i waga | obszary wysokiego ryzyka, słowa wrażliwe, osłabione testy, waga `light`/`normal`/`full` | `risk.ts` |
+| Ryzyko i waga | obszary wysokiego ryzyka, słowa wrażliwe, osłabione testy, waga `light`/`normal`/`full`. W rdzeniu, bo minimum zależy od wagi | `risk.ts` |
+
+### 2.2a Biblioteki workflow (`kind: lib`)
+
+Wspólna logika, której potrzebują niektóre workflow, ale nie minimum organizacji. Workflow deklaruje je w `requires.modules`.
+
+| Moduł | Co robi | Kto używa | Źródło w kicie |
+| --- | --- | --- | --- |
+| `lib-anchors` | kotwice: identyfikatory wymagań (`AC-n`, `REQ-n`) powiązane z testami (i później z kodem), braki, testy pominięte i skupione, dryf. Stan testów bierze z dowodów rdzenia | `workflow-sdd`, `workflow-anchored-spec` | uogólnione `trace.ts` |
+| `lib-review` | review w świeżym kontekście (important, minor, pre-existing), najwyżej 2 rundy, kontrola na przyszłość dla important, skill `adlc-review`, bramka `review-closed` | `workflow-sdd`, opcjonalnie inne | `review.ts` |
+
+Jeśli organizacja chce wymagać review w każdym workflow, robi to w warstwie `policy`: oznacza `lib-review` jako moduł wymagany i dodaje jego bramkę do `before-done` (`checkpoints.before-done.require: ["lib-review:review-closed"]`). Rdzeń sprawdza wtedy obecność modułu i wynik bramki. Ten sam mechanizm działa dla każdej bramki z modułu.
 
 ### 2.3 Rdzeń: kontrakty z wersją domyślną
 
@@ -92,16 +105,17 @@ Workflow to moduł `kind: workflow` z plikiem `workflow.json`. Szkic (do weryfik
 {
   "id": "sdd",
   "needs": { "tracker": true, "runner": true },
+  "requires": { "modules": ["lib-anchors", "lib-review"] },
   "stages": [
     { "id": "intake", "actor": "script", "run": "sdd brief {task}", "produces": ["intake/brief.md"] },
     { "id": "spec", "actor": "agent", "skill": "adlc-spec", "check": "sdd spec-check {task}" },
     { "id": "spec-approval", "actor": "human", "approve": "spec" },
     { "id": "plan", "actor": "agent", "skill": "adlc-plan", "check": "sdd plan-check {task}" },
     { "id": "plan-approval", "actor": "human", "approve": "plan", "checkpoint": "before-code" },
-    { "id": "red", "actor": "script", "run": "evidence run {task} --phase=red --anchors" },
+    { "id": "red", "actor": "script", "run": "anchors run {task} --phase=red" },
     { "id": "code", "actor": "agent", "skill": "adlc-build" },
-    { "id": "green", "actor": "script", "run": "evidence run {task} --phase=green --anchors" },
-    { "id": "review", "actor": "agent", "skill": "adlc-review" },
+    { "id": "green", "actor": "script", "run": "anchors run {task} --phase=green" },
+    { "id": "review", "actor": "agent", "skill": "adlc-review", "check": "review status {task} --closed" },
     { "id": "pr-body", "actor": "script", "run": "sdd pr-body {task}", "checkpoint": "before-done" }
   ]
 }
@@ -121,7 +135,7 @@ Kandydaci:
 | `workflow-sdd` | zadanie z trackera, zmiana wymagająca speca | intake → spec → plan → red → kod → green → review → pr-body (dzisiejszy ADLC) |
 | `workflow-lite` | praca bez numeru zadania, eksperyment, drobna zmiana | rozmowa → kod → verify → podsumowanie dowodów (`before-done`) |
 | `workflow-bugfix` | błąd | odtworzenie → test regresji (red) → poprawka (green) → verify → opis |
-| `workflow-anchored-spec` | kandydat, definicja do potwierdzenia | jak rozumiem: spec żyjący razem z kodem, wymagania zakotwiczone w testach i kodzie, wykrywanie dryfu przy każdej zmianie zamiast specu na jedno zadanie. Opiera się na prymitywie kotwic |
+| `workflow-anchored-spec` | kandydat, definicja do potwierdzenia | jak rozumiem: spec żyjący razem z kodem, wymagania zakotwiczone w testach i kodzie, wykrywanie dryfu przy każdej zmianie zamiast specu na jedno zadanie. Opiera się na `lib-anchors` |
 
 ### 2.5 Pozostałe moduły
 
@@ -149,6 +163,7 @@ Manifest `ck-module.json` (wspólny dla wszystkich rodzajów):
 | kind | Co dodaje | Przykłady |
 | --- | --- | --- |
 | `workflow` | sposób pracy: etapy, bramki, skille, komendy | `workflow-sdd`, `workflow-lite`, `workflow-bugfix` |
+| `lib` | wspólna logika dla workflow, bez własnego sposobu pracy | `lib-anchors`, `lib-review` |
 | `tracker` | zgłoszenie → `ticket.json` | `tracker-jira`, `tracker-github`, `design-figma` |
 | `runner` | uruchamianie testów i odczyt wyniku | `runner-jest`, `runner-vitest`, `runner-maven` |
 | `layout` | obszary repo i granice | `layout-nx-domains` |
@@ -237,10 +252,11 @@ Tryb prywatny (domyślny): wszystko w `.git/info/exclude`. Tryb zespołowy (`--s
 | `cli.ts` | 1029 | rdzeń (komendy platformy i prymitywów) + `workflow-sdd` (komendy `sdd ...`) |
 | `config.ts` | 31 | rdzeń: warstwy ustawień (przepisane) |
 | `next.ts` | 276 | rdzeń: silnik etapów (część ogólna) + `workflow-sdd`: `workflow.json` (etapy SDD) |
-| `stop.ts`, `review.ts`, `risk.ts` | 651 | rdzeń: prymitywy |
+| `stop.ts`, `risk.ts` | 440 | rdzeń: prymitywy |
+| `review.ts` | 211 | `lib-review` |
 | `runs.ts` | 56 | rdzeń: dowody |
-| `trace.ts` | 187 | rdzeń: kotwice (uogólnione) |
-| `tdd.ts`, `verify.ts` | 560 | rdzeń: uruchamianie i zapis dowodów; `workflow-sdd`: zasady red/green, wyjątki w planie |
+| `trace.ts` | 187 | `lib-anchors` (uogólnione) |
+| `tdd.ts`, `verify.ts` | 560 | rdzeń: uruchamianie i zapis dowodów; `lib-anchors`: przebieg red/green dla kotwic; `workflow-sdd`: wyjątki w planie |
 | `profile.ts` | 568 | rdzeń: init; detektory Node/Jest/Nx jako dane rdzenia |
 | `interface.ts` | 96 | rdzeń: typy neutralne |
 | `spec.ts`, `plan.ts`, `pr.ts`, `brief.ts`, `readiness.ts` | 1151 | `workflow-sdd` (część `plan.ts` o importach i `sharedEntrypoint` do `layout-nx-domains`) |
@@ -253,7 +269,8 @@ Skille:
 | Skill | Dokąd |
 | --- | --- |
 | `ck-adlc` | rdzeń: ogólny driver (pyta `next`, wykonuje krok, pyta człowieka w bramce), działa z każdym workflow |
-| `ck-adlc-init`, `adlc-stop`, `adlc-review` | rdzeń |
+| `ck-adlc-init`, `adlc-stop` | rdzeń |
+| `adlc-review` | `lib-review` |
 | `adlc-spec`, `adlc-plan` | `workflow-sdd` |
 | `adlc-intake` | `tracker-jira` (pobranie) + `workflow-sdd` (brief) |
 
@@ -271,9 +288,10 @@ Kryterium: pusty rdzeń instaluje się `npx @circlek-global/ck-adlc install` i o
 ### Faza 1: rdzeń i `workflow-sdd` z kitu (3 do 4 tygodni)
 
 - [ ] Kit z archiwum przeniesiony w obecnym kształcie, testy i eval zielone (punkt odniesienia).
-- [ ] Wydzielenie prymitywów (zadania, silnik etapów, zgody i stop, dowody, kotwice, review, ryzyko) i kontraktów z wersjami domyślnymi.
+- [ ] Wydzielenie prymitywów (zadania, silnik etapów, punkty kontrolne, zgody i stop, dowody, ryzyko) i kontraktów z wersjami domyślnymi.
+- [ ] Wydzielenie `lib-anchors` (z `trace.ts`) i `lib-review` (z `review.ts`).
 - [ ] Kontrakt workflow projektowany na dwóch przypadkach naraz: `workflow-sdd` (przeniesiony ADLC) i `workflow-lite` (bez numeru zadania i bez faz). Jeśli kontrakt obsłuży oba, jest dość ogólny.
-- [ ] Moduły wbudowane ładowane statycznie: `workflow-sdd`, `workflow-lite`, `tracker-jira`, `layout-nx-domains`, `runner-jest`, `runner-vitest`, `design-figma`.
+- [ ] Moduły wbudowane ładowane statycznie: `workflow-sdd`, `workflow-lite`, `lib-anchors`, `lib-review`, `tracker-jira`, `layout-nx-domains`, `runner-jest`, `runner-vitest`, `design-figma`.
 - [ ] Neutralne formaty: `ticket.json`, obszar, wynik runnera, `workflow.json`.
 - [ ] Eval z 25 zasianymi błędami przechodzi w `workflow-sdd` bez zmiany wyników.
 
@@ -283,7 +301,7 @@ Kryterium: ścieżka EBO-17558 z pilotażu przechodzi w `workflow-sdd`, rdzeń n
 
 - [ ] Schemat kluczy z klasami `default`, `policy`, `personal`, `locked`.
 - [ ] Sześć warstw, scalanie, zawężanie, `config show` ze źródłem.
-- [ ] Minimum bramek w punktach kontrolnych z warstwy `policy`, egzekwowane w każdym workflow.
+- [ ] Minimum bramek w punktach kontrolnych z warstwy `policy`, egzekwowane w każdym workflow, także bramki modułów wymaganych przez org (np. `lib-review:review-closed`).
 - [ ] Wybór workflow z warstw (`workflow.default`, `workflow.allowed`, `workflow.require`).
 - [ ] `ck-adlc.json`, migracja z `adlc.config.json` (`migrate`).
 - [ ] Testy przeniesione z `tf` `test_config_layers.py`.
@@ -366,7 +384,8 @@ Elementy z kolumny "fala 1" w sekcji 8, każdy osobnym PR z wpisem w rejestrze t
 
 ## 9. Ryzyka
 
-- **Za cienki rdzeń.** Jeśli prymitywy nie trafią do rdzenia, każdy workflow napisze własne dowody, zgody i stan, a wspólne gwarancje znikną. Przeciwdziałanie: prymitywy i minimum org w rdzeniu, kryterium Fazy 1 na dwóch różnych workflow.
+- **Za cienki rdzeń.** Jeśli prymitywy minimum nie trafią do rdzenia, workflow obejdą wspólne gwarancje. Przeciwdziałanie: zgody, dowody, waga i punkty kontrolne w rdzeniu, kryterium Fazy 1 na dwóch różnych workflow.
+- **Za gruby rdzeń** (pokusa dokładania "wspólnych" rzeczy). Przeciwdziałanie: test z sekcji 2.2 przy każdym nowym prymitywie, reszta jako `kind: lib`.
 - **Kontrakt workflow za wąski albo za szeroki.** Przeciwdziałanie: projektowany na `sdd` i `lite` jednocześnie, wersja `0.x` do końca pilotażu, `bugfix` jako trzeci test w Fazie 5.
 - **Rozrost jak w `tf`.** Przeciwdziałanie: moduł tylko z prawdziwej potrzeby, rejestr transferu, minimum punktów hakowych.
 - **Rozjazd praktyk między zespołami** (każdy wybiera inny workflow). Przeciwdziałanie: minimum org w punktach kontrolnych, `workflow.allowed` i `workflow.require` w warstwach, metryka wyboru workflow w pilotażu.
@@ -380,7 +399,7 @@ Elementy z kolumny "fala 1" w sekcji 8, każdy osobnym PR z wpisem w rejestrze t
 | --- | --- | --- |
 | D1 | Runtime rdzenia: TypeScript/Node czy Python? | TypeScript/Node: kit jest gotowy, dystrybucja przez `npx`, elementy `tf` przepisujemy |
 | D2 | Workflow w rdzeniu czy jako moduł? | **przyjęte: moduł** (`kind: workflow`); w rdzeniu prymitywy i minimum org |
-| D3 | Które prymitywy są w rdzeniu? | zadania, silnik etapów, punkty kontrolne, zgody i stop, dowody, kotwice, review, ryzyko (sekcja 2.2); do potwierdzenia szczególnie review i kotwice |
+| D3 | Które prymitywy są w rdzeniu? | **przyjęte:** zadania, silnik etapów, punkty kontrolne, zgody i stop, dowody, ryzyko i waga; kotwice i review jako `lib-anchors` i `lib-review` |
 | D4 | Domyślny workflow rdzenia, gdy żaden nie jest wybrany | brak workflow (praca swobodna z guardami i minimum org w `before-done`); `workflow-lite` jako zalecany przez org |
 | D5 | Co znaczy `anchored-spec`? | do opisania przez Ciebie; roboczo: spec żyjący z kodem, wymagania zakotwiczone w testach i kodzie, wykrywanie dryfu |
 | D6 | Nazwa produktu i pakietu | zostawić `ck-adlc`, `@circlek-global/ck-adlc` |

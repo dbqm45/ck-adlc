@@ -12,7 +12,7 @@ Model źródłowy: [`workspace.dsl`](workspace.dsl) (Structurizr DSL). Obrazy w 
 | [6a-Instalacja-EVAPL](img/6a-Instalacja-EVAPL.png) | gradacja: rdzeń, organizacja, projekt, osoba (frontend, Claude Code, workflow-sdd) |
 | [6b-Instalacja-Java-Gemini](img/6b-Instalacja-Java-Gemini.png) | ten sam rdzeń i organizacja, projekt bez workflow, osoba wybiera workflow-lite (Java, Gemini) |
 
-Kolory modułów: niebieski workflow (szary przerywany: kandydat), fioletowy organizacja, morski integracje, zielony stos (runnery, układ repo), czerwony sprawdzenia, pomarańczowy adaptery dostawców, różowy tryby pracy, brązowy wiedza (skille).
+Kolory modułów: niebieski workflow (szary przerywany: kandydat), indygo biblioteki workflow (lib), fioletowy organizacja, morski integracje, zielony stos (runnery, układ repo), czerwony sprawdzenia, pomarańczowy adaptery dostawców, różowy tryby pracy, brązowy wiedza (skille).
 
 ## Podgląd interaktywny
 

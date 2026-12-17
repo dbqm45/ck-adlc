@@ -24,7 +24,7 @@ workspace "ck-adlc" "Harness: rdzeń z prymitywami, workflow i pozostałe moduł
         harness = softwareSystem "ck-adlc" "Harness: rdzeń z prymitywami, moduły workflow, integracje, adaptery dostawców, warstwy ustawień." {
 
             group "Rdzeń (instaluje każdy)" {
-                cli = container "CLI rdzenia" "install, update, check, config show, modules, task, next, approve, stop, evidence, anchors, review, risk, guard." "Node 20, jeden plik, .ck-adlc/bin" "Rdzeń" {
+                cli = container "CLI rdzenia" "install, update, check, config show, modules, task, next, approve, stop, evidence, risk, guard." "Node 20, jeden plik, .ck-adlc/bin" "Rdzeń" {
 
                     group "Platforma" {
                         installer = component "Instalator" "install, update, check, uninstall, rollback. Manifest z sumami, kopia zapasowa, .git/info/exclude, tryb prywatny i zespołowy." "TS" "Rdzeń"
@@ -36,14 +36,12 @@ workspace "ck-adlc" "Harness: rdzeń z prymitywami, workflow i pozostałe moduł
                         init = component "Init" "Fakty o repo bez modelu: stos (rejestr detektorów), skrypty, CI, styl commitów. Propozycja komend." "TS" "Rdzeń"
                     }
 
-                    group "Prymitywy harnessu" {
+                    group "Prymitywy harnessu (tylko to, co sprawdza minimum org)" {
                         engine = component "Silnik etapów (next)" "Wykonuje definicję workflow: etap, aktor (script, agent, human), komenda, skill, bramka. Stan tylko z plików. Nie zna faz żadnego workflow." "TS" "Rdzeń"
                         task = component "Zadania" "task start/list/status. Zadanie z workflow albo bez. Magazyn stanu w .ck-adlc-docs/tasks." "TS" "Rdzeń"
-                        checkpoints = component "Punkty kontrolne i minimum org" "Standardowe punkty start, before-code, before-done. Workflow mapuje na nie etapy, rdzeń dokłada bramki wymagane przez policy." "TS" "Rdzeń"
+                        checkpoints = component "Punkty kontrolne i minimum org" "Standardowe punkty start, before-code, before-done. Workflow mapuje na nie etapy, rdzeń dokłada bramki wymagane przez policy, także bramki z modułów wymaganych przez org." "TS" "Rdzeń"
                         approvals = component "Zgody i stop" "approve --by=human:<id>, stop w stałym kształcie (powód, pytanie, opcje, rekomendacja)." "TS" "Rdzeń"
                         evidence = component "Dowody" "Rekord przebiegów z odciskiem plików, no-run, stale-*. Podsumowanie dowodów dla PR." "TS" "Rdzeń"
-                        anchors = component "Kotwice" "Identyfikatory wymagań (AC-n, REQ-n) powiązane z testami i kodem, wykrywanie braków i dryfu. Uogólnione trace." "TS" "Rdzeń"
-                        review = component "Review" "Ustalenia w świeżym kontekście (important, minor, pre-existing), najwyżej 2 rundy, kontrola na przyszłość." "TS" "Rdzeń"
                         risk = component "Ryzyko i waga" "Obszary wysokiego ryzyka, słowa wrażliwe, waga light/normal/full, zmiany w testach." "TS" "Rdzeń"
                     }
 
@@ -56,14 +54,14 @@ workspace "ck-adlc" "Harness: rdzeń z prymitywami, workflow i pozostałe moduł
                     }
                 }
 
-                coreSkills = container "Skille rdzenia" "ck-adlc (driver: pyta next i wykonuje krok dowolnego workflow), ck-adlc-init, ck-adlc-modules, adlc-stop, adlc-review." "Markdown, .agents/skills" "Rdzeń,Plik"
-                workData = container "Dane pracy" "tasks/<id>: stan, zgody, stopy, dowody, kotwice; project/PROJECT.md, facts.json; artefakty workflow." ".ck-adlc-docs (poza gitem)" "Rdzeń,Plik"
+                coreSkills = container "Skille rdzenia" "ck-adlc (driver: pyta next i wykonuje krok dowolnego workflow), ck-adlc-init, ck-adlc-modules, adlc-stop." "Markdown, .agents/skills" "Rdzeń,Plik"
+                workData = container "Dane pracy" "tasks/<id>: stan, zgody, stopy, dowody; project/PROJECT.md, facts.json; artefakty workflow i modułów." ".ck-adlc-docs (poza gitem)" "Rdzeń,Plik"
                 projectConfig = container "Ustawienia projektu" "Warstwa 4: moduły, domyślny workflow, testCommand, mapa ryzyka." "ck-adlc.json (w gicie)" "Ustawienia,Plik"
                 personalConfig = container "Preferencje osoby" "Warstwy 5 i 6: styl pracy, własny workflow, adapter, moduły osobiste." "~/.config/ck-adlc, .ck-adlc-docs/local.json" "Ustawienia,Plik"
             }
 
             group "Moduły/Workflow" {
-                wfSdd = container "workflow-sdd" "Dzisiejszy ADLC: intake → spec → plan → tdd → kod → verify → review → pr-body. spec-check, plan-check, brief, skille adlc-spec, adlc-plan." "kind: workflow" "Moduł,Workflow" {
+                wfSdd = container "workflow-sdd" "Dzisiejszy ADLC: intake → spec → plan → tdd → kod → verify → review → pr-body. spec-check, plan-check, brief, skille adlc-spec, adlc-plan. Wymaga lib-anchors i lib-review." "kind: workflow" "Moduł,Workflow" {
                     sddDef = component "Definicja etapów SDD" "workflow.json: etapy, aktorzy, skille, bramki; spec i plan → before-code, pr-body → before-done." "JSON" "Workflow"
                     sddIntake = component "intake i brief" "Brief i gotowość (ready, needs-input, blocked) z ticket.json." "TS" "Workflow"
                     sddSpec = component "spec" "spec-init, spec-check: AC-n z weryfikacją, zakres, Unchanged, flaga, pytania [blocking]." "TS" "Workflow"
@@ -75,6 +73,11 @@ workspace "ck-adlc" "Harness: rdzeń z prymitywami, workflow i pozostałe moduł
                 wfLite = container "workflow-lite" "Bez numeru zadania i bez faz: rozmowa, guardy, na koniec verify i podsumowanie dowodów." "kind: workflow" "Moduł,Workflow"
                 wfBugfix = container "workflow-bugfix" "Krótka ścieżka: odtworzenie, test regresji (red), poprawka (green), verify." "kind: workflow" "Moduł,Workflow"
                 wfAnchored = container "workflow-anchored-spec" "Kandydat: spec żyjący z kodem, wymagania zakotwiczone w testach i kodzie, wykrywanie dryfu. Definicja do potwierdzenia." "kind: workflow" "Moduł,Workflow,Kandydat"
+            }
+
+            group "Moduły/Biblioteki workflow" {
+                libAnchors = container "lib-anchors" "Kotwice: identyfikatory wymagań (AC-n, REQ-n) powiązane z testami i kodem, braki, testy pominięte i skupione, dryf. Uogólnione trace." "kind: lib" "Moduł,Lib"
+                libReview = container "lib-review" "Review w świeżym kontekście: ustalenia important, minor, pre-existing, najwyżej 2 rundy, kontrola na przyszłość. Skill adlc-review. Bramka review-closed." "kind: lib" "Moduł,Lib"
             }
 
             group "Moduły/Organizacja" {
@@ -134,7 +137,7 @@ workspace "ck-adlc" "Harness: rdzeń z prymitywami, workflow i pozostałe moduł
         harness.cli -> harness.workData "Czyta stan i zapisuje dowody"
         harness.cli -> registry "Pobiera rdzeń i moduły (npx)"
         harness.cli -> repo "Uruchamia testy, czyta pliki"
-        ci -> harness.cli "check, anchors, evidence, bramki workflow"
+        ci -> harness.cli "check, evidence, bramki workflow i modułów"
 
         # Wewnątrz rdzenia
         harness.cli.task -> harness.cli.engine "Zadanie z wybranym workflow"
@@ -148,7 +151,12 @@ workspace "ck-adlc" "Harness: rdzeń z prymitywami, workflow i pozostałe moduł
         harness.cli.checkpoints -> harness.cli.evidence "Wymagane dowody"
         harness.cli.checkpoints -> harness.cli.risk "Waga zadania"
         harness.cli.evidence -> harness.cli.cRunner "Uruchamia testy"
-        harness.cli.anchors -> harness.cli.evidence "Stan testów kotwic"
+        harness.libAnchors -> harness.cli.evidence "Stan testów kotwic"
+        harness.libReview -> harness.cli.checkpoints "Bramka review-closed (gdy org jej wymaga)"
+        harness.libReview -> harness.cli.approvals "Akceptacja ustalenia zamiast poprawki"
+        harness.cli.loader -> harness.libAnchors "ładuje"
+        harness.cli.loader -> harness.libReview "ładuje"
+        harness.wfAnchored -> harness.libAnchors "requires"
         harness.cli.risk -> harness.cli.cLayout "Obszary"
         harness.cli.installer -> harness.cli.loader "Instaluje moduły"
         harness.cli.installer -> harness.cli.cAdapter "Renderuje dla narzędzia"
@@ -188,14 +196,15 @@ workspace "ck-adlc" "Harness: rdzeń z prymitywami, workflow i pozostałe moduł
         # Wnętrze workflow-sdd → prymitywy rdzenia
         harness.wfSdd.sddDef -> harness.cli.checkpoints "spec i plan → before-code, pr-body → before-done"
         harness.wfSdd.sddIntake -> harness.cli.cTracker "Bierze ticket.json"
-        harness.wfSdd.sddSpec -> harness.cli.anchors "Rejestruje AC-n"
+        harness.wfSdd.sddSpec -> harness.libAnchors "Rejestruje AC-n"
         harness.wfSdd.sddPlan -> harness.cli.cLayout "Obszary zadań"
         harness.wfSdd.sddPlan -> harness.cli.risk "Waga planu"
         harness.wfSdd.sddPlan -> harness.cli.approvals "Zatwierdzenie planu"
         harness.wfSdd.sddSpec -> harness.cli.approvals "Zatwierdzenie speca"
         harness.wfSdd.sddTdd -> harness.cli.evidence "Red i green z odciskiem"
         harness.wfSdd.sddPr -> harness.cli.evidence "Podsumowanie dowodów"
-        harness.wfSdd.sddPr -> harness.cli.anchors "Pokrycie AC"
+        harness.wfSdd.sddPr -> harness.libAnchors "Pokrycie AC"
+        harness.wfSdd.sddDef -> harness.libReview "Etap review"
         harness.wfSdd.sddPr -> harness.cli.hooks "Sekcje modułów"
         harness.wfSdd.sddSkills -> harness.wfSdd.sddDef "Kroki agenta"
 
@@ -226,6 +235,8 @@ workspace "ck-adlc" "Harness: rdzeń z prymitywami, workflow i pozostałe moduł
                     containerInstance harness.projectConfig
                     containerInstance harness.wfSdd
                     containerInstance harness.wfBugfix
+                    containerInstance harness.libAnchors
+                    containerInstance harness.libReview
                     containerInstance harness.trackerJira
                     containerInstance harness.designFigma
                     containerInstance harness.runnerJest
@@ -277,7 +288,7 @@ workspace "ck-adlc" "Harness: rdzeń z prymitywami, workflow i pozostałe moduł
             autoLayout lr 150 40
         }
 
-        component harness.cli "3-Wnetrze-rdzenia" "Platforma, prymitywy harnessu i kontrakty. Rdzeń nie zna faz żadnego workflow." {
+        component harness.cli "3-Wnetrze-rdzenia" "Platforma, prymitywy harnessu i kontrakty. Rdzeń nie zna faz żadnego workflow. W rdzeniu tylko to, na czym opiera się minimum org." {
             include *
             exclude "element.type==Person"
             exclude "element.type==SoftwareSystem"
@@ -300,7 +311,7 @@ workspace "ck-adlc" "Harness: rdzeń z prymitywami, workflow i pozostałe moduł
             agentTool -> harness.wfSdd "Skille adlc-spec, adlc-plan"
             agentTool -> llm "Spec, plan, testy, kod"
             harness.cli -> harness.runnerJest "tdd red i green, verify"
-            harness.cli -> harness.workData "Zgody, dowody, kotwice"
+            harness.cli -> harness.workData "Zgody i dowody"
             autoLayout lr
         }
 
@@ -359,6 +370,9 @@ workspace "ck-adlc" "Harness: rdzeń z prymitywami, workflow i pozostałe moduł
             element "Kandydat" {
                 background #90a4ae
                 border Dashed
+            }
+            element "Lib" {
+                background #4527a0
             }
             element "Org" {
                 background #6a1b9a
