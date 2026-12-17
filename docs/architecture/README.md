@@ -5,14 +5,14 @@ Model źródłowy: [`workspace.dsl`](workspace.dsl) (Structurizr DSL). Obrazy w 
 | Widok | Co pokazuje |
 | --- | --- |
 | [1-Kontekst](img/1-Kontekst.png) | harness, ludzie i systemy wokół; harness nigdy nie woła modelu sam |
-| [2-Rdzen-i-moduly](img/2-Rdzen-i-moduly.png) | rdzeń (granatowy) i moduły pogrupowane według rodzaju; workflow to moduły |
-| [3-Wnetrze-rdzenia](img/3-Wnetrze-rdzenia.png) | platforma, prymitywy harnessu i kontrakty (sześciokąty); rdzeń nie zna faz żadnego workflow |
-| [4-Workflow-SDD](img/4-Workflow-SDD.png) | moduł workflow-sdd (dzisiejszy ADLC) zbudowany na prymitywach rdzenia |
-| [5-Przebieg-zadania-SDD](img/5-Przebieg-zadania-SDD.png) | jedno zadanie w workflow-sdd |
-| [6a-Instalacja-EVAPL](img/6a-Instalacja-EVAPL.png) | gradacja: rdzeń, organizacja, projekt, osoba (frontend, Claude Code, workflow-sdd) |
-| [6b-Instalacja-Java-Gemini](img/6b-Instalacja-Java-Gemini.png) | ten sam rdzeń i organizacja, projekt bez workflow, osoba wybiera workflow-lite (Java, Gemini) |
+| [2-Rdzen-i-moduly](img/2-Rdzen-i-moduly.png) | mały rdzeń (granatowy) i moduły `module-*`; praca nad zadaniami i review to moduły |
+| [3-Wnetrze-rdzenia](img/3-Wnetrze-rdzenia.png) | instalacja, ustawienia (3 warstwy), menedżer modułów, namespace skilli, adaptery, minimum bezpieczeństwa |
+| [4-Module-workflow](img/4-Module-workflow.png) | router `/ck:work`, typy pracy, osie trybu, silnik etapów i prymitywy; review zawsze z `module-review` |
+| [5-Przebieg-ck-work](img/5-Przebieg-ck-work.png) | jedno zadanie przez `/ck:work` |
+| [6a-Instalacja-EVAPL](img/6a-Instalacja-EVAPL.png) | trzy warstwy: rdzeń, projekt, osoba (frontend, Claude Code, `sdd first`) |
+| [6b-Instalacja-Java-Gemini](img/6b-Instalacja-Java-Gemini.png) | ten sam rdzeń; projekt `sdd anchored`; osoba: Gemini, autonomia `auto` |
 
-Kolory modułów: niebieski workflow (szary przerywany: kandydat), indygo biblioteki workflow (lib), fioletowy organizacja, morski integracje, zielony stos (runnery, układ repo), czerwony sprawdzenia, pomarańczowy adaptery dostawców, różowy tryby pracy, brązowy wiedza (skille).
+Kolory: granatowy rdzeń, szary ustawienia, niebieski praca nad zadaniami, czerwony review, morski integracje, zielony stos, brązowy wiedza i projektowanie, szary przerywany moduł odłożony.
 
 ## Podgląd interaktywny
 
