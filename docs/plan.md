@@ -5,7 +5,7 @@ Zakres: wyłącznie rdzeń harnessu. Moduły (praca nad zadaniami, review, integ
 
 ## 1. Cel
 
-Rdzeń to harness, który każdy w organizacji instaluje jedną komendą i który **sam, bez żadnego modułu, jest użyteczny**: rozmowa z modelem w harnessie (`/ck`), inicjalizacja projektu (`/ck:init`), wspólne minimum bezpieczeństwa, ustawienia w warstwach i ten sam układ w Claude Code, Codex i Gemini.
+Rdzeń to harness, który każdy w organizacji instaluje jedną komendą i który **sam, bez żadnego modułu, jest użyteczny**: rozmowa z modelem w harnessie (`/ck`), inicjalizacja projektu (`/ck:init`), wspólne minimum bezpieczeństwa, ustawienia w warstwach i ten sam układ w Claude Code, Codex, Gemini i Copilocie.
 
 Czego rdzeń nie robi: nie prowadzi zadań, nie ma faz, bramek, specyfikacji, review, trackerów ani runnerów testów. To przyjdzie w modułach.
 
@@ -28,7 +28,7 @@ Czego rdzeń nie robi: nie prowadzi zadań, nie ma faz, bramek, specyfikacji, re
 | 2 | Ustawienia w trzech warstwach | `ck config` |
 | 3 | Menedżer modułów | `ck module` |
 | 4 | Namespace i widoczność skilli | (wewnętrzne, część `install` i `module`) |
-| 5 | Adaptery Claude, Codex, Gemini | (wewnętrzne), `ck install --adapter` |
+| 5 | Adaptery Claude, Codex, Gemini, Copilot | (wewnętrzne), `ck install --adapter` |
 | 6 | Minimum bezpieczeństwa | `ck guard` (wołane przez hooki) |
 | 7 | Komendy w narzędziu agentowym | `/ck`, `/ck:init`, `/ck:module`, `/ck:help` |
 
@@ -45,7 +45,7 @@ ck install [--adapter claude,codex,gemini] [--shared] [--dry-run]
 ```
 
 1. Sprawdza, że to repo git i drzewo nie ma konfliktów z plikami harnessu.
-2. Wykrywa narzędzia agentowe (katalogi `.claude/`, `.codex/`, `.gemini/`, komendy w `PATH`); bez `--adapter` proponuje wykryte, domyślnie `claude`.
+2. Wykrywa narzędzia agentowe (katalogi `.claude/`, `.codex/`, `.gemini/`, `.github/copilot/`, komendy w `PATH`); bez `--adapter` proponuje wykryte, domyślnie `claude`.
 3. Generuje pliki (sekcja 6), dopisuje blok do `AGENTS.md` między znacznikami, instaluje hook `pre-commit` (skan sekretów).
 4. Włącza moduły z `adlc.config.json` (`modules.enabled`, `modules.required`), jeśli plik istnieje.
 5. Zapisuje manifest instalacji `.ck-adlc/manifest.json`: wersja rdzenia, adaptery, lista plików z sumami SHA-256.
@@ -148,8 +148,10 @@ W repo projektu:
   modules/<nazwa>/         zainstalowane moduły                                       (exclude)
   backup/<czas>/           kopie przed update                                         (exclude)
 .agents/skills/ck-*/       skille rdzenia i modułów (neutralne)                       (exclude)
-.claude/ …                 wynik adaptera Claude                                      (exclude)
-.gemini/commands/ck/ …     wynik adaptera Gemini                                      (exclude)
+.claude/commands/ck*, skills/ck-*, agents/ck-*   wynik adaptera Claude            (exclude)
+.codex/skills/ck*, hooks.json, rules/ck.rules     wynik adaptera Codex             (exclude)
+.gemini/commands/ck*, settings.json (fragment)    wynik adaptera Gemini            (exclude albo łączony)
+.ck-adlc/adapters/copilot/ (plugin ck), .github/copilot/settings.json (fragment)  wynik adaptera Copilot
 AGENTS.md                  blok <!-- ck-adlc:begin --> … <!-- ck-adlc:end -->         (exclude albo commit w trybie zespołowym)
 adlc.config.json           ustawienia projektu                                        (commit w trybie zespołowym)
 adlc.lock.json             wersje i sumy modułów projektu                             (commit w trybie zespołowym)
@@ -261,16 +263,36 @@ Zasady:
 
 ## 10. Adaptery
 
-| Co | Neutralne źródło | Claude Code | Codex | Gemini |
-| --- | --- | --- | --- | --- |
-| skille | `.agents/skills/ck-*/SKILL.md` | `.claude/skills/ck-*` (kopia) | `.agents/skills` (do potwierdzenia) | wskaźnik w `GEMINI.md` |
-| komendy `/ck:*` | `commands/*.md` | plugin lokalny `ck` (do potwierdzenia, sekcja 13) | brak komend projektu: skille + opis w `AGENTS.md` | `.gemini/commands/ck/*.toml` |
-| instrukcje | blok w `AGENTS.md` | wskaźnik w `CLAUDE.md` | `AGENTS.md` | `GEMINI.md` jako wskaźnik |
-| guardy | `ck guard` | hooki `PreToolUse` w `.claude/settings.local.json` | brak hooków: `pre-commit` + instrukcje | hooki, jeśli dostępne; inaczej jak Codex |
-| agenci | `agents/*.md` (sekcja 9a) | `.claude/agents/ck-*.md` (model z tieru, narzędzia z `capabilities`) | skill `ck-agent-*` (do potwierdzenia, czy są subagenci) | subagenci, jeśli dostępni; inaczej skill (do potwierdzenia) |
-| tiery | `fast`, `std`, `deep` | haiku / sonnet / opus | z `models.tiers` | z `models.tiers` |
+Stan: sprawdzone na żywych CLI 17 gru 2026 (Claude Code 2.1.352, Codex CLI 0.178.0, Gemini CLI 0.74.1, Copilot CLI 1.0.128). Szczegóły i dowody: [research/adaptery/](research/adaptery/README.md).
 
-Kopie zamiast linków symbolicznych (Windows). Test konformancji w CI: po `ck install --adapter X` w przykładowym repo pliki mają oczekiwany kształt.
+| Co | Neutralne źródło | Claude Code | Codex | Gemini | Copilot (CLI, VS Code, cloud) |
+| --- | --- | --- | --- | --- | --- |
+| instrukcje | blok w `AGENTS.md` | `CLAUDE.md` z `@AGENTS.md` | `AGENTS.md` natywnie | `.gemini/settings.json`: `context.fileName: ["AGENTS.md","GEMINI.md"]` | `AGENTS.md` natywnie (łączy wszystkie pliki instrukcji, więc `CLAUDE.md` musi być krótkim wskaźnikiem) |
+| skille treści `ck-*` | `.agents/skills/ck-*/SKILL.md` | kopia w `.claude/skills/ck-*` | natywnie | natywnie | natywnie |
+| `/ck` | szablon komendy | `.claude/commands/ck.md` | skill `ck` w `.codex/skills/ck/` → `$ck` | `.gemini/commands/ck.toml` | plugin `ck` w repo, skill `ck` → `/ck` |
+| `/ck:init` i inne | szablon komendy | `.claude/commands/ck/init.md` | skill `name: ck:init` w `.codex/skills/ck-init/` → `$ck:init`, ukryty przed modelem (`agents/openai.yaml`) | `.gemini/commands/ck/init.toml` | plugin `ck`, skill `init` → `/ck:init` (wymaga włączenia w `.github/copilot/settings.json`) |
+| guardy | `ck guard` | `PreToolUse` w `.claude/settings(.local).json`, matchery `Bash`, `Write\|Edit\|MultiEdit\|NotebookEdit` | `.codex/hooks.json`, `Bash`, `apply_patch\|Edit\|Write`; twarde zakazy w `.codex/rules/ck.rules` | `BeforeTool` w `.gemini/settings.json`, `^run_shell_command$`, `^(write_file\|replace)$` | czyta hooki z `.claude/settings.json`; dla cloud agenta `.github/hooks/ck.json` |
+| agenci | `agents/*.md` (9a) | `.claude/agents/ck-*.md` | do sprawdzenia (S7); zapasowo skill | do sprawdzenia (S7); zapasowo skill | `.github/agents/*.agent.md` (czyta też `.claude/agents/`) |
+| zaufanie | | prompt zaufania folderu; hooki dopiero po nim | `trust_level` projektu **i** osobna zgoda na każdy hook (`/hooks`); bez niej hooki są cicho pomijane | zaufanie folderu domyślnie włączone; bez niego nic projektowego się nie ładuje | zaufanie folderu; hooki i pluginy dopiero po nim |
+| tiery | `fast`, `std`, `deep` | haiku / sonnet / opus | z `models.tiers` | z `models.tiers` | z `models.tiers` |
+
+### 10.1 Zasady adapterów wynikające ze sprawdzeń
+
+1. **Jedno drzewo skilli treści: `.agents/skills/`.** Codex, Gemini i Copilot czytają je natywnie; tylko Claude dostaje kopię w `.claude/skills/` (Copilot przy kolizji nazw bierze pierwszą, więc kopia nie dubluje). Nie generujemy `.github/skills/` ani `.gemini/skills/`.
+2. **Komendy `/ck*` to cienkie pliki per narzędzie**, generowane z jednego szablonu: wołają `ck …` albo aktywują skill `ck-*`. Logika nie siedzi w plikach narzędzi.
+3. **Żaden skill treści nie nazywa się `ck` ani tak jak komenda** (w Gemini skill o nazwie `ck` przejmuje `/ck`). Dwukropek tylko w nazwach skilli Codex w `.codex/skills/`, którego inne narzędzia nie czytają (Copilot zabrania dwukropka, Gemini zamienia go na `-`, katalog z dwukropkiem nie działa na Windows).
+4. **Plugin tylko dla Copilota.** W Claude Code plugin nie daje gołego `/ck`, wymaga kroku na każdej maszynie i zapisuje globalne pliki; zwykłe `.claude/commands/` daje dokładnie potrzebne nazwy.
+5. **W Codex komendy to `$ck`, `$ck:init`.** `/ck:help` i `ck info` mówią to wprost.
+6. **Jeden punkt wejścia `ck guard`** rozpoznaje cztery kształty wejścia: Claude (`tool_name`/`tool_input`), Codex (to samo, ale edycja jako tekst `apply_patch`), Gemini (`run_shell_command`, `write_file` ze ścieżką względną do `cwd`), Copilot (`toolName`/`toolArgs`, także `apply_patch`). Ścieżki z łatek wyciąga sam.
+7. **Guard zamyka się przy błędzie.** Narzędzia różnie traktują awarię haka (Gemini i Claude puszczają dalej przy kodzie innym niż 2, Copilot przepuszcza przy przekroczeniu czasu), więc `ck guard` łapie każdy wyjątek i zwraca `deny` z kodem 2, a na odpowiedź ma mniej niż sekundę (kandydat do wersji w Rust po pomiarze).
+8. **`ask` bez człowieka staje się `deny`.** W trybie bez okna (`-p`, autopilot, cloud agent) `ask` jest odrzucane albo wiesza sesję (Gemini), więc guard zamienia je na `deny`.
+9. **Hooki w jednym miejscu.** Copilot wykonuje też hooki z `.claude/settings.json`; gdy włączone są adaptery Claude i Copilot, guardy są tylko tam (plus `.github/hooks/ck.json` wyłącznie dla cloud agenta). Guard jest idempotentny na wypadek podwójnego wywołania.
+10. **Bez zaufania nic nie działa.** Każde z narzędzi wymaga zaufania folderu, Codex dodatkowo zgody na każdy hook. `ck info` sprawdza to per narzędzie (Codex: `[projects]` i `[hooks.state]` w konfiguracji użytkownika) i wypisuje, co zrobić.
+11. **`ck install` i `ck module` uruchamia człowiek w terminalu**, nie agent: w Codex katalogi `.agents`, `.codex`, `.git` są w piaskownicy tylko do odczytu.
+12. **Pliki śledzone w gicie łączymy, nie nadpisujemy** (`.claude/settings.json`, `.gemini/settings.json`, `.github/copilot/settings.json`). W trybie prywatnym guardy Claude idą do `.claude/settings.local.json`.
+13. **Kopie zamiast linków symbolicznych** (Windows). Test konformancji w CI: po `ck install --adapter X` w przykładowym repo pliki mają oczekiwany kształt.
+
+Czego się nie da: `/ck:*` jako komend w Codex (tylko `$ck:*`); `/ck:init` w Copilocie bez pluginu (najbliżej `/ck-init`); `ask` w cloud agencie Copilota; komend `/ck*` w cloud agencie Copilota (tam działają tylko instrukcje, skille i hooki).
 
 ## 11. Minimum bezpieczeństwa
 
@@ -283,7 +305,8 @@ Kopie zamiast linków symbolicznych (Windows). Test konformancji w CI: po `ck in
 ### Faza 0: decyzje i szkielet (ok. 1 tydzień)
 
 - [x] Decyzje z sekcji 14 (R1–R7 przyjęte).
-- [ ] Sprawdzenia z sekcji 13.
+- [x] Sprawdzenia S1–S3 i Copilot (sekcja 13).
+- [ ] Sprawdzenia S4–S9.
 - [ ] Szkielet repo: `src/ck/`, `tests/`, `pyproject.toml` (bez zależności), komenda `ck`.
 - [ ] CI: Linux, macOS, Windows × Python 3.10 i najnowszy; Conventional Commits, SemVer (wzór `tf` `scripts/release.py`).
 - [ ] Rejestr transferu `docs/transfer-register.md`.
@@ -308,7 +331,7 @@ Kryterium: `ck module add ./module-hello` daje `/ck:hello` w narzędziu, `remove
 
 ### Faza 3: adaptery i bezpieczeństwo (2 tygodnie)
 
-- [ ] Adaptery Claude, Codex, Gemini (skille, komendy, instrukcje, agenci); test konformancji.
+- [ ] Adaptery Claude, Codex, Gemini, Copilot (skille, komendy, instrukcje, agenci) według sekcji 10.1; test konformancji.
 - [ ] Blok w `AGENTS.md`, `pre-commit` ze skanem sekretów, `ck guard` z hookami.
 
 Kryterium: ten sam skill i ta sama komenda działają w trzech narzędziach (przebieg ręczny); commit z wklejonym kluczem API jest zatrzymany w każdym z nich.
@@ -325,13 +348,18 @@ Razem ok. 7–9 tygodni. Po pilotażu rdzenia wracamy do modułów ([moduly-szki
 
 ## 13. Do sprawdzenia w Fazie 0
 
-| # | Pytanie | Dlaczego ważne |
+| # | Pytanie | Stan |
 | --- | --- | --- |
-| S1 | Jak w Claude Code uzyskać `/ck` i `/ck:init` z plików w repo: lokalny plugin `ck`, `.claude/commands/ck/`, czy skille? | od tego zależy, czy nazwy komend są dokładnie takie, jak chcemy |
-| S2 | Czy Codex czyta skille z `.agents/skills` w repo i czy ma komendy projektu | zakres adaptera Codex |
-| S3 | Czy Gemini CLI ma hooki przed wykonaniem polecenia | guardy w Gemini |
-| S4 | Python 3.10+ i `uv` na maszynach deweloperów (zwłaszcza Windows w EVAPL) | dystrybucja |
-| S5 | Gdzie trzymać pakiet i moduły w organizacji (repo git z tagami, wewnętrzny indeks) | `ck update --self`, `modules.sources` |
+| S1 | Jak w Claude Code uzyskać `/ck` i `/ck:init` z plików w repo | **sprawdzone:** `.claude/commands/ck.md` i `.claude/commands/ck/<nazwa>.md`; plugin odrzucony (sekcja 10) |
+| S2 | Skille i komendy w Codex | **sprawdzone:** `.agents/skills` natywnie; brak własnych komend `/`; `$ck:init` przez skill w `.codex/skills`; hooki są, wymagają zgody per hook |
+| S3 | Hooki i komendy w Gemini CLI | **sprawdzone:** `.gemini/commands/ck.toml` i `ck/*.toml`; hooki `BeforeTool` w projekcie; `AGENTS.md` przez `context.fileName` |
+| S3a | Copilot (CLI, VS Code, cloud agent) | **sprawdzone:** instrukcje i skille natywnie, `/ck:*` przez plugin w repo, hooki `preToolUse`; cloud agent bez komend |
+| S4 | Python 3.10+ i `uv` na maszynach deweloperów (zwłaszcza Windows w EVAPL) | otwarte, potrzebna informacja od zespołu |
+| S5 | Gdzie trzymać pakiet i moduły w organizacji | otwarte |
+| S6 | Jak Copilot pokazuje `.claude/commands/ck/*.md` (czyta ten katalog) i czy nie dubluje komend z pluginu | do sprawdzenia przy adapterze Copilot |
+| S7 | Subagenci w Codex i Gemini (format, katalog) | do sprawdzenia przed adapterem agentów |
+| S8 | Czy Claude Code czyta `.agents/skills` (wtedy kopia w `.claude/skills` jest zbędna) | do sprawdzenia |
+| S9 | Pluginy w cloud agencie Copilota | nieudokumentowane; na razie hooki w `.github/hooks/` i `copilot-setup-steps.yml` instalujący `ck` |
 
 ## 14. Decyzje dla rdzenia
 
@@ -371,4 +399,4 @@ Razem ok. 7–9 tygodni. Po pilotażu rdzenia wracamy do modułów ([moduly-szki
 | bezpieczeństwo agenta, instrukcje | `core/skills/core-agent-security`, `core-agent-instructions` | blok w `AGENTS.md` | 3 |
 | wydania | `scripts/release.py`, `core-semver` | narzędzia repo | 0 |
 
-Uwaga o formatach: pliki pisane przez maszynę (manifest, lock, stan) i ustawienia są w JSON (biblioteka standardowa, schematy, przewidywalne diffy). YAML jest jednak potrzebny do odczytu frontmattera `SKILL.md` (audyt i widoczność skilli), więc rdzeń dołącza PyYAML jak `tf` (`_vendor`, tylko `safe_load`) albo ma mały parser frontmattera; decyzja w Fazie 0. TOML (komendy Gemini, konfiguracja Codex) rdzeń tylko generuje, bez parsowania (`tomllib` jest dopiero od Pythona 3.11).
+Uwaga o formatach: pliki pisane przez maszynę (manifest, lock, stan) i ustawienia są w JSON (biblioteka standardowa, schematy, przewidywalne diffy). YAML jest jednak potrzebny do odczytu frontmattera `SKILL.md` (audyt i widoczność skilli), więc rdzeń dołącza PyYAML jak `tf` (`_vendor`, tylko `safe_load`) albo ma mały parser frontmattera; decyzja w Fazie 0. TOML: komendy Gemini i pliki Codex rdzeń generuje, ale `ck info` musi czytać konfigurację użytkownika Codex (`~/.codex/config.toml`: zaufanie projektu i zgody na hooki). Python 3.10 nie ma `tomllib`, więc rdzeń dołącza `tomli` (to samo, co `tomllib` w 3.11, czysty Python, licencja MIT) albo pyta `codex app-server`; decyzja w Fazie 0.
