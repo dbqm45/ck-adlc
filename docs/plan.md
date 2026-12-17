@@ -17,8 +17,9 @@ Czego rdzeń nie robi: nie prowadzi zadań, nie ma faz, bramek, specyfikacji, re
 4. **Neutralne źródło, adaptery w rdzeniu.** Skille w `.agents/skills/`, instrukcje w `AGENTS.md`, ustawienia w JSON. Adapter tylko tłumaczy na konkretne narzędzie.
 5. **Deterministycznie.** Komendy `ck` nie wołają modelu i działają w CI. Model pracuje tylko w komendach `/ck*` w narzędziu agentowym.
 6. **Nic bez zgody.** Rdzeń nie commituje, nie pushuje, nie nadpisuje plików zmienionych przez człowieka.
-7. **Python 3.10+, tylko biblioteka standardowa.** Rust tylko punktowo, po pomiarze.
+7. **Python 3.10+, tylko biblioteka standardowa.** Rust tylko punktowo, po pomiarze, i tylko z gotowymi plikami binarnymi dla trzech systemów oraz wersją zapasową w Pythonie.
 8. **Kontrolowany transfer z `tf`.** Kod przechodzi z testami i wpisem w rejestrze (sekcja 16).
+9. **Linux, macOS i Windows na równi.** Każda funkcja i każdy test działa na trzech systemach; CI na trzech systemach od pierwszego commita. Bez założeń o powłoce (bash vs PowerShell), separatorach ścieżek, linkach symbolicznych, kodowaniu (zawsze UTF-8) i końcach linii. Hooki wołają `ck` z `PATH`, nie skrypty powłoki.
 
 ## 3. Zawartość rdzenia
 
@@ -306,7 +307,9 @@ Czego się nie da: `/ck:*` jako komend w Codex (tylko `$ck:*`); `/ck:init` w Cop
 
 - [x] Decyzje z sekcji 14 (R1–R7 przyjęte).
 - [x] Sprawdzenia S1–S3 i Copilot (sekcja 13).
-- [ ] Sprawdzenia S4–S9.
+- [x] Sprawdzenia S4–S5 (zamknięte decyzją: każda platforma, dowolne źródło).
+- [ ] Sprawdzenia S6–S9 (przy adapterach).
+- [ ] Skrypty startowe `install.sh` i `install.ps1`: instalują `uv`, jeśli go nie ma, potem `uv tool install ck-adlc` ze wskazanego źródła.
 - [ ] Szkielet repo: `src/ck/`, `tests/`, `pyproject.toml` (bez zależności), komenda `ck`.
 - [ ] CI: Linux, macOS, Windows × Python 3.10 i najnowszy; Conventional Commits, SemVer (wzór `tf` `scripts/release.py`).
 - [ ] Rejestr transferu `docs/transfer-register.md`.
@@ -354,8 +357,8 @@ Razem ok. 7–9 tygodni. Po pilotażu rdzenia wracamy do modułów ([moduly-szki
 | S2 | Skille i komendy w Codex | **sprawdzone:** `.agents/skills` natywnie; brak własnych komend `/`; `$ck:init` przez skill w `.codex/skills`; hooki są, wymagają zgody per hook |
 | S3 | Hooki i komendy w Gemini CLI | **sprawdzone:** `.gemini/commands/ck.toml` i `ck/*.toml`; hooki `BeforeTool` w projekcie; `AGENTS.md` przez `context.fileName` |
 | S3a | Copilot (CLI, VS Code, cloud agent) | **sprawdzone:** instrukcje i skille natywnie, `/ck:*` przez plugin w repo, hooki `preToolUse`; cloud agent bez komend |
-| S4 | Python 3.10+ i `uv` na maszynach deweloperów (zwłaszcza Windows w EVAPL) | otwarte, potrzebna informacja od zespołu |
-| S5 | Gdzie trzymać pakiet i moduły w organizacji | otwarte |
+| S4 | Python 3.10+ i `uv` na maszynach deweloperów | **zamknięte:** nie zakładamy niczego o maszynie; wymaganie to Linux, macOS i Windows (zasada 9). Instalacja przez skrypt startowy, który w razie potrzeby instaluje `uv`, a `uv` sam pobiera Pythona |
+| S5 | Gdzie trzymać pakiet i moduły w organizacji | **zamknięte:** bez znaczenia dla rdzenia; źródło jest konfigurowalne (repo git z tagiem, indeks pakietów, ścieżka lokalna; `modules.sources`) |
 | S6 | Jak Copilot pokazuje `.claude/commands/ck/*.md` (czyta ten katalog) i czy nie dubluje komend z pluginu | do sprawdzenia przy adapterze Copilot |
 | S7 | Subagenci w Codex i Gemini (format, katalog) | do sprawdzenia przed adapterem agentów |
 | S8 | Czy Claude Code czyta `.agents/skills` (wtedy kopia w `.claude/skills` jest zbędna) | do sprawdzenia |
@@ -365,7 +368,7 @@ Razem ok. 7–9 tygodni. Po pilotażu rdzenia wracamy do modułów ([moduly-szki
 
 | # | Pytanie | Decyzja (przyjęte 17 gru 2026) |
 | --- | --- | --- |
-| R1 | Dystrybucja | `uv tool install git+https://…/ck-adlc@vX.Y.Z`; `pipx` jako alternatywa |
+| R1 | Dystrybucja | `uv tool install <źródło>` (repo git z tagiem albo indeks pakietów); skrypty startowe `install.sh` / `install.ps1` instalują `uv`, gdy go brak; `pipx` jako alternatywa |
 | R2 | Minimalny Python | 3.10 |
 | R3 | Nazwa pliku projektu | `adlc.config.json` (zgodność z kitem TS) |
 | R4 | Domyślny tryb instalacji | prywatny; zespołowy przez `--shared` |
