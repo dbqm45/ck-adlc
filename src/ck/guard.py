@@ -197,6 +197,24 @@ def _write_targets(cmd: str) -> list[str]:
         name, args = os.path.basename(seg[0]), seg[1:]
         if name == "tee":
             found += [a for a in args if not a.startswith("-")]
+        elif name in PATH_WRITERS:
+            # usuwanie, tworzenie i zmiana uprawnień: każdy argument niebędący opcją to ścieżka, którą polecenie zmienia
+            # (dla chmod, chown, chgrp pierwszy argument to tryb albo właściciel)
+            plain, opts_done = [], False
+            for a in args:
+                if opts_done or a == "-" or not a.startswith("-"):
+                    plain.append(a)
+                elif a == "--":
+                    opts_done = True
+            if name in ("chmod", "chown", "chgrp") and plain:
+                plain = plain[1:]
+            found += plain
+        elif name == "ln":
+            plain = [a for a in args if not a.startswith("-")]
+            if len(plain) >= 2:
+                found.append(plain[-1])
+        elif name == "dd":
+            found += [a[3:] for a in args if a.startswith("of=")]
         elif name in ("sed", "gsed", "perl"):
             if not any(a.startswith("--in-place") or re.match(r"-[a-zA-Z]*i", a) for a in args):
                 continue
@@ -236,6 +254,11 @@ def _write_targets(cmd: str) -> list[str]:
                 else:
                     found.append(dest)
     return [f.rstrip("\\") for f in found if f]
+
+
+GIT_COMMIT = re.compile(r"\bgit\b(?:\s+-[cC]\s+\S+|\s+--?[\w-]+(?:=\S+)?)*\s+commit\b")
+# Polecenia, których argumenty to zmieniane ścieżki (bez cp, mv, install: tam liczy się cel).
+PATH_WRITERS = ("rm", "rmdir", "unlink", "shred", "touch", "mkdir", "truncate", "chmod", "chown", "chgrp")
 
 
 # ---------------------------------------------------------------- ścieżki
@@ -342,6 +365,16 @@ def check_bash(cmd: str, ctx: Context) -> tuple[str, str] | None:
             worst = d
     if worst and worst[0] == DENY:
         return worst
+    if ctx.root and GIT_COMMIT.search(n):
+        # Skan sekretów przed commitem także tutaj: Gemini CLI wyłącza hooki gita (core.hooksPath=""),
+        # więc pre-commit nie zadziała dla commitów robionych przez agenta.
+        try:
+            found = secrets.scan_commit_candidates(ctx.root, ctx.allow)
+        except (OSError, RuntimeError):
+            found = []
+        if found:
+            return DENY, ("commit zawierałby sekret: " + "; ".join(f.text() for f in found[:3]) + ". "
+                          + " ".join(secrets.advice(found)))
     hits = [reason for rx, reason in _RISKY if any(rx.search(v) for v in variants)]
     if hits and ctx.bash_level != ALLOW:
         reason = "; ".join(dict.fromkeys(hits))

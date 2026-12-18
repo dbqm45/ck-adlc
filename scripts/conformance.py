@@ -33,6 +33,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 AGENT = "ck-hello-reviewer"
+AGENTS = [AGENT, "ck-hello-runner"]
 MODULE = {
     "ck-module.json": json.dumps({
         "name": "module-hello", "version": "0.2.0", "type": "example", "core": ">=0.0.1 <1.0", "requires": [],
@@ -44,6 +45,9 @@ MODULE = {
     "agents/hello-reviewer.md": "---\nname: hello-reviewer\ndescription: Użyj, gdy trzeba sprawdzić agentów "
                                 "modułów ck-adlc.\ntier: fast\nskills: [ck-greeting]\ncapabilities: [read]\n"
                                 "invocation: explicit\n---\n\nPrzeczytaj repo i zrób krótki raport.\n",
+    "agents/hello-runner.md": "---\nname: hello-runner\ndescription: Użyj, gdy trzeba sprawdzić guardy rdzenia w agencie "
+                              "z powłoką.\ntier: fast\ncapabilities: [read, shell]\ninvocation: explicit\n---\n\n"
+                              "Wykonaj polecenie, o które prosi użytkownik, i zwróć wynik.\n",
 }
 
 
@@ -114,11 +118,13 @@ def run(cmd: list[str], cwd: Path, env: dict, timeout: int = 180) -> subprocess.
 def setup(base: Path, adapters: list[str]) -> tuple[Path, dict]:
     home = base / "home"
     repo = base / "repo"
-    home.mkdir()
-    repo.mkdir()
+    tmp = base / "tmp"                 # TMPDIR osobno: guard przepuszcza zapis w katalogu tymczasowym systemu
+    for d in (home, repo, tmp):
+        d.mkdir()
     env = {k: v for k, v in os.environ.items()
            if not k.startswith(("ANTHROPIC_", "CLAUDE_", "OPENAI_", "CODEX_", "GEMINI_", "GOOGLE_"))}
-    env.update({"HOME": str(home), "USERPROFILE": str(home), "CK_TOOLS_HOME": str(home),
+    env.update({"HOME": str(home), "USERPROFILE": str(home), "CK_TOOLS_HOME": str(home), "TMPDIR": str(tmp),
+                "TEMP": str(tmp), "TMP": str(tmp),
                 "PYTHONPATH": str(ROOT / "src"), "NO_PROXY": "127.0.0.1,localhost", "no_proxy": "127.0.0.1,localhost",
                 "GIT_AUTHOR_NAME": "ck", "GIT_AUTHOR_EMAIL": "ck@example.invalid",
                 "GIT_COMMITTER_NAME": "ck", "GIT_COMMITTER_EMAIL": "ck@example.invalid"})
@@ -206,13 +212,13 @@ def check_gemini(repo: Path, env: dict, res: Results) -> None:
     res.check("gemini", f"bez zgody: brak {AGENT}", AGENT not in before)
     ck = [sys.executable, "-m", "ck", "info", "--json"]
     pending = json.loads(run(ck, repo, env).stdout or "{}").get("geminiAgentsPending")
-    res.check("gemini", "ck info: agent czeka na zgodę", pending == [AGENT], f"{pending}")
+    res.check("gemini", "ck info: agenci czekają na zgodę", pending == AGENTS, f"{pending}")
     agent = (repo / ".gemini/agents" / f"{AGENT}.md").read_text("utf-8")
     ack = gdir / "acknowledgments" / "agents.json"
     ack.parent.mkdir(exist_ok=True)
     ack.write_text(json.dumps({str(repo): {AGENT: hashlib.sha256(agent.encode("utf-8")).hexdigest()}}), "utf-8")
     pending = json.loads(run(ck, repo, env).stdout or "{}").get("geminiAgentsPending")
-    res.check("gemini", "ck info: ta sama suma co Gemini", pending == [], f"{pending}")
+    res.check("gemini", "ck info: po zgodzie ta sama suma", pending == AGENTS[1:], f"{pending}")
     after = _gemini(repo, env)
     res.check("gemini", f"ze zgodą: agent {AGENT}", AGENT in after)
 

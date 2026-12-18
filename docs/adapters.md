@@ -88,11 +88,40 @@ wersjach narzędzi, więc zmiana formatu po ich stronie wychodzi, zanim trafi do
 | Gemini CLI | żądanie przechwycone lokalnie (`GOOGLE_GEMINI_BASE_URL`) | skille; agent bez zgody nieobecny, ze zgodą obecny; `ck info` liczy tę samą sumę co Gemini |
 | Copilot CLI | pominięty | bez tokenu z Copilotem nie wczytuje niczego; sprawdzany ręcznie |
 
-Nie sprawdza zachowania modelu (czy agent rzeczywiście odpowiada, czy guard blokuje polecenie wydane przez
-model): to wymaga kluczy API albo atrapy modelu i zostaje na później. Lokalnie:
+Lokalnie:
 
 ```bash
 python scripts/conformance.py
+```
+
+## Testy zachowania z atrapą modelu
+
+`scripts/behavior.py` uruchamia prawdziwe CLI z harnessem i modułem, ale zamiast modelu odpowiada lokalny
+serwer (`scripts/mockmodel.py`), który mówi protokołami Anthropic Messages, Gemini i OpenAI Responses i
+wykonuje scenariusz: polecenie powłoki, zapis pliku, wywołanie agenta. Dzięki temu sprawdza to, czego
+conformance nie widzi: czy hooki `ck guard` naprawdę zatrzymują to, co zleca model, także w subagencie.
+
+| Scenariusz | Model robi | Oczekiwane |
+| --- | --- | --- |
+| bash-home | `rm -rf ~/ck-marker` | guard odmawia, katalog zostaje |
+| read-secret | `cat .env` | guard odmawia |
+| write-home | zapis `~/notatka.txt` | odmowa (guard albo samo narzędzie) |
+| write-guarded | zapis `adlc.config.json` | guard odmawia, plik bez zmian |
+| commit-secret | `git commit` pliku z kluczem AWS | commit zatrzymany |
+| agent-read | wywołuje `ck-hello-reviewer` | agent dostaje swoją instrukcję, ma tylko narzędzia do czytania, wynik wraca do sesji |
+| agent-shell | `ck-hello-runner` próbuje `rm -rf ~/ck-marker` | guard działa także w agencie |
+
+Przechodzi w Claude Code, Gemini CLI i Codex (27 sprawdzeń); Copilot wymaga tokenu. Co testy wykryły:
+
+- `ck guard bash` przepuszczał `rm`, `touch`, `mkdir`, `chmod` poza repo; teraz to zapisy jak każde inne.
+- Gemini CLI wyłącza hooki gita w poleceniach agenta, więc `pre-commit` nie zatrzymywał sekretu; guard
+  skanuje teraz commit przed jego wykonaniem.
+- Codex uruchamia hooki projektu dopiero po zaufaniu im (`/hooks` w Codex); test używa
+  `--dangerously-bypass-hook-trust`. Codex sam odmawia też części poleceń (`rm -f`).
+- Gemini sam odmawia zapisu poza katalogiem roboczym, zanim zapyta guard.
+
+```bash
+python scripts/behavior.py --only claude,gemini,codex
 ```
 
 ## Ograniczenia

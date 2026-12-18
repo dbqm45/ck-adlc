@@ -2,6 +2,7 @@ name: conformance
 
 # Co noc i na żądanie: prawdziwe Claude Code, Codex i Gemini CLI (najnowsze wersje) wczytują harness
 # z modułem (skill, komenda, agent). Bez kluczy API: żądania do modelu trafiają do lokalnego serwera.
+# Potem testy zachowania: atrapa modelu zleca polecenia i agentów, guard musi je zatrzymać.
 # Czerwony wynik bez zmian w ck to zwykle zmiana formatu po stronie narzędzia.
 on:
   schedule:
@@ -12,6 +13,10 @@ on:
     paths:
       - "src/ck/adapters.py"
       - "src/ck/modules.py"
+      - "src/ck/guard.py"
+      - "src/ck/secrets.py"
+      - "scripts/behavior.py"
+      - "scripts/mockmodel.py"
       - "scripts/conformance.py"
       - ".github/workflows/conformance.yml"
 
@@ -21,7 +26,7 @@ permissions:
 jobs:
   conformance:
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 40
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -36,3 +41,5 @@ jobs:
           claude --version; codex --version; gemini --version
       - name: Test zgodności
         run: python scripts/conformance.py --require
+      - name: Testy zachowania z atrapą modelu
+        run: python scripts/behavior.py --only claude,gemini,codex --require

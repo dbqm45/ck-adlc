@@ -280,6 +280,34 @@ class GuardTest(TempDirMixin, unittest.TestCase):
         self.assertIn("C:/Users/x/y.txt", guard.write_targets(r"cp a.txt C:\Users\x\y.txt"))
         self.assertIn("my file", guard.write_targets(r"echo a > my\ file"))
 
+    def test_commit_with_secret_is_denied_before_git_runs(self):
+        # Gemini CLI wyłącza hooki gita (core.hooksPath=""), więc guard skanuje to, co może trafić do commita
+        for cmd in ("git commit -m x", "git add -A && git commit -qm x", "git -c user.name=a commit -am x"):
+            with self.subTest(cmd=cmd):
+                self.assertDecision(self.bash(cmd), "allow")
+        (self.root / "new.txt").write_text(f"k = {AWS}\n", encoding="utf-8")       # nowy plik
+        for cmd in ("git commit -m x", "git add -A && git commit -qm x", "git -c user.name=a commit -am x"):
+            with self.subTest(cmd=cmd):
+                code, _out, err = self.bash(cmd)
+                self.assertEqual(code, 2)
+                self.assertIn("commit zawierałby sekret", err)
+        self.assertDecision(self.bash("git status"), "allow")
+        (self.root / "new.txt").unlink()
+        (self.root / "README.md").write_text(f"x {AWS}\n", encoding="utf-8")       # zmiana w pliku śledzonym
+        self.assertDecision(self.bash("git commit -am x"), "deny")
+
+    def test_removing_and_creating_outside_repo_is_denied(self):
+        # wykryte testem zachowania z atrapą modelu: rm, touch, mkdir… poza repo przechodziły
+        for cmd in (f"rm -rf {self.base}/x", f"rm -- {self.base}/x", f"touch {self.base}/x", f"mkdir -p {self.base}/d",
+                    f"chmod 777 {self.base}/x", f"ln -s a {self.base}/l", f"dd if=/dev/zero of={self.base}/x",
+                    f"truncate -s0 {self.base}/x", "rm -rf ../obok"):
+            with self.subTest(cmd=cmd):
+                self.assertDecision(self.bash(cmd), "deny")
+        for cmd in ("rm -rf build", "mkdir -p src/nowy", "touch a.txt", "chmod +x run.sh"):
+            with self.subTest(cmd=cmd):
+                self.assertDecision(self.bash(cmd), "allow")
+        self.assertEqual(guard.write_targets("chown me:me a b"), ["a", "b"])
+
     def test_fails_closed(self):
         for raw in ("", "nie json", "[1,2]"):
             with self.subTest(raw=raw):

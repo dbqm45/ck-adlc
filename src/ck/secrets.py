@@ -134,6 +134,25 @@ def scan_staged(root: Path, allow: list[str] | None = None) -> list[Finding]:
     return _scan_diff(_diff(root, ["--cached"]), allow)
 
 
+def scan_commit_candidates(root: Path, allow: list[str] | None = None) -> list[Finding]:
+    """Wszystko, co może trafić do najbliższego commita: indeks, zmiany w plikach śledzonych i nowe pliki
+    (bez ignorowanych). Dla guarda poleceń, gdy narzędzie wyłącza hooki gita (Gemini CLI)."""
+    found = _scan_diff(_diff(root, ["--cached"]), allow) + _scan_diff(_diff(root, []), allow)
+    r = subprocess.run(["git", "-C", str(root), "-c", "core.quotePath=false", "ls-files", "--others",
+                        "--exclude-standard", "-z"], capture_output=True, check=False)
+    if r.returncode != 0:
+        raise RuntimeError("git ls-files: błąd")
+    new = [p for p in r.stdout.decode("utf-8", "replace").split("\0") if p]
+    found += scan_files(root, [str(root / p) for p in new], allow)
+    seen, out = set(), []
+    for f in found:
+        key = (f.path, f.line, f.fingerprint)
+        if key not in seen:
+            seen.add(key)
+            out.append(f)
+    return out
+
+
 def scan_since(root: Path, ref: str, allow: list[str] | None = None) -> list[Finding]:
     if ref.startswith("-"):
         raise RuntimeError(f"niepoprawna wersja: {ref}")
