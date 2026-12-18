@@ -56,4 +56,4 @@ z podpowiedzią) albo `zaufanie nieznane` (brak pliku narzędzia).
 - Gemini w trybie prywatnym nie zobaczy bloku ck, gdy `GEMINI.md` jest w gicie, a `AGENTS.md` też (blok jest
   wtedy w `.ck-adlc/AGENTS.md`); Codex i Copilot czytają tylko `AGENTS.md`, więc w tym przypadku blok zobaczą
   dopiero w trybie zespołowym. `ck install` mówi o tym w uwagach.
-- Przebieg ręczny w każdym narzędziu (kryterium Fazy 3) i testy na macOS i Windows czekają na CI.
+- Przebieg ręczny w każdym narzędziu (kryterium Fazy 3) jeszcze nie był robiony; testy automatyczne przechodzą na Linuksie, macOS i Windows.

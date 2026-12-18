@@ -15,3 +15,4 @@ Moduł to katalog z `ck-module.json`. Rdzeń czyta tylko pola wspólne: `name` (
 - Nazwy w narzędziach zawsze z prefiksem `ck-` (skille, agenci) albo w namespace `/ck:` (komendy); kolizja to błąd `ck module add`.
 - `type` jest informacyjny; `org` usunięty ([ADR-0006](0006-warstwa-organizacji.md): warstwa organizacji jest w rdzeniu).
 - Moduł testowy `module-hello` sprawdza cały cykl w Fazie 2.
+- Gdzie żyją moduły organizacji (wspólne repo, wersje per moduł): [ADR-0008](0008-wspolne-repo-modulow.md).

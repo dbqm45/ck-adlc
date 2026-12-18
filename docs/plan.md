@@ -154,6 +154,7 @@ ck module update [<nazwa>]
 - `add`: pobiera moduł, sprawdza manifest i zgodność z rdzeniem, pokazuje uprawnienia (sieć, zmienne środowiskowe) i prosi o zgodę, robi audyt skilli, kopiuje do `.ck-adlc/modules/<nazwa>/`, rejestruje skille i komendy, przegenerowuje adaptery, zapisuje w warstwie (`--project` → `adlc.config.json` i `adlc.lock.json`, `--me` → `.ck-adlc/me.json`).
 - `remove` modułu wymaganego przez projekt (`modules.required`) z poziomu osoby: błąd.
 - Źródła: wbudowane w pakiet (na razie żadne), ścieżka lokalna, repo git z tagiem. Lista dozwolonych źródeł w ustawieniach (`modules.sources`).
+- Moduły organizacji są we wspólnym repo `<org>/ck-modules` (katalogi `module-*`, tagi `module-<nazwa>/vX.Y.Z`): `ck module add github:<org>/ck-modules/module-sdd@module-sdd/v1.2.0`. Osobne repo modułu też działa ([ADR-0008](adr/0008-wspolne-repo-modulow.md)).
 
 ### 4.7 `ck guard`
 
@@ -384,11 +385,12 @@ Czego się nie da: `/ck:*` jako komend w Codex (tylko `$ck:*`); `/ck:init` w Cop
 - [ ] `ck info`: najnowsza dostępna wersja (sieć). Stan hooka `pre-commit` sprawdzany od Fazy 3.
 - [ ] `ck update --self` sprawdzone na żywym `uv tool upgrade` (wymaga opublikowanego wydania).
 
-Kryterium: `install` → `update` → `uninstall` na trzech przykładowych repo (Nx, Maven, puste) zostawia czysty `git status`; zmiana ręczna przeżywa `update`. **Spełnione na Linuksie** (`test_phase1_criterion_on_three_repos`, Python 3.10 i 3.13); macOS i Windows czekają na CI.
+Kryterium: `install` → `update` → `uninstall` na trzech przykładowych repo (Nx, Maven, puste) zostawia czysty `git status`; zmiana ręczna przeżywa `update`. **Spełnione** na Linuksie, macOS i Windows (`test_phase1_criterion_on_three_repos`, Python 3.10 i 3.13, CI).
 
 ### Faza 2: moduły i namespace (1 do 2 tygodni)
 
 - [ ] `ck module list|add|remove|update`, manifest, zgodność wersji, zależności, `adlc.lock.json`, uprawnienia, audyt skilli.
+- [ ] Moduł z katalogu wspólnego repo i z osobnego repo (ADR-0008): pobieranie tagu i katalogu z `orgsource`, `modules.sources` ze ścieżką, wydanie jednego modułu w `scripts/release.py`.
 - [ ] Namespace `ck-`, widoczność skilli, wykrywanie kolizji nazw komend i agentów.
 - [ ] Neutralny format agentów: parser, walidacja, audyt, mapowanie `capabilities`.
 - [ ] `module-hello` jako moduł testowy.
@@ -400,7 +402,8 @@ Kryterium: `ck module add ./module-hello` daje `/ck:hello` w narzędziu, `remove
 - [x] Adaptery Claude, Codex, Gemini, Copilot (skille, komendy `/ck` i `/ck:help`, instrukcje) według sekcji 10.1; test konformancji (`tests/test_adapters.py`, [adapters.md](adapters.md), ADR-0007). Agenci czekają na S7.
 - [x] Blok w `AGENTS.md` z zasadami bezpieczeństwa, `pre-commit` ze skanem sekretów (`ck guard secrets`, wyjątki `safety.secretAllow`, `--since` dla CI), `ck guard bash|paths` dla czterech formatów hooków ([security.md](security.md)).
 - [x] Podpięcie `ck guard` w plikach narzędzi (z adapterami) i sprawdzenie zaufania folderu w `ck info`.
-- [ ] Przebieg ręczny kryterium w Claude Code, Codex i Gemini; macOS i Windows w CI.
+- [x] Testy na Linuksie, macOS i Windows w CI (w tym hook `pre-commit` przez `sh` z Git for Windows).
+- [ ] Przebieg ręczny kryterium w Claude Code, Codex i Gemini.
 
 Kryterium: ten sam skill i ta sama komenda działają w trzech narzędziach (przebieg ręczny); commit z wklejonym kluczem API jest zatrzymany w każdym z nich.
 
