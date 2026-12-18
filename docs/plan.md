@@ -98,7 +98,7 @@ ck update [--self] [--rollback] [--force] [--dry-run]
 ```
 
 - Bez flag: odświeża pliki w repo do wersji zainstalowanego `ck` i wersji modułów z `adlc.lock.json` (albo najnowszych zgodnych w trybie prywatnym).
-- `--self`: najpierw aktualizuje sam pakiet (`uv tool upgrade ck-adlc`, a gdy to się nie uda, `pipx upgrade`), potem uruchamia `ck update` już w nowej wersji (raz; strażnik w zmiennej środowiskowej). Z `--dry-run` tylko wypisuje, co by uruchomił.
+- `--self`: najpierw aktualizuje sam pakiet do najnowszego wydania (tag `vX.Y.Z` z `git ls-remote`, jak w skryptach instalacji): `uv tool install --force git+…@vX.Y.Z`, a gdy to się nie uda, `pipx install --force`; najpierw narzędzie, które zainstalowało `ck`. Samo `uv tool upgrade` nie wystarcza: instalacji przypiętej do tagu nie przesuwa („Nothing to upgrade”, sprawdzone na żywo). `CK_SOURCE` wskazuje inne źródło; gdy wydania nie da się sprawdzić, zostaje `uv tool upgrade` / `pipx upgrade`. Potem uruchamia `ck update` już w nowej wersji (raz; strażnik w zmiennej środowiskowej). Gdy `ck` jest najnowszy, pakiet zostaje bez zmian, a pliki w repo odświeża od razu. Z `--dry-run` tylko wypisuje, co by uruchomił.
 - Kolejność: plan (sprawdza repo, nic nie zmienia) → sprawdzenie zapisu → kopia → migracje → wykonanie. Błąd w repo zatrzymuje wszystko przed migracjami, a `--rollback` cofa także zmiany migracji. Aktualizacja bez zmian nie robi kopii.
 - Przed zapisem robi kopię zmienianych plików do `.ck-adlc/backup/<znacznik-czasu>/`; trzymane są 3 ostatnie.
 - Plik, którego suma nie zgadza się z manifestem (zmieniony ręcznie), nie jest nadpisywany: zostaje na liście w wyniku, `--force` nadpisuje po kopii.
@@ -108,12 +108,12 @@ ck update [--self] [--rollback] [--force] [--dry-run]
 ### 4.3 `ck info`
 
 ```
-ck info [--json]
+ck info [--json] [--offline] [--verify-org | --require-org …]
 ```
 
 Jedna komenda diagnostyczna, także do CI:
 
-- wersja rdzenia i najnowsza dostępna;
+- wersja rdzenia i najnowsze wydanie (`git ls-remote` repo pakietu najwyżej raz na dobę, wynik w `~/.ck-adlc/latest.json`; bez sieci po cichu nic; w CI, z `--offline` i z `CK_NO_UPDATE_CHECK=1` bez sprawdzania; `CK_SELF_REPO` wskazuje lustro); nowsze wydanie to ostrzeżenie z podpowiedzią `ck update --self`;
 - adaptery i wygenerowane pliki;
 - moduły: włączone, wymagane, wersje, skąd pochodzą, niespełnione zależności;
 - ustawienia: liczba kluczy z każdej warstwy, naruszenia blokad (`locked`);
@@ -392,8 +392,8 @@ Czego się nie da: `/ck:*` jako komend w Codex (tylko `$ck:*`); `/ck:init` w Cop
 - [x] Warstwa organizacji, krok 2: `extends` z innego repo (`github:…@ref`), kopia lokalna, przypięcie w `adlc.lock.json`, różnice w `ck update` (`src/ck/orgsource.py`, `tests/test_orgsource.py`); pobieranie z gita do ponownego użycia przy modułach (Faza 2).
 - [x] Dokumentacja ustawień dla użytkowników: [org-settings.md](org-settings.md) (test pilnuje, że opisuje każdy klucz schematu).
 - [x] Przegląd kodu Fazy 1 (12 znalezisk, wszystkie poprawione z testami regresji w `tests/test_hardening.py`) i utwardzenie: blokada, sprawdzenie zapisu, zapis atomowy, `--json` dla `install`/`update`/`uninstall`.
-- [ ] `ck info`: najnowsza dostępna wersja (sieć). Stan hooka `pre-commit` sprawdzany od Fazy 3.
-- [ ] `ck update --self` sprawdzone na żywym `uv tool upgrade` (wymaga opublikowanego wydania).
+- [x] `ck info`: najnowsze wydanie (sieć, raz na dobę; `src/ck/selfver.py`, `tests/test_selfver.py`). Stan hooka `pre-commit` sprawdzany od Fazy 3.
+- [x] `ck update --self` sprawdzone na żywym `uv tool`: `uv tool upgrade` nie przesuwa instalacji przypiętej do tagu, więc `--self` instaluje najnowszy tag; próba: `ck` 0.1.0 z tagu → wydanie 0.1.1 w repo → `ck update --self` → `ck --version` 0.1.1 i pliki w repo w 0.1.1; wobec prawdziwego repo: „0.1.0 to najnowsze wydanie”.
 
 Kryterium: `install` → `update` → `uninstall` na trzech przykładowych repo (Nx, Maven, puste) zostawia czysty `git status`; zmiana ręczna przeżywa `update`. **Spełnione** na Linuksie, macOS i Windows (`test_phase1_criterion_on_three_repos`, Python 3.10 i 3.13, CI).
 

@@ -13,7 +13,7 @@ def diagnose(root: Path | None, sysinfo: system.SystemInfo | None = None) -> dic
     sysinfo = sysinfo or system.detect()
     data: dict = {
         "version": __version__,
-        "latest": None,                     # sprawdzanie wydań przyjdzie z `ck update --self` (sieć poza CI)
+        "latest": None,                     # najnowsze wydanie: wypełnia `ck info` (selfver, sieć)
         "system": sysinfo.as_dict(),
         "repo": str(root) if root else None,
         "installed": False,
@@ -181,7 +181,7 @@ def render(data: dict) -> list[str]:
     s = data["system"]
     wsl = " (WSL)" if s.get("wsl") else ""
     out = [
-        f"ck-adlc {data['version']}",
+        f"ck-adlc {data['version']}" + (f" (najnowsze wydanie: {data['latest']})" if data.get("latest") else ""),
         f"system:   {s['os']}{wsl}, {s['machine']}, Python {s['python']}",
         f"repo:     {data['repo'] or 'brak (to nie jest repozytorium git)'}",
     ]

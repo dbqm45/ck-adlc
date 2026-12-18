@@ -11,7 +11,7 @@ import sys
 from pathlib import Path
 
 from ck import __version__
-from ck import adapters, blocks, config, facts, info, lifecycle, migrations, modules, repo, system
+from ck import adapters, blocks, config, facts, info, lifecycle, migrations, modules, repo, selfver, system
 from ck.fsutil import JsonError
 
 EXIT_OK, EXIT_PROBLEM, EXIT_USAGE = 0, 1, 2
@@ -130,11 +130,38 @@ def cmd_install(args: argparse.Namespace, input_fn=input, interactive: bool | No
 
 SELF_GUARD = "CK_SELF_UPDATED"
 SELF_TOOLS = (["uv", "tool", "upgrade", "ck-adlc"], ["pipx", "upgrade", "ck-adlc"])
+UP_TO_DATE = -1
+
+
+def _self_commands(src: str | None) -> list[list[str]]:
+    """Polecenia aktualizacji pakietu, najpierw narzędzie, które go zainstalowało (po ścieżce interpretera).
+    Ze źródłem: instalacja wskazanej wersji (`uv tool upgrade` nie przesuwa instalacji przypiętej do tagu);
+    bez źródła (nie wiadomo, co najnowsze): zwykłe `upgrade`."""
+    if src:
+        cmds = [["uv", "tool", "install", "--force", "--python", ">=3.10", src], ["pipx", "install", "--force", src]]
+    else:
+        cmds = [list(c) for c in SELF_TOOLS]
+    prefix = sys.prefix.replace("\\", "/").lower()
+    cmds.sort(key=lambda c: 0 if f"/{c[0]}/" in prefix else 1)
+    return [c for c in cmds if shutil.which(c[0])]
 
 
 def _self_update(out: Out, dry: bool) -> int:
-    """Aktualizuje pakiet narzędziem, które go zainstalowało: próbuje uv, potem pipx (każde dostępne)."""
-    tools = [cmd for cmd in SELF_TOOLS if shutil.which(cmd[0])]
+    """Aktualizuje pakiet do najnowszego wydania (`CK_SOURCE` wskazuje inne źródło) narzędziem, które go
+    zainstalowało: uv albo pipx. Zwraca UP_TO_DATE, gdy nie ma nowszej wersji."""
+    src = os.environ.get("CK_SOURCE")
+    if not src:
+        latest = selfver.latest(refresh=True, timeout=30)
+        out.data["latest"] = latest
+        if latest and not selfver.newer(latest):
+            out.say(f"ck-adlc {__version__} to najnowsze wydanie; pakiet bez zmian.")
+            return UP_TO_DATE
+        if latest:
+            src = selfver.source(latest)
+            out.say(f"Nowe wydanie: {__version__} → {latest}")
+        else:
+            out.say(f"Nie sprawdziłem najnowszego wydania ({selfver.repo_url()}); próbuję zwykłej aktualizacji.")
+    tools = _self_commands(src)
     if not tools:
         out.err("nie znalazłem uv ani pipx; zaktualizuj ck-adlc skryptem startowym (README)")
         return EXIT_PROBLEM
@@ -160,10 +187,10 @@ def cmd_update(args: argparse.Namespace) -> int:
         return out.done(EXIT_USAGE)
     if args.self_update and not os.environ.get(SELF_GUARD):
         code = _self_update(out, args.dry_run)
-        if code != EXIT_OK:
+        if code not in (EXIT_OK, UP_TO_DATE):
             return out.done(code)
         ck = shutil.which("ck")
-        if ck and not args.dry_run:
+        if ck and code == EXIT_OK and not args.dry_run:
             # Pliki w repo odświeża już nowa wersja (ten proces to jeszcze stara). Strażnik w środowisku
             # gwarantuje, że proces potomny nie zaktualizuje pakietu drugi raz.
             child = ["update"] + (["--force"] if args.force else []) + (["--json"] if args.json else []) \
@@ -225,6 +252,10 @@ def cmd_uninstall(args: argparse.Namespace) -> int:
 def cmd_info(args: argparse.Namespace) -> int:
     root = repo.git_root()
     data = info.diagnose(root)
+    if not args.offline and not selfver.disabled():
+        data["latest"] = selfver.latest()
+        if selfver.newer(data["latest"]):
+            data["warnings"].append(f"jest nowsze wydanie ck-adlc: {data['latest']} (ck update --self)")
     if (args.verify_org or args.require_org) and root is not None:
         from ck import orgsource
         check = orgsource.verify(root, args.require_org)
@@ -642,6 +673,8 @@ def build_parser() -> argparse.ArgumentParser:
                    help="(CI, sieć) sprawdza przypięcie polityki organizacji z jej repo")
     s.add_argument("--require-org", metavar="github:WŁAŚCICIEL/REPO/PLIK[@WERSJA]",
                    help="(CI organizacji, sieć) projekt musi dziedziczyć tę politykę; zawiera --verify-org")
+    s.add_argument("--offline", action="store_true",
+                   help="bez sprawdzania najnowszego wydania (domyślnie raz na dobę; w CI nigdy)")
     s.set_defaults(run=cmd_info)
 
     s = sub.add_parser("uninstall", allow_abbrev=False, help="usuwa harness z bieżącego repo")

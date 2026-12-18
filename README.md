@@ -30,8 +30,8 @@ ck install
 
 | Komenda | Co robi |
 | --- | --- |
-| `ck info` | stan instalacji, dryf plików, naruszenia ustawień; kod `1`, gdy jest coś do naprawy; w CI `--verify-org` i `--require-org` sprawdzają politykę organizacji w jej repo |
-| `ck update` | odświeża pliki harnessu; ręcznie zmienione zostawia (`--force` nadpisuje po kopii), `--rollback` cofa |
+| `ck info` | wersja i najnowsze wydanie (raz na dobę; `--offline` bez sieci), stan instalacji, dryf plików, naruszenia ustawień; kod `1`, gdy jest coś do naprawy; w CI `--verify-org` i `--require-org` sprawdzają politykę organizacji w jej repo |
+| `ck update` | odświeża pliki harnessu; ręcznie zmienione zostawia (`--force` nadpisuje po kopii), `--rollback` cofa; `--self` najpierw instaluje najnowsze wydanie `ck` |
 | `ck config` | ustawienia z warstwą, z której pochodzą (rdzeń, organizacja, projekt, osoba); `ck config set <klucz> <wartość> [--project \| --me]`; opis: [docs/org-settings.md](docs/org-settings.md) |
 | `ck module` | moduły: `available` (katalog), `add <źródło>`, `remove`, `update`, `list`, `check`; opis: [docs/modules.md](docs/modules.md) |
 | `ck guard` | `secrets --staged` (hook `pre-commit`, instalowany przez `ck install`), `secrets --since <ref>` (CI); `bash` i `paths` dla hooków narzędzi agentowych; opis: [docs/security.md](docs/security.md) |

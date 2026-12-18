@@ -77,4 +77,5 @@ Dalej:
 | `/ck:init` nie istnieje w narzędziu | nowa sesja narzędzia (komendy wczytuje się przy starcie); potem `ck info` |
 | guard nie blokuje (np. `cat .env` przechodzi) | brak zaufania folderowi albo, w Codex, niezatwierdzone `/hooks`; `ck info` to pokaże |
 | commit z sekretem zatrzymany | dobrze: usuń sekret z pliku; fałszywy alarm dopisz do `safety.secretAllow` ([security.md](security.md)) |
+| `ck info`: „jest nowsze wydanie ck-adlc” | `ck update --self` w repo: nowa wersja `ck` i odświeżone pliki harnessu. Z `ck` 0.1.0 uruchom skrypt z kroku 1 jeszcze raz (0.1.0 nie umie przejść na nowszy tag) |
 | chcesz wszystko cofnąć | `ck uninstall`: `git status` wraca do stanu sprzed instalacji |

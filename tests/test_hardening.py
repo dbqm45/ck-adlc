@@ -189,7 +189,7 @@ class SelfUpdateTest(unittest.TestCase):
         base = dict(self_update=True, rollback=False, force=False, dry_run=False, json=True)
         return Namespace(**{**base, **kw})
 
-    def run_update(self, which, results, **kw):
+    def run_update(self, which, results, latest="9.9.9", env=None, **kw):
         calls = []
 
         def fake_run(cmd, **_k):
@@ -197,10 +197,13 @@ class SelfUpdateTest(unittest.TestCase):
             return mock.Mock(returncode=results.get(cmd[0], 0))
         with mock.patch("ck.cli.shutil.which", side_effect=which), \
                 mock.patch("ck.cli.subprocess.run", side_effect=fake_run), \
+                mock.patch("ck.cli.selfver.latest", return_value=latest), \
                 mock.patch("ck.cli.repo.git_root", return_value=None), \
-                mock.patch.dict(os.environ, {}, clear=False), \
+                mock.patch.dict(os.environ, env or {}, clear=False), \
                 mock.patch("sys.stdout"):
             os.environ.pop(cli.SELF_GUARD, None)
+            if not env:
+                os.environ.pop("CK_SOURCE", None)
             code = cli.cmd_update(self.args(**kw))
         return code, calls
 
@@ -208,10 +211,29 @@ class SelfUpdateTest(unittest.TestCase):
         code, calls = self.run_update(lambda n: f"/bin/{n}", {}, dry_run=True)
         self.assertEqual(calls, [])
 
-    def test_falls_back_to_pipx_and_reruns_once_with_guard(self):
+    def test_installs_newest_release_falls_back_to_pipx_and_reruns_once_with_guard(self):
         code, calls = self.run_update(lambda n: f"/bin/{n}", {"uv": 1})
-        self.assertEqual([c[0] for c in calls], ["uv", "pipx", "/bin/ck"])
+        src = "git+https://github.com/dbqm45/ck-adlc@v9.9.9"
+        self.assertEqual(calls[0], ["uv", "tool", "install", "--force", "--python", ">=3.10", src])
+        self.assertEqual(calls[1], ["pipx", "install", "--force", src])
         self.assertEqual(calls[-1], ["/bin/ck", "update", "--json"])
+
+    def test_up_to_date_skips_package_and_child(self):
+        code, calls = self.run_update(lambda n: f"/bin/{n}", {}, latest=cli.__version__)
+        self.assertEqual(calls, [])
+
+    def test_unknown_latest_falls_back_to_upgrade(self):
+        code, calls = self.run_update(lambda n: f"/bin/{n}", {}, latest=None)
+        self.assertEqual(calls[0], ["uv", "tool", "upgrade", "ck-adlc"])
+
+    def test_ck_source_wins(self):
+        code, calls = self.run_update(lambda n: f"/bin/{n}", {}, env={"CK_SOURCE": "/src/ck"})
+        self.assertEqual(calls[0][-1], "/src/ck")
+
+    def test_tool_that_installed_ck_goes_first(self):
+        with mock.patch("ck.cli.sys.prefix", "/home/a/.local/pipx/venvs/ck-adlc"), \
+                mock.patch("ck.cli.shutil.which", side_effect=lambda n: f"/bin/{n}"):
+            self.assertEqual([c[0] for c in cli._self_commands("x")], ["pipx", "uv"])
 
     def test_guard_skips_second_upgrade(self):
         with mock.patch.dict(os.environ, {cli.SELF_GUARD: "1"}), \
