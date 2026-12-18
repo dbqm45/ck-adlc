@@ -9,8 +9,11 @@ from pathlib import Path
 SRC = Path(__file__).resolve().parents[1] / "src"
 
 
+HOME = tempfile.mkdtemp(prefix="ck-home-")      # warstwa osoby z dala od prawdziwego ~/.ck-adlc
+
+
 def run_ck(*args, cwd=None):
-    env = dict(os.environ, PYTHONPATH=str(SRC), PYTHONIOENCODING="utf-8")
+    env = dict(os.environ, PYTHONPATH=str(SRC), PYTHONIOENCODING="utf-8", CK_HOME=HOME)
     return subprocess.run([sys.executable, "-m", "ck", *args], cwd=cwd, env=env,
                           capture_output=True, text=True, encoding="utf-8")
 
@@ -40,7 +43,7 @@ class CliTest(unittest.TestCase):
             self.assertEqual(Path(data["repo"]).resolve(), Path(d).resolve())
 
     def test_unimplemented_commands_fail_with_usage_code(self):
-        for cmd in (["install", "--yes"], ["update"], ["uninstall"], ["config"], ["module", "list"], ["guard", "bash"]):
+        for cmd in (["module", "list"], ["guard", "bash"]):
             with self.subTest(cmd=cmd):
                 r = run_ck(*cmd)
                 self.assertEqual(r.returncode, 2)

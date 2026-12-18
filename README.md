@@ -2,7 +2,7 @@
 
 Harness dla narzędzi agentowych: mały rdzeń, który każdy instaluje jedną komendą, i moduły dokładane według stylu pracy. Działa z Claude Code, Codex, Gemini i GitHub Copilot oraz na Linux, macOS i Windows.
 
-Stan: **Faza 0** (szkielet). Działają `ck --version` i `ck info`; pozostałe komendy są zadeklarowane i zgłaszają "jeszcze niezaimplementowane".
+Stan: **Faza 1** (instalacja i ustawienia). Działają `ck install`, `update`, `info`, `uninstall` i `config`. `ck module` (Faza 2) i `ck guard` (Faza 3) są zadeklarowane i zgłaszają "jeszcze niezaimplementowane"; pliki adapterów narzędzi przyjdą w Fazie 3.
 
 ## Instalacja
 
@@ -25,6 +25,15 @@ Potem w repozytorium projektu:
 ```bash
 ck install
 ```
+
+`ck install` pyta o tryb (prywatnie albo dla zespołu) i podaje zalecenie; `--yes` przyjmuje zalecenie bez pytania, `--dry-run` pokazuje plan bez zapisu.
+
+| Komenda | Co robi |
+| --- | --- |
+| `ck info` | stan instalacji, dryf plików, naruszenia ustawień; kod `1`, gdy jest coś do naprawy |
+| `ck update` | odświeża pliki harnessu; ręcznie zmienione zostawia (`--force` nadpisuje po kopii), `--rollback` cofa |
+| `ck config` | ustawienia z warstwą, z której pochodzą; `ck config set <klucz> <wartość> [--project \| --me]` |
+| `ck uninstall` | usuwa harness; po nim `git status` jest taki jak przed instalacją (`--keep-config` zostawia ustawienia) |
 
 ## Dokumentacja
 

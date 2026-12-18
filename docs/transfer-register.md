@@ -8,11 +8,11 @@ Status: `zaplanowane` → `w toku` (PR) → `przeniesione` (data, PR) albo `odrz
 
 | # | Element `tf` | Ścieżka w `tf` | Cel w ck-adlc | Faza | Założenia Claude Code do usunięcia | Status | PR |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| T1 | instalator, exclude, tryb prywatny i zespołowy | `core/factory/install.py`, `target_managed.py` | `ck install` | 1 | `.claude/`, `CLAUDE.local.md`, `settings.local.json` jako jedyny cel | zaplanowane | |
-| T2 | aktualizacja, backup, rollback, migracje | `core/factory/update.py`, `migrations.py` | `ck update` | 1 | | zaplanowane | |
-| T3 | odinstalowanie | `core/factory/uninstall.py` | `ck uninstall` | 1 | | zaplanowane | |
-| T4 | diagnoza | `core/factory/check.py`, `hooks_status.py` | `ck info` | 1 | hooki tylko Claude | zaplanowane | |
-| T5 | warstwy ustawień | `core/factory/packs.py`, `test_config_layers.py` | `ck config` | 1 | YAML → JSON; 6 warstw → 3 | zaplanowane | |
+| T1 | instalator, exclude, tryb prywatny i zespołowy | `core/factory/install.py`, `target_managed.py` | `ck install` | 1 | `.claude/`, `CLAUDE.local.md`, `settings.local.json` jako jedyny cel | przeniesione 18 gru 2026 (`src/ck/lifecycle.py`; bez `target_managed.py`, który dotyczy agentów zarządzanych, i bez trybu plugin) | |
+| T2 | aktualizacja, backup, rollback, migracje | `core/factory/update.py`, `migrations.py` | `ck update` | 1 | | przeniesione 18 gru 2026 (`lifecycle.py` kopia i rollback, `migrations.py` pusty rejestr; bez autoaktualizacji i workflow CI) | |
+| T3 | odinstalowanie | `core/factory/uninstall.py` | `ck uninstall` | 1 | | przeniesione 18 gru 2026 (`plan_uninstall`; ustawienia narzędzi dojdą z adapterami) | |
+| T4 | diagnoza | `core/factory/check.py`, `hooks_status.py` | `ck info` | 1 | hooki tylko Claude | w toku: `src/ck/info.py` (dryf, tryb, system, ustawienia, moduły wymagane); `hooks_status.py` w Fazie 3 | |
+| T5 | warstwy ustawień | `core/factory/packs.py`, `test_config_layers.py` | `ck config` | 1 | YAML → JSON; 6 warstw → 3 | przeniesione 18 gru 2026 (`src/ck/config.py`, `schema.json`, `tests/test_config.py`) | |
 | T6 | format paczki | `pack.yaml`, `PUBLIC_API.md` | `ck-module.json` (wzór) | 2 | | zaplanowane | |
 | T7 | audyt skilli | `core/factory/skill_audit.py`, `SKILL_SECURITY.md` | `ck module add` | 2 | nazwy narzędzi Claude w regułach | zaplanowane | |
 | T8 | widoczność skilli | `docs/inactive-skills.md`, `skill_visibility` | namespace | 2 | `disable-model-invocation` tylko tam, gdzie narzędzie wspiera | zaplanowane | |

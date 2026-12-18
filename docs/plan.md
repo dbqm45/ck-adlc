@@ -1,6 +1,6 @@
 # ck-adlc: plan rdzenia
 
-Stan: szkic do decyzji, wersja 5 (tylko rdzeń), 17 gru 2026.
+Stan: wersja 5 (tylko rdzeń), 17 gru 2026; Faza 1 zrealizowana 18 gru 2026.
 Zakres: wyłącznie rdzeń harnessu. Moduły (praca nad zadaniami, review, integracje) są odłożone; ich szkic jest w [moduly-szkic.md](moduly-szkic.md), a raport o trybach pracy w [research/](research/tryby-pracy-agentow.md). Rdzeń ma być gotowy na moduły, ale żadnego nie zakłada.
 
 ## 1. Cel
@@ -42,18 +42,20 @@ Wspólne: `--json` (wyjście maszynowe), `--dry-run` (pokazuje plan zmian bez za
 ### 4.1 `ck install`
 
 ```
-ck install [--adapter claude,codex,gemini,copilot] [--private | --shared] [--yes] [--dry-run]
+ck install [--adapter claude,codex,gemini,copilot] [--private | --shared] [--yes] [--force] [--dry-run]
 ```
 
 1. Sprawdza, że to repo git i drzewo nie ma konfliktów z plikami harnessu.
 2. Wykrywa system operacyjny (Linux, macOS, Windows; WSL traktowany jako Linux) i zapisuje go w manifeście (sekcja 6.1).
 3. Wykrywa narzędzia agentowe (katalogi `.claude/`, `.codex/`, `.gemini/`, `.github/copilot/`, komendy w `PATH`); bez `--adapter` proponuje wykryte, domyślnie `claude`.
-4. Generuje pliki (sekcja 6), dopisuje blok do `AGENTS.md` między znacznikami, instaluje hook `pre-commit` (skan sekretów).
+4. Generuje pliki (sekcja 6), dopisuje blok do `AGENTS.md` między znacznikami, instaluje hook `pre-commit` (skan sekretów; od Fazy 3). Plik, który już istnieje i nie pochodzi z `ck`, to konflikt: zostaje bez zmian, kod `1`; `--force` nadpisuje go po kopii.
 5. Włącza moduły z `adlc.config.json` (`modules.enabled`, `modules.required`), jeśli plik istnieje.
 6. Zapisuje manifest instalacji `.ck-adlc/manifest.json`: wersja rdzenia, adaptery, lista plików z sumami SHA-256.
 7. Pyta o tryb instalacji, jeśli nie podano `--private` ani `--shared` (sekcja 4.1.1).
 
 Powtórne `ck install` jest bezpieczne (idempotentne).
+
+**Tryb prywatny a `AGENTS.md` w gicie.** Exclude nie ukrywa plików śledzonych, więc blok w śledzonym `AGENTS.md` byłby widoczny w `git status`. W trybie prywatnym, gdy `AGENTS.md` jest w gicie, blok trafia do `.ck-adlc/AGENTS.md`, a adaptery (Faza 3) podłączają go do narzędzi (np. `CLAUDE.local.md`, `context.fileName` w Gemini). Gdy `AGENTS.md` nie ma albo nie jest śledzony, blok idzie do `AGENTS.md`, a utworzony przez `ck` plik trafia do exclude.
 
 #### 4.1.1 Pytanie o tryb
 
@@ -353,7 +355,7 @@ Czego się nie da: `/ck:*` jako komend w Codex (tylko `$ck:*`); `/ck:init` w Cop
 - [x] Sprawdzenia S4–S5 (zamknięte decyzją: każda platforma, dowolne źródło).
 - [ ] Sprawdzenia S6–S9 (przy adapterach).
 - [x] Skrypty startowe `install.sh` (Linux, macOS) i `install.ps1` (Windows): instalują `uv`, jeśli go nie ma, potem `uv tool install ck-adlc` ze wskazanego źródła.
-- [ ] Wykrywanie systemu (moduł `ck.system` gotowy, użyty w `ck info`) w `ck install` i pliki lokalne tylko dla bieżącego systemu (sekcja 6.1).
+- [x] Wykrywanie systemu w `ck install` (zapis w manifeście, `ck info` wykrywa zmianę systemu, `ck update` przegenerowuje); pliki per system dojdą z adapterami (Faza 3).
 - [x] Szkielet repo: `src/ck/`, `tests/`, `pyproject.toml` (bez zależności), komenda `ck` (`--version`, `info`, pozostałe komendy zadeklarowane).
 - [x] CI: Linux, macOS, Windows × Python 3.10 i 3.13, test skryptów startowych; Conventional Commits i SemVer opisane w `CONTRIBUTING.md`.
 - [x] Skrypt wydania (`scripts/release.py`, z `tf`), sprawdzanie commitów (`.githooks/commit-msg`), workflow `release` (tag i GitHub Release), `docs/RELEASING.md`.
@@ -363,11 +365,13 @@ Czego się nie da: `/ck:*` jako komend w Codex (tylko `$ck:*`); `/ck:init` w Cop
 
 ### Faza 1: instalacja i ustawienia (2 tygodnie)
 
-- [ ] `ck install`, `ck update` (backup, rollback, ręcznie zmienione pliki), `ck info`, `ck uninstall`, tryb prywatny i zespołowy.
-- [ ] `ck config` z trzema warstwami, `locked`, `narrow`, `fixed`, schemat kluczy.
-- [ ] Testy przeniesione z `tf` (`test_config_layers.py`, testy instalatora).
+- [x] `ck install`, `ck update` (backup, rollback, ręcznie zmienione pliki), `ck info`, `ck uninstall`, tryb prywatny i zespołowy, zmiana trybu.
+- [x] `ck config` z trzema warstwami, `locked`, `narrow`, `fixed`, `projectOnly`, `personTighten`, schemat kluczy (`src/ck/schema.json`).
+- [x] Testy przeniesione z `tf` (`test_config_layers.py` CL-1…CL-6 → `tests/test_config.py`; instalator → `tests/test_lifecycle.py`).
+- [ ] `ck info`: najnowsza dostępna wersja (sieć) i stan hooka `pre-commit` (Faza 3).
+- [ ] `ck update --self` sprawdzone na żywym `uv tool upgrade` (wymaga opublikowanego wydania).
 
-Kryterium: `install` → `update` → `uninstall` na trzech przykładowych repo (Nx, Maven, puste) zostawia czysty `git status`; zmiana ręczna przeżywa `update`.
+Kryterium: `install` → `update` → `uninstall` na trzech przykładowych repo (Nx, Maven, puste) zostawia czysty `git status`; zmiana ręczna przeżywa `update`. **Spełnione na Linuksie** (`test_phase1_criterion_on_three_repos`, Python 3.10 i 3.13); macOS i Windows czekają na CI.
 
 ### Faza 2: moduły i namespace (1 do 2 tygodni)
 
