@@ -224,7 +224,7 @@ Hook `pre-commit`: jeśli w repo jest już menedżer hooków (husky, lefthook, p
 | 3 | projekt | `adlc.config.json` | zespół projektu |
 | 4 | osoba | `~/.ck-adlc/config.json`, potem `.ck-adlc/me.json` | programista |
 
-Warstwa organizacji ([ADR-0006](adr/0006-warstwa-organizacji.md)): `"extends": "./adlc.org.json"` (krok 1, plik w repo; zrobione), docelowo `"extends": "github:<org>/<repo>/<plik>@<wersja>"` (krok 2: pobieranie w `install`/`update`, cache, suma w `adlc.lock.json`). `defaults` to zalecenia, `enforced` to granice dla projektu i osoby. Wymuszanie: CODEOWNERS na `adlc.config.json` i `ck info` jako wymagany check w CI. Wzór: [examples/adlc.org.json](examples/adlc.org.json).
+Warstwa organizacji ([ADR-0006](adr/0006-warstwa-organizacji.md), opis: [org-settings.md](org-settings.md)): `"extends": "./adlc.org.json"` (plik w repo) albo `"extends": "github:<org>/<repo>/<plik>@<wersja>"` (pobieranie tylko w `install`/`update`, kopia lokalna, przypięcie w `adlc.lock.json`, różnice w `update`). `defaults` to zalecenia, `enforced` to granice dla projektu i osoby. Wymuszanie: CODEOWNERS na `adlc.config.json` i `ck info` jako wymagany check w CI. Wzór: [examples/adlc.org.json](examples/adlc.org.json).
 
 Reguły scalania (z `tf` `packs.py`):
 
@@ -378,7 +378,8 @@ Czego się nie da: `/ck:*` jako komend w Codex (tylko `$ck:*`); `/ck:init` w Cop
 - [x] `ck config` z trzema warstwami, `locked`, `narrow`, `fixed`, `projectOnly`, `personTighten`, schemat kluczy (`src/ck/schema.json`).
 - [x] Testy przeniesione z `tf` (`test_config_layers.py` CL-1…CL-6 → `tests/test_config.py`; instalator → `tests/test_lifecycle.py`).
 - [x] Warstwa organizacji, krok 1: `extends` z plikiem w repo, `defaults` i `enforced` (ADR-0006, `tests/test_org.py`).
-- [ ] Warstwa organizacji, krok 2: `extends` z innego repo (`github:…@ref`), cache, suma w `adlc.lock.json`, różnice w `ck update`; wspólne z pobieraniem modułów (Faza 2).
+- [x] Warstwa organizacji, krok 2: `extends` z innego repo (`github:…@ref`), kopia lokalna, przypięcie w `adlc.lock.json`, różnice w `ck update` (`src/ck/orgsource.py`, `tests/test_orgsource.py`); pobieranie z gita do ponownego użycia przy modułach (Faza 2).
+- [x] Dokumentacja ustawień dla użytkowników: [org-settings.md](org-settings.md) (test pilnuje, że opisuje każdy klucz schematu).
 - [x] Przegląd kodu Fazy 1 (12 znalezisk, wszystkie poprawione z testami regresji w `tests/test_hardening.py`) i utwardzenie: blokada, sprawdzenie zapisu, zapis atomowy, `--json` dla `install`/`update`/`uninstall`.
 - [ ] `ck info`: najnowsza dostępna wersja (sieć) i stan hooka `pre-commit` (Faza 3).
 - [ ] `ck update --self` sprawdzone na żywym `uv tool upgrade` (wymaga opublikowanego wydania).

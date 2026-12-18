@@ -32,12 +32,13 @@ ck install
 | --- | --- |
 | `ck info` | stan instalacji, dryf plików, naruszenia ustawień; kod `1`, gdy jest coś do naprawy |
 | `ck update` | odświeża pliki harnessu; ręcznie zmienione zostawia (`--force` nadpisuje po kopii), `--rollback` cofa |
-| `ck config` | ustawienia z warstwą, z której pochodzą; `ck config set <klucz> <wartość> [--project \| --me]` |
+| `ck config` | ustawienia z warstwą, z której pochodzą (rdzeń, organizacja, projekt, osoba); `ck config set <klucz> <wartość> [--project \| --me]`; opis: [docs/org-settings.md](docs/org-settings.md) |
 | `ck uninstall` | usuwa harness; po nim `git status` jest taki jak przed instalacją (`--keep-config` zostawia ustawienia) |
 
 ## Dokumentacja
 
 - [Plan rdzenia](docs/plan.md)
+- [Ustawienia: warstwy, polityka organizacji, klucze](docs/org-settings.md)
 - [Architektura (C4)](docs/architecture/README.md)
 - [Decyzje (ADR)](docs/adr/)
 - [Rejestr transferu z tf](docs/transfer-register.md)

@@ -22,7 +22,7 @@ from importlib import resources
 from pathlib import Path
 from typing import Callable
 
-from ck import __version__, blocks, config, migrations, repo
+from ck import __version__, blocks, config, migrations, orgsource, repo
 from ck.blocks import EX_BEGIN, EX_END, MD_BEGIN, MD_END
 from ck.fsutil import (JsonError, Text, TextError, dump_json, file_sha, prune_empty, read_json, read_text,
                        remove_tree, sha256, write_bytes, write_json)
@@ -171,8 +171,9 @@ LABELS = {
     "add": "+ dodany", "update": "~ zaktualizowany", "force": "! nadpisany (--force)", "remove": "- usunięty",
     "keep": "= zostawiony", "conflict": "? konflikt", "block": "~ blok ck-adlc", "unblock": "- blok ck-adlc",
     "create": "+ utworzony", "delete": "- usunięty", "exclude": "~ wpisy", "purge": "- usunięty",
+    "lock": "~ przypięcie",
 }
-WRITES = ("add", "update", "force", "block", "unblock", "create", "exclude")
+WRITES = ("add", "update", "force", "block", "unblock", "create", "exclude", "lock")
 CHANGES = WRITES + ("remove", "delete", "purge")
 # Kroki, które w `install` wymuszają kopię (zmiana pliku człowieka albo pliku z poprzedniej instalacji).
 BACKUP_TRIGGERS = ("update", "force", "remove", "block", "unblock", "delete")
@@ -237,7 +238,7 @@ def _read(path: Path) -> Text:
 
 
 def plan_apply(root: Path, *, mode: str, adapters: list[str], detected: list[str], sysinfo: SystemInfo,
-               old: dict | None, force: bool = False) -> Plan:
+               old: dict | None, force: bool = False, org_pin: dict | None = None) -> Plan:
     """Plan doprowadzenia repo do stanu bieżącej wersji `ck` (wspólny dla `install` i `update`)."""
     plan = Plan(root)
     old = old or {}
@@ -306,10 +307,7 @@ def plan_apply(root: Path, *, mode: str, adapters: list[str], detected: list[str
         data = dump_json(DEFAULT_PROJECT)
         plan.add("create", CONFIG, data=data)
         created["config"] = sha256(data)
-    if mode == "shared" and not (root / LOCK).exists():
-        data = dump_json(DEFAULT_LOCK)
-        plan.add("create", LOCK, data=data)
-        created["lock"] = sha256(data)
+    _plan_lock(plan, root, mode, created, org_pin)
 
     # Wpisy w .git/info/exclude. W trybie prywatnym ukrywamy każdy nieśledzony plik ustawień projektu, także
     # zostawiony przez `uninstall --keep-config` (wtedy nie jest "nasz" i `uninstall` go nie usunie).
@@ -349,6 +347,29 @@ def plan_apply(root: Path, *, mode: str, adapters: list[str], detected: list[str
         "updatedAt": now,
     }
     return plan
+
+
+def _plan_lock(plan: Plan, root: Path, mode: str, created: dict, org_pin: dict | None) -> None:
+    """`adlc.lock.json`: w trybie zespołowym zawsze; w prywatnym, gdy trzeba przypiąć politykę z innego repo.
+    Przypięcie polityki (`org`) jest aktualizowane albo usuwane, gdy `extends` nie wskazuje już źródła zdalnego."""
+    path = root / LOCK
+    try:
+        current = read_json(path)
+        project = read_json(root / CONFIG, {}) or {}
+    except JsonError as e:
+        raise LifecycleError(str(e)) from None
+    lock = dict(current) if isinstance(current, dict) else dict(DEFAULT_LOCK)
+    if org_pin is not None:
+        lock["org"] = org_pin
+    elif "org" in lock and not orgsource.is_remote(project.get("extends") if isinstance(project, dict) else None):
+        del lock["org"]
+    needed = mode == "shared" or "org" in lock
+    if current is None:
+        if needed:
+            plan.add("create", LOCK, data=dump_json(lock))
+            created["lock"] = True
+    elif lock != current:
+        plan.add("lock", LOCK, "przypięcie polityki organizacji" if org_pin else "", data=dump_json(lock))
 
 
 def _plan_exclude(plan: Plan, root: Path, entries: list[str]) -> None:
@@ -599,10 +620,11 @@ def run_install(root: Path, *, mode: str, adapters: list[str], detected: list[st
                 force: bool, dry: bool, command: str = "ck install") -> Result:
     with exclusive(root):
         old = read_manifest(root)
+        org = orgsource.resolve_for(root, refresh=False)
         plan = plan_apply(root, mode=mode, adapters=adapters, detected=detected, sysinfo=sysinfo, old=old,
-                          force=force)
+                          force=force, org_pin=org.pin)
         if dry:
-            return Result(plan)
+            return Result(plan, notes=org.notes)
         preflight(plan, command)
         saved = None
         rels = [s.rel for s in plan.steps if s.op in BACKUP_TRIGGERS and s.path is None]
@@ -611,7 +633,7 @@ def run_install(root: Path, *, mode: str, adapters: list[str], detected: list[st
         execute(plan)
         if saved:
             record_added(saved, plan)
-        return Result(plan, saved, done=True)
+        return Result(plan, saved, org.notes, done=True)
 
 
 def run_update(root: Path, *, force: bool, dry: bool, sysinfo: SystemInfo, detected: list[str],
@@ -622,23 +644,26 @@ def run_update(root: Path, *, force: bool, dry: bool, sysinfo: SystemInfo, detec
         old = read_manifest(root)
         if old is None:
             raise LifecycleError("ck-adlc nie jest zainstalowany w tym repo; najpierw ck install")
+        org = orgsource.resolve_for(root, refresh=True)
         kw = dict(mode=old.get("mode", "private"), adapters=old.get("adapters") or ["claude"],
-                  detected=detected, sysinfo=sysinfo, force=force)
+                  detected=detected, sysinfo=sysinfo, force=force, org_pin=org.pin)
         plan = plan_apply(root, old=old, **kw)
         from_v = old.get("version", "0.0.0")
         if dry:
             notes = [f"migracja {v}: {d} (--dry-run: nie uruchomiona)"
                      for v, d, _fn in migrations.pending(from_v, __version__)]
-            return Result(plan, notes=notes)
+            return Result(plan, notes=org.notes + notes)
         preflight(plan, command)
         rels = sorted(set(old.get("files") or {}) | {AGENTS, CONFIG, LOCK, config.ME_FILE})
         saved = snapshot(root, rels, from_v)
         notes = migrations.run(root, from_v, __version__, False)
-        if notes:
+        mig = bool(notes)
+        notes = org.notes + notes
+        if mig:
             plan = plan_apply(root, old=read_manifest(root) or old, **kw)
             preflight(plan, command)
         execute(plan)
-        if not plan.changes and not notes and from_v == __version__:
+        if not plan.changes and not mig and from_v == __version__:
             remove_tree(saved)              # nic się nie zmieniło: pusta kopia wypchnęłaby starsze, użyteczne
             saved = None
         else:
@@ -696,8 +721,8 @@ def plan_uninstall(root: Path, old: dict, keep_config: bool) -> Plan:
         elif keep_config:
             plan.add("keep", rel, "--keep-config")
             kept_entries.append("/" + rel)
-        elif file_sha(root / rel) == mine:
-            plan.add("delete", rel, "utworzony przez ck, bez zmian")
+        elif key == "lock" or file_sha(root / rel) == mine:
+            plan.add("delete", rel, "utworzony przez ck" + (", bez zmian" if key == "config" else ""))
         else:
             plan.add("keep", rel, "zmieniony od instalacji (ustawienia projektu); usuń sam, jeśli niepotrzebny")
     if keep_config and (root / config.ME_FILE).is_file():

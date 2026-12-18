@@ -1,6 +1,6 @@
 # ADR-0006: Warstwa organizacji w rdzeniu, wskazywana przez `extends`
 
-Stan: przyjęte, 18 gru 2026. Zmienia ADR-0004 (warstwy ustawień) i ADR-0003 (`type: org` w formacie modułu).
+Stan: przyjęte, 18 gru 2026; krok 1 i krok 2 zrealizowane 18 gru 2026. Zmienia ADR-0004 (warstwy ustawień) i ADR-0003 (`type: org` w formacie modułu).
 
 ## Kontekst
 
@@ -31,9 +31,10 @@ minimum guardów), a które nie spowalniają codziennej pracy.
    Zalecany sposób: CODEOWNERS na `adlc.config.json` (zmianę `extends` zatwierdza zespół platformy) i wymagany
    check w CI z `ck info` (kod 1 przy braku polityki albo naruszeniu). Plik zarządzany na maszynach (MDM) może
    później wskazywać to samo odwołanie, bez zmiany formatu.
-6. **Krok 2 (zdalne źródło):** pobieranie tylko w `ck install` i `ck update` (git, rzadki klon jednego pliku,
-   istniejące poświadczenia), cache w `~/.ck-adlc/cache/`, suma treści w `adlc.lock.json`, różnice pokazywane
-   w `ck update`. Komendy i guardy czytają tylko kopię lokalną: działają offline i nie zwalniają pracy.
+6. **Krok 2 (zdalne źródło):** pobieranie tylko w `ck install` i `ck update` (git, płytkie pobranie jednego
+   commita, istniejące poświadczenia; adres z `CK_GIT_BASE`, domyślnie GitHub), kopia w `~/.ck-adlc/cache/org/`,
+   przypięcie `{extends, commit, sha256}` w `adlc.lock.json`. `ck install` honoruje przypięcie (pobiera przypięty
+   commit, gdy brak kopii), `ck update` sprawdza wersję ponownie i pokazuje różnice. Błąd sieci nie przerywa komendy. Komendy i guardy czytają tylko kopię lokalną: działają offline i nie zwalniają pracy.
    Pobieranie z gita, cache i lock są wspólne z modułami (Faza 2).
 
 ## Konsekwencje
@@ -41,4 +42,4 @@ minimum guardów), a które nie spowalniają codziennej pracy.
 - `type: org` znika z formatu modułu i ze szkicu modułów (`module-org`). Treść organizacji (firmowe skille,
   szablony) to zwykły moduł; polityka może go wymagać przez `modules.required`.
 - `ck config` i `ck info` pokazują warstwę `organizacja`, plik polityki i klucze wymuszone.
-- Wzór pliku: [docs/examples/adlc.org.json](../examples/adlc.org.json).
+- Wzór pliku: [docs/examples/adlc.org.json](../examples/adlc.org.json). Opis dla użytkowników: [docs/org-settings.md](../org-settings.md).

@@ -42,7 +42,8 @@ class OrgLayerTest(TempDirMixin, unittest.TestCase):
         r = config.load(self.root)
         self.assertEqual([lay.name for lay in r.layers],
                          ["rdzeń", "organizacja", "organizacja (wymuszone)", "projekt", "osoba", "osoba (repo)"])
-        self.assertEqual(r.org, {"extends": "./policy/org.json", "path": "policy/org.json", "name": "Circle K"})
+        self.assertEqual(r.org, {"extends": "./policy/org.json", "path": "policy/org.json", "name": "Circle K",
+                                 "source": "repo"})
         self.assertEqual((r.value("language"), r.entries["language"].source), ("en", "organizacja"))
         self.assertFalse(r.entries["language"].enforced)
         self.assertTrue(r.entries["models.allowed"].enforced)
@@ -98,7 +99,8 @@ class OrgLayerTest(TempDirMixin, unittest.TestCase):
 
     def test_bad_extends_is_a_problem(self):
         for ref, word in (("./brak.json", "brak pliku"), ("../poza.json", "poza repozytorium"),
-                          ("github:org/repo/org.json@v1", "krok 2"), (5, "oczekiwana ścieżka")):
+                          ("github:org/repo/org.json@v1", "ck update"), ("github:org/repo", "niepoprawne"),
+                          ("https://x/org.json", "nieobsługiwane"), (5, "oczekiwana ścieżka")):
             with self.subTest(ref=ref):
                 write(self.root / "adlc.config.json", {"extends": ref})
                 r = config.load(self.root)

@@ -246,21 +246,49 @@ def _object(path: Path) -> dict:
     return data
 
 
-def org_source(root: Path, ref) -> tuple[Path | None, str | None]:
-    """Plik polityki dla `extends` albo (None, powód). Krok 1: ścieżka w repo; `github:` przyjdzie w kroku 2."""
-    if not isinstance(ref, str) or not ref.strip():
-        return None, "extends: oczekiwana ścieżka do pliku polityki organizacji"
-    if ref.startswith(("github:", "git:", "http:", "https:")):
-        return None, (f"extends: źródła zdalne ({ref.split(':', 1)[0]}:) jeszcze nieobsługiwane (ADR-0006, krok 2); "
-                      "na razie plik w repo, np. ./adlc.org.json")
-    path = (root / ref).resolve()
-    try:
-        path.relative_to(root.resolve())
-    except ValueError:
-        return None, f"extends: {ref} wskazuje poza repozytorium; plik polityki musi być w repo"
-    if not path.is_file():
-        return None, f"extends: brak pliku polityki organizacji {ref}"
-    return path, None
+def org_source(root: Path, ref) -> tuple[dict | None, dict, str | None]:
+    """Polityka dla `extends`: (treść, opis źródła, powód braku). Plik w repo (krok 1) albo `github:` (krok 2:
+    tylko kopia lokalna przypięta w `adlc.lock.json`; sieć jest wyłącznie w `ck install` i `ck update`)."""
+    from ck import orgsource
+
+    info = {"extends": ref, "path": None, "name": None}
+    if orgsource.is_remote(ref):
+        try:
+            remote = orgsource.parse(ref)
+        except ValueError as e:
+            return None, info, str(e)
+        info.update(source="github", repo=f"{remote.owner}/{remote.repo}", ref=remote.ref, floating=remote.floating)
+        pin = orgsource.pin_of(read_json(root / orgsource.LOCK_FILE, {}), ref)
+        if pin is None:
+            return None, info, f"extends: polityka {ref} nie jest jeszcze pobrana; uruchom ck update"
+        info.update(commit=pin.get("commit"), sha256=pin["sha256"])
+        data = orgsource.cached(pin["sha256"])
+        if data is None:
+            return None, info, (f"extends: brak lokalnej kopii polityki {ref} @ {str(pin.get('commit'))[:12]}; "
+                                "uruchom ck install (pobierze przypiętą wersję)")
+        try:
+            policy = json.loads(data.decode("utf-8-sig"))
+        except (UnicodeDecodeError, ValueError) as e:
+            raise JsonError(f"kopia polityki {ref}: niepoprawny JSON ({e})") from None
+    elif isinstance(ref, str) and ref.startswith(("git:", "http:", "https:")):
+        return None, info, (f"extends: źródło {ref.split(':', 1)[0]}: nieobsługiwane; użyj pliku w repo "
+                            "(./adlc.org.json) albo github:<właściciel>/<repo>/<plik>@<wersja>")
+    elif not isinstance(ref, str) or not ref.strip():
+        return None, info, "extends: oczekiwana ścieżka do pliku polityki organizacji"
+    else:
+        path = (root / ref).resolve()
+        try:
+            info["path"] = path.relative_to(root.resolve()).as_posix()
+        except ValueError:
+            return None, info, f"extends: {ref} wskazuje poza repozytorium; plik polityki musi być w repo"
+        if not path.is_file():
+            return None, info, f"extends: brak pliku polityki organizacji {ref}"
+        info["source"] = "repo"
+        policy = _object(path)
+    if not isinstance(policy, dict):
+        raise JsonError(f"polityka {ref}: oczekiwany obiekt JSON")
+    info["name"] = policy.get("name")
+    return policy, info, None
 
 
 def load_layers(root: Path | None) -> tuple[list[Layer], list[Issue], dict | None]:
@@ -277,13 +305,14 @@ def load_layers(root: Path | None) -> tuple[list[Layer], list[Issue], dict | Non
     project = next((d for n, _p, d in files if n == PROJECT), {})
     if root is not None and "extends" in project:
         ref = project["extends"]
-        path, why = org_source(root, ref)
-        org = {"extends": ref, "path": path.relative_to(root.resolve()).as_posix() if path else None, "name": None}
+        policy, org, why = org_source(root, ref)
+        path = root / org["path"] if org.get("path") else None
         if why:
             issues.append(Issue("extends", PROJECT, "org", why))
         else:
-            policy = _object(path)
-            org["name"] = policy.get("name")
+            if org.get("floating"):
+                issues.append(Issue("extends", PROJECT, "org-floating",
+                                    "wersja polityki nieprzypięta (gałąź albo brak @wersja); zalecany tag albo SHA"))
             for k in policy:
                 if k not in ORG_KEYS:
                     issues.append(Issue(k, ORG, "unknown", f"nieznana sekcja pliku polityki; znane: {', '.join(ORG_KEYS)}"))
