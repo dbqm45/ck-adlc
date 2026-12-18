@@ -405,7 +405,7 @@ Kryterium: `ck module add ./module-hello` daje `/ck:hello` w narzędziu, `remove
 - [x] Blok w `AGENTS.md` z zasadami bezpieczeństwa, `pre-commit` ze skanem sekretów (`ck guard secrets`, wyjątki `safety.secretAllow`, `--since` dla CI), `ck guard bash|paths` dla czterech formatów hooków ([security.md](security.md)).
 - [x] Podpięcie `ck guard` w plikach narzędzi (z adapterami) i sprawdzenie zaufania folderu w `ck info`.
 - [x] Testy na Linuksie, macOS i Windows w CI (w tym hook `pre-commit` przez `sh` z Git for Windows).
-- [ ] Przebieg ręczny kryterium w Claude Code, Codex i Gemini.
+- [ ] Przebieg ręczny kryterium w Claude Code, Codex i Gemini (scenariusz: [faza3-przebieg-reczny.md](faza3-przebieg-reczny.md)).
 
 Kryterium: ten sam skill i ta sama komenda działają w trzech narzędziach (przebieg ręczny); commit z wklejonym kluczem API jest zatrzymany w każdym z nich.
 
