@@ -10,6 +10,7 @@ Moduły organizacji: [dbqm45/ck-adlc-modules](https://github.com/dbqm45/ck-adlc-
 | Komenda | Co robi |
 | --- | --- |
 | `ck module list` | moduły z wersją, zakresem, źródłem i stanem (kod `1`, gdy coś trzeba doinstalować) |
+| `ck module available` | moduły z katalogu (`modules.catalog`): najnowsza wersja, opis, stan w tym repo, zgoda `modules.sources` i gotowe `ck module add` (sieć) |
 | `ck module add <źródło>` | pobiera, sprawdza, pokazuje audyt i uprawnienia, przypina i generuje pliki |
 | `ck module remove <nazwa>` | wyłącza moduł i usuwa jego pliki (z kopią; `ck update --rollback` cofa) |
 | `ck module update [<nazwa>]` | przechodzi na najnowszy tag z tym samym prefiksem (`module-hello/v*`) albo nową treść gałęzi |
@@ -69,6 +70,23 @@ Flagi: `--project` (domyślnie: `adlc.config.json` i `adlc.lock.json`), `--me` (
    binarny, wykonanie kodu w locie, długi base64, hooki we frontmatterze, szerokie `allowed-tools`, agent z powłoką
    i siecią) wymaga zgody.
 6. **Uprawnienia**: `permissions.network` i `permissions.env` człowiek zatwierdza (`--yes` albo pytanie).
+
+## Katalog modułów
+
+`modules.catalog` wskazuje repo z modułami, zwykle wspólne repo organizacji ([ADR-0008](adr/0008-wspolne-repo-modulow.md)):
+
+```json
+{ "modules": { "catalog": ["github:<org>/ck-adlc-modules"] } }
+```
+
+`ck module available` czyta tagi `module-<nazwa>/vX.Y.Z` (`git ls-remote`), pobiera manifest najnowszej wersji
+każdego modułu i pokazuje go z gotową komendą `ck module add`. Katalog tylko pokazuje: o tym, skąd wolno
+instalować, decyduje `modules.sources`, a moduł spoza niej jest oznaczony. Z tego korzysta `/ck:module` w
+narzędziu agentowym: lista, opis wybranego modułu i włączenie na prośbę użytkownika.
+
+Agent nie zmienia modułów bez człowieka: `ck module add|remove|update`, `ck config set|unset`, `ck install`,
+`ck update` i `ck uninstall` uruchomione przez agenta zawsze wymagają zgody człowieka w narzędziu
+([security.md](security.md)); podgląd z `--dry-run` przechodzi.
 
 ## Skille widoczne tylko z nazwy
 

@@ -81,7 +81,7 @@ Każdy klucz w schemacie ma typ i może mieć jedną z reguł:
 | `fixed` | klucz stały rdzenia (minimum bezpieczeństwa); nie zmienia go żadna warstwa, także organizacja | `safety.secretScan` |
 | `narrow` | lista wzorców, która może się tylko zwężać. Wartość domyślna (rdzeń, `defaults` organizacji) niczego nie ogranicza. Pierwsza warstwa ponad osobą, która ją ustawi (`enforced` organizacji albo projekt), wyznacza listę; każda niższa tylko ją zawęża. Osoba zawsze tylko zawęża | `models.allowed`, `modules.sources` |
 | `tighten` | wybór z uporządkowanej listy (od najluźniejszej do najostrzejszej). Osoba wybiera tylko wartość ostrzejszą niż bieżąca; wartość z `enforced` organizacji to minimum także dla projektu | `safety.guards.bash`, `safety.guards.paths` |
-| `grow` | po `enforced` organizacji niższe warstwy mogą tylko dopisać elementy | `modules.required` |
+| `grow` | po `enforced` organizacji niższe warstwy mogą tylko dopisać elementy | `modules.required`, `modules.catalog` |
 | `projectOnly` | klucza nie ustawia osoba (tylko organizacja albo projekt) | `modules.required`, `locked` |
 
 Wzorce w listach `narrow` używają `*` (dowolny ciąg), `?` (jeden znak) i `[...]`. Pojedyncze `*` znaczy "wszystko". Wzorzec w niższej warstwie przechodzi tylko wtedy, gdy jest dosłownie taki sam jak w wyższej: `claude-sonnet-4-*` nie poszerza `claude-sonnet-4-?`. Zwykła nazwa przechodzi, gdy pasuje do wzorca wyższej warstwy (`claude-opus` mieści się w `claude-*`).
@@ -238,6 +238,7 @@ Poświadczenia gita w CI muszą mieć dostęp do repo polityki, jeśli jest pryw
 | `language` | tekst | `"pl"` | | wszyscy | język odpowiedzi w komendach `/ck*` | Faza 4 |
 | `modules.enabled` | lista nazw modułów | `[]` | | wszyscy | włączone moduły (`ck module add` dopisuje) | działa ([modules.md](modules.md)) |
 | `modules.required` | lista nazw modułów | `[]` | `projectOnly`, `grow` | organizacja, projekt | moduły, których osoba nie wyłączy; `ck info` zgłasza brakujące | działa |
+| `modules.catalog` | lista `github:<właściciel>/<repo>` | `[]` | `grow` | wszyscy | repo z modułami, które `ck module available` i `/ck:module` pokazują do włączenia (zwykle wspólne repo modułów organizacji); nie daje prawa instalacji, to robi `modules.sources` | działa ([modules.md](modules.md#katalog-modułów)) |
 | `modules.sources` | lista wzorców źródeł | `["git:github.com/circlek-global/*"]` | `narrow` | wszyscy | skąd wolno instalować moduły; wzorzec obejmuje też ścieżkę w repo, np. `git:github.com/<org>/ck-adlc-modules/*` tylko dla wspólnego repo modułów ([ADR-0008](adr/0008-wspolne-repo-modulow.md)); ścieżka lokalna to `path:…` | działa |
 | `skills.nameOnlyPrefixes` | lista prefiksów | `[]` | | wszyscy | skille widoczne dla modelu tylko z nazwy (krótki stały opis w katalogu; [modules.md](modules.md#skille-widoczne-tylko-z-nazwy)) | Faza 2 |
 | `models.tiers` | obiekt `{adapter: {fast, std, deep}}` | `{}` | części można zablokować | wszyscy | które modele odpowiadają poziomom `fast`, `std`, `deep` w każdym narzędziu; adapter wpisuje je agentom modułów (`tier`) | działa (agenci) |

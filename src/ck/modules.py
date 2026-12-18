@@ -213,6 +213,57 @@ def remote_tags(remote: orgsource.Remote, prefix: str, timeout: float = 60) -> l
     return sorted(out)
 
 
+CATALOG_RE = re.compile(r"^github:([A-Za-z0-9_.-]+)/([A-Za-z0-9_.-]+)/?$")
+
+
+def catalog(entries: list[str], timeout: float = 60) -> tuple[list[dict], list[str]]:
+    """Moduły do włączenia z repo w `modules.catalog` (`github:<właściciel>/<repo>`, ADR-0008: katalog
+    `module-x/` i tagi `module-x/vX.Y.Z`). Dla każdego modułu najnowsza wersja i jej manifest.
+    Zwraca (wiersze, błędy); błąd jednego repo albo modułu nie przerywa reszty."""
+    rows: list[dict] = []
+    errors: list[str] = []
+    for entry in entries:
+        m = CATALOG_RE.match(entry)
+        if not m:
+            errors.append(f"modules.catalog: niepoprawny wpis {entry!r}; oczekiwane github:<właściciel>/<repo>")
+            continue
+        owner, name_repo = m.groups()
+        base = orgsource.Remote(owner, name_repo, ".", None)
+        try:
+            r = _git(["ls-remote", "--tags", "--refs", base.url, "refs/tags/module-*"], Path.cwd(), timeout)
+        except ModuleError as e:
+            errors.append(f"{entry}: {e}")
+            continue
+        if r.returncode != 0:
+            tail = (r.stderr.strip().splitlines() or ["(brak komunikatu)"])[-1]
+            errors.append(f"{entry}: nie odczytałem tagów: {tail}")
+            continue
+        newest: dict[str, tuple[tuple[int, ...], str, str]] = {}
+        for line in r.stdout.splitlines():
+            tag = line.split("\trefs/tags/", 1)[-1]
+            t = TAG_RE.match(tag)
+            if not t or not t.group("prefix").endswith("/") or not NAME_RE.match(t.group("prefix")[:-1]):
+                continue
+            mod_name, v = t.group("prefix")[:-1], migrations.vtuple(t.group("version"))
+            if mod_name not in newest or v > newest[mod_name][0]:
+                newest[mod_name] = (v, tag, t.group("version"))
+        for mod_name, (_v, tag, version) in sorted(newest.items()):
+            spec = f"github:{owner}/{name_repo}/{mod_name}@{tag}"
+            row: dict = {"name": mod_name, "version": version, "source": spec, "catalog": entry}
+            try:
+                _rev, files = fetch_remote(orgsource.Remote(owner, name_repo, mod_name, tag), timeout=timeout)
+                mod = validate(files, spec)
+                cache_put(files)
+                row.update({"description": mod.description, "type": mod.type, "requires": mod.requires,
+                            "skills": list(mod.skills), "commands": list(mod.commands), "agents": list(mod.agents),
+                            "permissions": {k: mod.permissions.get(k) for k in ("network", "env")
+                                            if mod.permissions.get(k)}})
+            except ModuleError as e:
+                row["error"] = str(e)
+            rows.append(row)
+    return rows, errors
+
+
 def cache_dir() -> Path:
     return config.home_dir() / "cache" / "modules"
 

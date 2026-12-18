@@ -9,6 +9,10 @@
     "type": "list", "default": [], "projectOnly": true, "grow": true,
     "help": "moduły wymagane (organizacja, projekt); po wymuszeniu organizacji można tylko dopisać"
   },
+  "modules.catalog": {
+    "type": "list", "default": [], "grow": true,
+    "help": "repo z modułami do przeglądania (github:<właściciel>/<repo>): ck module available, /ck:module"
+  },
   "modules.sources": {
     "type": "list", "default": ["git:github.com/circlek-global/*"], "narrow": true,
     "help": "dozwolone źródła modułów (wzorce); niższa warstwa tylko zawęża"

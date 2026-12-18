@@ -379,7 +379,7 @@ def cmd_config(args: argparse.Namespace) -> int:
     return EXIT_PROBLEM if any(i.problem for i in resolved.issues) else EXIT_OK
 
 
-MODULE_USAGE = ("użycie: ck module list | add <źródło> | remove <nazwa> | update [<nazwa>] | check <katalog> "
+MODULE_USAGE = ("użycie: ck module list | available | add <źródło> | remove <nazwa> | update [<nazwa>] | check <katalog> "
                 "[--project | --me] [--yes] [--dry-run] [--json]")
 
 
@@ -437,15 +437,46 @@ def _module_summary(out: Out, root: Path, names: list[str]) -> None:
                 + (f"; agenci {', '.join(m.agents)}" if m.agents else ""))
 
 
+def _module_available(out: Out, root: Path) -> int:
+    """Katalog: moduły z repo w `modules.catalog`, z wersją zainstalowaną i zgodą `modules.sources`."""
+    resolved = config.load(root)
+    entries = resolved.value("modules.catalog") or []
+    if not entries:
+        out.data.update({"modules": [], "errors": []})
+        out.say("Brak katalogu modułów (modules.catalog). Organizacja albo projekt ustawia repo z modułami, np.:",
+                "  ck config set modules.catalog '[\"github:<org>/ck-adlc-modules\"]' --project")
+        return out.done(EXIT_OK)
+    rows, errors = modules.catalog(entries)
+    installed = {r["name"]: r for r in info.module_status(root, resolved)["modules"]}
+    sources = resolved.entries.get("modules.sources")
+    for row in rows:
+        have = installed.get(row["name"])
+        row["installed"] = have["version"] if have else None
+        row["allowed"] = modules.allowed(modules.parse_source(row["source"], root), sources)
+    out.data.update({"modules": rows, "errors": errors})
+    for row in rows:
+        state = ("zainstalowany" if row["installed"] == row["version"] else
+                 f"zainstalowany {row['installed']}, jest nowszy" if row["installed"] else "dostępny")
+        flags = ("" if row["allowed"] else "  [poza modules.sources]") + (f"  ✗ {row['error']}" if "error" in row else "")
+        out.say(f"{row['name']:<24} {row['version']:<10} {state}{flags}",
+                *([f"{'':<24} {row['description']}"] if row.get("description") else []),
+                f"{'':<24} ck module add {row['source']}")
+    for e in errors:
+        out.err(e)
+    if not rows and not errors:
+        out.say("Katalog nie ma modułów (brak tagów module-*/vX.Y.Z).")
+    return out.done(EXIT_PROBLEM if errors and not rows else EXIT_OK)
+
+
 def cmd_module(args: argparse.Namespace, input_fn=input) -> int:
     out = Out(args.json)
     words = list(args.args)
     action = words[0] if words else "list"
     rest = words[1:]
     out.data.update({"command": f"module {action}", "dryRun": args.dry_run})
-    if action not in ("list", "add", "remove", "update", "check") or (action in ("add", "remove", "check")
-                                                                        and len(rest) != 1) \
-            or (action in ("list",) and rest) or (action == "update" and len(rest) > 1):
+    if action not in ("list", "available", "add", "remove", "update", "check") \
+            or (action in ("add", "remove", "check") and len(rest) != 1) \
+            or (action in ("list", "available") and rest) or (action == "update" and len(rest) > 1):
         out.err(MODULE_USAGE)
         return out.done(EXIT_USAGE)
     if args.project and args.me:
@@ -458,6 +489,8 @@ def cmd_module(args: argparse.Namespace, input_fn=input) -> int:
         root = _repo(out)
         if root is None:
             return out.done(EXIT_PROBLEM)
+        if action == "available":
+            return _module_available(out, root)
         if action == "list":
             data = info.module_status(root)
             out.data.update(data)
@@ -624,11 +657,13 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("--json", action="store_true")
     s.set_defaults(run=cmd_config)
 
-    s = sub.add_parser("module", allow_abbrev=False, help="moduły: list, add, remove, update, check",
-                       description="add <źródło>: github:<właściciel>/<repo>/<katalog>@<wersja> albo ścieżka; "
+    s = sub.add_parser("module", allow_abbrev=False, help="moduły: list, available, add, remove, update, check",
+                       description="available: moduły z modules.catalog (sieć); "
+                                   "add <źródło>: github:<właściciel>/<repo>/<katalog>@<wersja> albo ścieżka; "
                                    "remove <nazwa>; update [<nazwa>]: najnowszy tag z tym samym prefiksem; "
                                    "check <katalog>: sprawdzenie modułu bez instalacji (CI repo modułów).")
-    s.add_argument("args", nargs="*", help="list | add <źródło> | remove <nazwa> | update [<nazwa>] | check <katalog>")
+    s.add_argument("args", nargs="*",
+                   help="list | available | add <źródło> | remove <nazwa> | update [<nazwa>] | check <katalog>")
     s.add_argument("--project", action="store_true", help="w ustawieniach projektu (domyślnie)")
     s.add_argument("--me", action="store_true", help="tylko dla Ciebie w tym repo (.ck-adlc/me.json)")
     s.add_argument("--yes", action="store_true", help="zgoda na uprawnienia i ostrzeżenia audytu")

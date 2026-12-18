@@ -198,6 +198,30 @@ class ModuleLifecycleTest(TempDirMixin, unittest.TestCase):
         self.ok("uninstall")
         self.assertEqual(leftovers(self.root), "")
 
+    def test_available_lists_catalog_with_state_and_policy(self):
+        r = self.ok("module", "available")
+        self.assertIn("Brak katalogu modułów", r.stdout)
+        cfg = {"modules": {"catalog": ["github:acme/ck-adlc-modules", "zle"]}}
+        (self.root / "adlc.config.json").write_text(json.dumps(cfg), encoding="utf-8")
+        self.release("0.2.0")
+        git(self.mrepo, "tag", "inny-tag")                          # tagi spoza wzorca są pomijane
+        data = json.loads(self.ok("module", "available", "--json").stdout)
+        self.assertEqual(len(data["errors"]), 1)
+        self.assertIn("zle", data["errors"][0])
+        [row] = data["modules"]
+        self.assertEqual((row["name"], row["version"], row["installed"], row["allowed"]),
+                         ("module-hello", "0.2.0", None, True))
+        self.assertEqual(row["source"], "github:acme/ck-adlc-modules/module-hello@module-hello/v0.2.0")
+        self.assertEqual((row["skills"], row["commands"]), (["ck-greeting"], ["hello"]))
+        self.ok("install", "--yes", "--adapter", "claude")
+        self.ok("module", "add", SRC)
+        self.assertIn("zainstalowany 0.1.0, jest nowszy", self.ok("module", "available").stdout)
+        cfg = self.json_of("adlc.config.json")
+        cfg["modules"]["sources"] = ["git:*/other/*"]
+        (self.root / "adlc.config.json").write_text(json.dumps(cfg), encoding="utf-8")
+        self.assertIn("[poza modules.sources]", self.ok("module", "available").stdout)
+        self.assertEqual(status(self.root).count("??"), 0)
+
     def test_name_only_prefixes_shorten_skill_description(self):
         self.ok("install", "--yes", "--adapter", "claude,codex")
         self.ok("module", "add", SRC)

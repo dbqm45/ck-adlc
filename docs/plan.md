@@ -181,7 +181,7 @@ Wejście: neutralny JSON (narzędzie, polecenie albo ścieżka); adapter tłumac
 | --- | --- | --- |
 | `/ck [pytanie]` | Zwykła rozmowa w harnessie: agent dostaje blok harnessu z `AGENTS.md` i katalog skilli `ck-*` włączonych modułów (tylko nazwy i opisy), ładuje skill dopiero, gdy pasuje. Bez faz i bez zadań | tak |
 | `/ck:init` | Rozpoznanie projektu: `ck init --facts` (deterministyczne fakty: stos, komendy, CI, styl commitów, struktura) → agent czyta kilka plików i proponuje sekcję projektu w `AGENTS.md` (komendy, konwencje, pułapki; do 80 linii) → człowiek zatwierdza → `ck init --section` zapisuje ją między znacznikami `ck-project`. Ponowne uruchomienie pokazuje różnice; `ck uninstall` sekcji nie usuwa (to wiedza zespołu). Ustawień w `adlc.config.json` `/ck:init` na razie nie proponuje: rdzeń nie ma kluczy wynikających z rozpoznania | tak |
-| `/ck:module [nazwa]` | Lista modułów, opis wybranego, włączenie po zgodzie (woła `ck module`) | opcjonalnie |
+| `/ck:module [nazwa]` | Lista modułów (włączone: `ck module list`, do włączenia: `ck module available` z `modules.catalog`), opis wybranego, włączenie na prośbę użytkownika (woła `ck module add`; guard wymaga zgody człowieka) | opcjonalnie |
 | `/ck:help` | Co jest zainstalowane i jakie komendy są dostępne (z `ck info --json`) | nie |
 
 Moduły dokładają własne komendy w tym samym namespace (`/ck:<nazwa>`); rdzeń pilnuje, żeby nazwy się nie powtarzały.
@@ -424,7 +424,7 @@ Kryterium: ten sam skill i ta sama komenda działają w trzech narzędziach (prz
 ### Faza 4: komendy `/ck*` i pilotaż rdzenia (1 do 2 tygodni)
 
 - [x] `/ck`, `/ck:init` (z `ck init --facts` i `ck init --section`), `/ck:help`; scenariusz `init-section` w testach zachowania.
-- [ ] `/ck:module`.
+- [x] `/ck:module` z katalogiem (`modules.catalog`, `ck module available`); `ck` zmieniające harness wymaga zgody człowieka także z poziomu agenta (scenariusz `ck-config`).
 - [ ] Instrukcja "instalacja w 5 minut".
 - [ ] Pilotaż samego rdzenia: 3–5 osób, różne stosy i narzędzia, tydzień zwykłej pracy przez `/ck`.
 

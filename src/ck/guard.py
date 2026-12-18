@@ -360,6 +360,23 @@ GIT_CONFIG_READ = re.compile(
     re.I)
 
 
+# Komendy `ck`, które zmieniają harness albo jego ustawienia: to ta sama zmiana co zapis `adlc.config.json`
+# czy `.ck-adlc/`, więc zawsze pytanie człowieka (bez człowieka odmowa), niezależnie od safety.guards.bash.
+# Odczyty (`info`, `init`, `module list|available|check`, `config` bez set) i `--dry-run` przechodzą.
+CK_CHANGE = re.compile(
+    r"(?:^|[;&|(]|\$\()\s*(?:(?:sudo|env|exec|command|nohup|time|uv\s+run|uvx)\s+)*"
+    r"(?:(?:python3?|py)(?:\.exe)?\s+-m\s+|\S*[/\\])?ck(?:\.exe)?\s+(?:--?[\w-]+\s+)*"
+    r"(install|update|uninstall|module\s+(?:add|remove|update)|config\s+(?:set|unset))\b([^;&|]*)", re.I)
+
+
+def ck_change(variants) -> str | None:
+    for v in variants:
+        for m in CK_CHANGE.finditer(v):
+            if "--dry-run" not in m.group(2):
+                return " ".join(m.group(1).split())
+    return None
+
+
 def check_bash(cmd: str, ctx: Context) -> tuple[str, str] | None:
     n = normalize(cmd)
     variants = tuple(GIT_CONFIG_READ.sub("git config-read", v) for v in (cmd, n, normalize(dequote(cmd))))
@@ -383,6 +400,10 @@ def check_bash(cmd: str, ctx: Context) -> tuple[str, str] | None:
         if found:
             return DENY, ("commit zawierałby sekret: " + "; ".join(f.text() for f in found[:3]) + ". "
                           + " ".join(secrets.advice(found)))
+    change = ck_change(variants)
+    if change:
+        return ASK, (f"`ck {change}` zmienia harness albo jego ustawienia: wymaga zgody człowieka "
+                     "(podgląd bez zmian: --dry-run)")
     hits = [reason for rx, reason in _RISKY if any(rx.search(v) for v in variants)]
     if hits and ctx.bash_level != ALLOW:
         reason = "; ".join(dict.fromkeys(hits))

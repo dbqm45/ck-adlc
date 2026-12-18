@@ -225,6 +225,23 @@ class GuardTest(TempDirMixin, unittest.TestCase):
         cfg.write_text(json.dumps({"safety": {"guards": {"bash": "deny"}}}), encoding="utf-8")
         self.assertDecision(self.bash("sudo ls"), "deny")
 
+    def test_ck_commands_changing_harness_need_a_human(self):
+        cfg = self.root / "adlc.config.json"
+        cfg.write_text(json.dumps({"safety": {"guards": {"bash": "allow"}}}), encoding="utf-8")   # nie wyłącza
+        for cmd in ("ck config set safety.guards.bash allow --project", "ck module add github:a/b/module-x@v1 --yes",
+                    "ck uninstall", "ck update --force", "ck install --yes", "ck module remove module-x",
+                    "npm test && ck config unset safety.secretScan", "python -m ck config set x y",
+                    "/usr/local/bin/ck --json module update", "ck.exe uninstall"):
+            with self.subTest(cmd=cmd):
+                self.assertDecision(self.bash(cmd), "ask")
+                self.assertDecision(self.bash(cmd, headless=True), "deny")
+        for cmd in ("ck info", "ck info --json", "ck init --facts --json", "ck init --section /tmp/s.md",
+                    "ck module list", "ck module available --json", "ck module check ./m", "ck config",
+                    "ck config safety.guards.bash", "ck update --dry-run", "ck module add github:a/b/m@v1 --dry-run",
+                    "git checkout update", "echo ck update", "black --check ."):
+            with self.subTest(cmd=cmd):
+                self.assertDecision(self.bash(cmd), "allow")
+
     def test_ask_format_per_tool(self):
         cmd = "git push"
         _c, out, _e = self.bash(cmd)
