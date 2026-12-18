@@ -50,6 +50,14 @@ ck install
 - [Sprawdzenia adapterów](docs/research/adaptery/README.md)
 - [Szkic modułów (odłożone)](docs/moduly-szkic.md)
 
+## Repozytoria
+
+| Repo | Co | Docelowo |
+| --- | --- | --- |
+| [dbqm45/ck-adlc](https://github.com/dbqm45/ck-adlc) | rdzeń (`ck`) | `<org>/ck-adlc` |
+| [dbqm45/ck-adlc-modules](https://github.com/dbqm45/ck-adlc-modules) | wspólne repo modułów, tagi `module-<nazwa>/vX.Y.Z` (ADR-0008) | `<org>/ck-adlc-modules` |
+| [dbqm45/ck-adlc-policy](https://github.com/dbqm45/ck-adlc-policy) | polityka organizacji `org.json`, tagi `v1`, … (ADR-0006) | `<org>/ck-adlc-policy` |
+
 ## Rozwój
 
 [CONTRIBUTING.md](CONTRIBUTING.md)
