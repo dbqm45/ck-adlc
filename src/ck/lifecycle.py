@@ -15,6 +15,7 @@ import contextlib
 import datetime
 import os
 import shutil
+import stat
 import tempfile
 import time
 from dataclasses import dataclass, field
@@ -22,7 +23,7 @@ from importlib import resources
 from pathlib import Path
 from typing import Callable
 
-from ck import __version__, blocks, config, migrations, orgsource, repo
+from ck import __version__, blocks, config, hooks, migrations, orgsource, repo
 from ck.blocks import EX_BEGIN, EX_END, MD_BEGIN, MD_END
 from ck.fsutil import (JsonError, Text, TextError, dump_json, file_sha, prune_empty, read_json, read_text,
                        remove_tree, sha256, write_bytes, write_json)
@@ -171,12 +172,12 @@ LABELS = {
     "add": "+ dodany", "update": "~ zaktualizowany", "force": "! nadpisany (--force)", "remove": "- usunięty",
     "keep": "= zostawiony", "conflict": "? konflikt", "block": "~ blok ck-adlc", "unblock": "- blok ck-adlc",
     "create": "+ utworzony", "delete": "- usunięty", "exclude": "~ wpisy", "purge": "- usunięty",
-    "lock": "~ przypięcie",
+    "lock": "~ przypięcie", "hook": "~ hook git",
 }
-WRITES = ("add", "update", "force", "block", "unblock", "create", "exclude", "lock")
+WRITES = ("add", "update", "force", "block", "unblock", "create", "exclude", "lock", "hook")
 CHANGES = WRITES + ("remove", "delete", "purge")
 # Kroki, które w `install` wymuszają kopię (zmiana pliku człowieka albo pliku z poprzedniej instalacji).
-BACKUP_TRIGGERS = ("update", "force", "remove", "block", "unblock", "delete")
+BACKUP_TRIGGERS = ("update", "force", "remove", "block", "unblock", "delete", "hook")
 KEEP_ME = "zostaje me.json (--keep-config)"
 
 
@@ -309,11 +310,17 @@ def plan_apply(root: Path, *, mode: str, adapters: list[str], detected: list[str
         created["config"] = sha256(data)
     _plan_lock(plan, root, mode, created, org_pin)
 
+    hook_info = _plan_hook(plan, root, mode, old.get("hook") or {})
+
     # Wpisy w .git/info/exclude. W trybie prywatnym ukrywamy każdy nieśledzony plik ustawień projektu, także
     # zostawiony przez `uninstall --keep-config` (wtedy nie jest "nasz" i `uninstall` go nie usunie).
     entries = ["/" + CK_DIR + "/"]
     entries += sorted({_top_dir(rel) for rel in new_files if not rel.startswith(CK_DIR + "/")})
     if mode == "private":
+        hp = hook_info["path"]
+        if hook_info["created"] and not Path(hp).is_absolute() and not hp.startswith(".git/") \
+                and not repo.tracked(root, hp):
+            entries.append("/" + hp)            # katalog hooków w drzewie roboczym (core.hooksPath)
         if target == AGENTS and agents_info["created"]:
             entries.append("/" + AGENTS)
         for rel in (CONFIG, LOCK):
@@ -340,6 +347,7 @@ def plan_apply(root: Path, *, mode: str, adapters: list[str], detected: list[str
         "adapters": adapters,
         "detected": detected,
         "agents": agents_info,
+        "hook": hook_info,
         "created": created,
         "exclude": entries,
         "files": new_files,
@@ -370,6 +378,57 @@ def _plan_lock(plan: Plan, root: Path, mode: str, created: dict, org_pin: dict |
             created["lock"] = True
     elif lock != current:
         plan.add("lock", LOCK, "przypięcie polityki organizacji" if org_pin else "", data=dump_json(lock))
+
+
+def _plan_hook(plan: Plan, root: Path, mode: str, prev: dict) -> dict:
+    """Hook `pre-commit` ze skanem sekretów (moduł `hooks`). Zwraca opis do manifestu."""
+    path = hooks.path(root)
+    label = hooks.label(root, path)
+    info = {"path": label, "created": False, "state": "installed"}
+    rel = label if not Path(label).is_absolute() else None
+    if rel and repo.tracked(root, rel) and mode != "shared":
+        plan.notes.append(f"hook {label} jest w gicie, a tryb jest prywatny: nie zmieniam go. Dopisz do niego "
+                          f"`{hooks.COMMAND}` (albo zainstaluj w trybie zespołowym).")
+        info["state"] = "tracked"
+        return info
+    t = _read(path)
+    if not t.exists:
+        plan.add("hook", label, "skan sekretów (utworzony)", data=hooks.full_script().encode("utf-8"), path=path)
+        info["created"] = True
+        return info
+    try:
+        new = hooks.insert(t)
+    except blocks.BlockError as e:
+        raise LifecycleError(f"{label}: {e}") from None
+    if new is None:
+        plan.notes.append(f"hook {label} nie jest skryptem powłoki: nie zmieniam go. Dopisz do niego wywołanie "
+                          f"`{hooks.COMMAND}` (kod wyjścia różny od 0 zatrzymuje commit).")
+        info["state"] = "foreign"
+        return info
+    info["created"] = bool(prev.get("created")) and prev.get("path") == label
+    if new != t.text:
+        plan.add("hook", label, "skan sekretów", data=t.encode(new), path=path)
+    return info
+
+
+def _plan_unhook(plan: Plan, root: Path, info: dict) -> None:
+    if info.get("state") != "installed":
+        return
+    path = hooks.path(root)
+    label = hooks.label(root, path)
+    if label != info.get("path"):
+        return                              # katalog hooków się zmienił; stary hook zostaje (ck info go nie widzi)
+    t = _read(path)
+    try:
+        if blocks.span(t.text, EX_BEGIN, EX_END) is None:
+            return
+        new = hooks.remove(t)
+    except blocks.BlockError as e:
+        raise LifecycleError(f"{label}: {e}") from None
+    if info.get("created") and new.strip() in ("", hooks.SHEBANG):
+        plan.add("delete", label, "utworzony przez ck", path=path)
+    else:
+        plan.add("hook", label, "- skan sekretów", data=t.encode(new), path=path)
 
 
 def _plan_exclude(plan: Plan, root: Path, entries: list[str]) -> None:
@@ -511,10 +570,16 @@ def snapshot(root: Path, rels: list[str], label_version: str) -> Path:
         # latin-1 odwzorowuje każdy bajt na znak i z powrotem: exclude wraca bajt w bajt
         "exclude": ex.read_bytes().decode("latin-1") if ex.is_file() else "",
         "manifestExisted": (root / MANIFEST).is_file(),
+        "hook": _hook_copy(root),
     })
     for old in backups(root)[:-BACKUP_KEEP]:
         remove_tree(old)
     return dest
+
+
+def _hook_copy(root: Path) -> dict:
+    p = hooks.path(root)
+    return {"path": str(p), "text": p.read_bytes().decode("latin-1") if p.is_file() else None}
 
 
 def record_added(dest: Path, plan: Plan) -> None:
@@ -546,10 +611,14 @@ def execute(plan: Plan) -> None:
         target = _target(plan, s)
         if s.op in WRITES and s.data is not None:
             write_bytes(target, s.data)
+            if s.op == "hook":
+                mode = target.stat().st_mode
+                os.chmod(target, mode | stat.S_IXUSR | stat.S_IXGRP | stat.S_IXOTH)
         elif s.op in ("remove", "delete"):
             if target.is_file():
                 target.unlink()
-                prune_empty(root, target.parent)
+                if s.path is None:              # katalogi poza drzewem (np. .git/hooks) zostają
+                    prune_empty(root, target.parent)
         elif s.op == "purge":
             _purge(target, keep=s.note == KEEP_ME)
     if plan.manifest is not None:
@@ -597,6 +666,16 @@ def rollback(root: Path) -> list[str]:
     if meta.get("exclude") is not None:
         write_bytes(repo.exclude_path(root), meta["exclude"].encode("latin-1"))
         done.append(f"~ {EXCLUDE_LABEL}")
+    hook = meta.get("hook")
+    if isinstance(hook, dict) and hook.get("path"):
+        hp = Path(hook["path"])
+        if hook.get("text") is None:
+            if hp.is_file():
+                hp.unlink()
+                done.append(f"- {hooks.label(root, hp)}")
+        elif hp.parent.is_dir():
+            write_bytes(hp, hook["text"].encode("latin-1"))
+            done.append(f"~ {hooks.label(root, hp)}")
     if not meta.get("manifestExisted") and (root / MANIFEST).is_file():
         (root / MANIFEST).unlink()
     remove_tree(src)
@@ -642,7 +721,7 @@ def run_install(root: Path, *, mode: str, adapters: list[str], detected: list[st
         preflight(plan, command)
         saved = None
         rels = [s.rel for s in plan.steps if s.op in BACKUP_TRIGGERS and s.path is None]
-        if rels:
+        if rels or any(s.op == "hook" and s.path is not None and s.path.exists() for s in plan.steps):
             saved = snapshot(root, rels, (old or {}).get("version", __version__))
         execute(plan)
         if saved:
@@ -719,6 +798,7 @@ def plan_uninstall(root: Path, old: dict, keep_config: bool) -> Plan:
             plan.add("remove", rel)
         else:
             plan.add("keep", rel, "zmieniony ręcznie; usuń sam, jeśli niepotrzebny")
+    _plan_unhook(plan, root, old.get("hook") or {})
     agents = old.get("agents") or {}
     if agents.get("path") == AGENTS and (root / AGENTS).is_file():
         try:

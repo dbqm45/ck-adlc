@@ -5,7 +5,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from ck import __version__, blocks, config, lifecycle, migrations, repo, system
+from ck import __version__, blocks, config, hooks, lifecycle, migrations, repo, system
 from ck.fsutil import JsonError, TextError, file_sha, read_text
 
 
@@ -99,7 +99,20 @@ def diagnose(root: Path | None, sysinfo: system.SystemInfo | None = None) -> dic
         lacking = [m for m in required if m not in installed]
         if lacking:
             problems.append(f"brak modułów wymaganych przez projekt: {', '.join(lacking)} (ck module add, Faza 2)")
-    data["preCommit"] = "Faza 3"
+    hp = hooks.path(root)
+    label = hooks.label(root, hp)
+    try:
+        text = hp.read_text(encoding="utf-8", errors="replace") if hp.is_file() else ""
+    except OSError:
+        text = ""
+    ok = hooks.present(text)
+    data["preCommit"] = {"path": label, "secretScan": ok}
+    if not ok:
+        state = (manifest.get("hook") or {}).get("state")
+        if state in ("tracked", "foreign"):
+            warnings.append(f"hook {label} nie wywołuje skanu sekretów; dopisz do niego: {hooks.COMMAND}")
+        else:
+            problems.append(f"brak skanu sekretów w hooku {label} (safety.secretScan); uruchom ck update")
     return data
 
 
@@ -122,6 +135,8 @@ def render(data: dict) -> list[str]:
                    f"brakujące {len(f.get('missing', []))}")
         a = data.get("agentsBlock") or {}
         out.append(f"blok:     {a.get('path')} {'jest' if a.get('present') else 'BRAK'}")
+        pc = data.get("preCommit") or {}
+        out.append(f"pre-commit: {pc.get('path')} " + ("skan sekretów" if pc.get("secretScan") else "BRAK skanu sekretów"))
         m = data.get("modules")
         if m:
             out.append(f"moduły:   włączone {m['enabled'] or '-'}, wymagane {m['required'] or '-'}")

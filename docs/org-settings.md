@@ -242,9 +242,10 @@ Poświadczenia gita w CI muszą mieć dostęp do repo polityki, jeśli jest pryw
 | `skills.nameOnlyPrefixes` | lista prefiksów | `[]` | | wszyscy | skille widoczne dla modelu tylko z nazwy (bez opisu w katalogu) | Faza 2 |
 | `models.tiers` | obiekt `{adapter: {fast, std, deep}}` | `{}` | części można zablokować | wszyscy | które modele odpowiadają poziomom `fast`, `std`, `deep` w każdym narzędziu | Faza 3 |
 | `models.allowed` | lista wzorców nazw modeli | `["*"]` | `narrow` | wszyscy | dozwolone modele (np. tylko zatwierdzeni dostawcy) | Faza 3 |
-| `safety.secretScan` | `true` / `false` | `true` | `fixed` | nikt | skan sekretów w `pre-commit`; fałszywe trafienia przez listę wyjątków, nie przez wyłączenie | Faza 3 |
-| `safety.guards.bash` | `allow` < `ask` < `deny` | `"ask"` | `tighten` | wszyscy (osoba tylko zaostrza) | co guard robi z ryzykownym poleceniem powłoki | Faza 3 |
-| `safety.guards.paths` | `allow` < `deny-outside-repo` | `"deny-outside-repo"` | `tighten` | wszyscy (osoba tylko zaostrza) | czy agent może pisać poza repo | Faza 3 |
+| `safety.secretScan` | `true` / `false` | `true` | `fixed` | nikt | skan sekretów w `pre-commit`; fałszywe trafienia przez `safety.secretAllow`, nie przez wyłączenie ([security.md](security.md)) | działa |
+| `safety.secretAllow` | lista: odcisk `sha256:…` albo wzorzec ścieżki | `[]` | `projectOnly` | organizacja, projekt | wyjątki skanu sekretów (fałszywe trafienia); zmiana idzie do review | działa |
+| `safety.guards.bash` | `allow` < `ask` < `deny` | `"ask"` | `tighten` | wszyscy (osoba tylko zaostrza) | co `ck guard bash` robi z ryzykownym poleceniem powłoki (niebezpieczne są odrzucane zawsze) | `ck guard` działa; podpięcie do narzędzi z adapterami |
+| `safety.guards.paths` | `allow` < `deny-outside-repo` | `"deny-outside-repo"` | `tighten` | wszyscy (osoba tylko zaostrza) | czy agent może pisać poza repo (pliki z sekretami są chronione zawsze) | `ck guard` działa; podpięcie do narzędzi z adapterami |
 | `locked` | lista kluczy albo prefiksów | `[]` | `projectOnly` | projekt | klucze, których osoba nie zmienia | teraz |
 
 "Działa od" mówi, kiedy klucz zaczyna sterować zachowaniem. Wszystkie klucze już dziś są sprawdzane (typ, reguły, blokady) i widoczne w `ck config`, więc politykę można przygotować wcześniej.

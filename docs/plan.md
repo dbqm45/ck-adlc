@@ -381,7 +381,7 @@ Czego się nie da: `/ck:*` jako komend w Codex (tylko `$ck:*`); `/ck:init` w Cop
 - [x] Warstwa organizacji, krok 2: `extends` z innego repo (`github:…@ref`), kopia lokalna, przypięcie w `adlc.lock.json`, różnice w `ck update` (`src/ck/orgsource.py`, `tests/test_orgsource.py`); pobieranie z gita do ponownego użycia przy modułach (Faza 2).
 - [x] Dokumentacja ustawień dla użytkowników: [org-settings.md](org-settings.md) (test pilnuje, że opisuje każdy klucz schematu).
 - [x] Przegląd kodu Fazy 1 (12 znalezisk, wszystkie poprawione z testami regresji w `tests/test_hardening.py`) i utwardzenie: blokada, sprawdzenie zapisu, zapis atomowy, `--json` dla `install`/`update`/`uninstall`.
-- [ ] `ck info`: najnowsza dostępna wersja (sieć) i stan hooka `pre-commit` (Faza 3).
+- [ ] `ck info`: najnowsza dostępna wersja (sieć). Stan hooka `pre-commit` sprawdzany od Fazy 3.
 - [ ] `ck update --self` sprawdzone na żywym `uv tool upgrade` (wymaga opublikowanego wydania).
 
 Kryterium: `install` → `update` → `uninstall` na trzech przykładowych repo (Nx, Maven, puste) zostawia czysty `git status`; zmiana ręczna przeżywa `update`. **Spełnione na Linuksie** (`test_phase1_criterion_on_three_repos`, Python 3.10 i 3.13); macOS i Windows czekają na CI.
@@ -398,7 +398,8 @@ Kryterium: `ck module add ./module-hello` daje `/ck:hello` w narzędziu, `remove
 ### Faza 3: adaptery i bezpieczeństwo (2 tygodnie)
 
 - [ ] Adaptery Claude, Codex, Gemini, Copilot (skille, komendy, instrukcje, agenci) według sekcji 10.1; test konformancji.
-- [ ] Blok w `AGENTS.md`, `pre-commit` ze skanem sekretów, `ck guard` z hookami.
+- [x] Blok w `AGENTS.md` z zasadami bezpieczeństwa, `pre-commit` ze skanem sekretów (`ck guard secrets`, wyjątki `safety.secretAllow`, `--since` dla CI), `ck guard bash|paths` dla czterech formatów hooków ([security.md](security.md)).
+- [ ] Podpięcie `ck guard` w plikach narzędzi (z adapterami) i sprawdzenie zaufania folderu w `ck info`.
 
 Kryterium: ten sam skill i ta sama komenda działają w trzech narzędziach (przebieg ręczny); commit z wklejonym kluczem API jest zatrzymany w każdym z nich.
 

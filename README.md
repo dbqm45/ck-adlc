@@ -2,7 +2,7 @@
 
 Harness dla narzędzi agentowych: mały rdzeń, który każdy instaluje jedną komendą, i moduły dokładane według stylu pracy. Działa z Claude Code, Codex, Gemini i GitHub Copilot oraz na Linux, macOS i Windows.
 
-Stan: **Faza 1** (instalacja i ustawienia). Działają `ck install`, `update`, `info`, `uninstall` i `config`. `ck module` (Faza 2) i `ck guard` (Faza 3) są zadeklarowane i zgłaszają "jeszcze niezaimplementowane"; pliki adapterów narzędzi przyjdą w Fazie 3.
+Stan: **Faza 1** (instalacja i ustawienia) i bezpieczeństwo rdzenia z Fazy 3. Działają `ck install`, `update`, `info`, `uninstall`, `config` i `guard` (skan sekretów w `pre-commit`, guardy poleceń i ścieżek). `ck module` (Faza 2) jest zadeklarowane i zgłasza "jeszcze niezaimplementowane"; pliki adapterów narzędzi (w tym podpięcie guardów) przyjdą w Fazie 3.
 
 ## Instalacja
 
@@ -33,12 +33,14 @@ ck install
 | `ck info` | stan instalacji, dryf plików, naruszenia ustawień; kod `1`, gdy jest coś do naprawy; w CI `--verify-org` i `--require-org` sprawdzają politykę organizacji w jej repo |
 | `ck update` | odświeża pliki harnessu; ręcznie zmienione zostawia (`--force` nadpisuje po kopii), `--rollback` cofa |
 | `ck config` | ustawienia z warstwą, z której pochodzą (rdzeń, organizacja, projekt, osoba); `ck config set <klucz> <wartość> [--project \| --me]`; opis: [docs/org-settings.md](docs/org-settings.md) |
+| `ck guard` | `secrets --staged` (hook `pre-commit`, instalowany przez `ck install`), `secrets --since <ref>` (CI); `bash` i `paths` dla hooków narzędzi agentowych; opis: [docs/security.md](docs/security.md) |
 | `ck uninstall` | usuwa harness; po nim `git status` jest taki jak przed instalacją (`--keep-config` zostawia ustawienia) |
 
 ## Dokumentacja
 
 - [Plan rdzenia](docs/plan.md)
 - [Ustawienia: warstwy, polityka organizacji, klucze](docs/org-settings.md)
+- [Bezpieczeństwo: skan sekretów, guardy](docs/security.md)
 - [Architektura (C4)](docs/architecture/README.md)
 - [Decyzje (ADR)](docs/adr/)
 - [Rejestr transferu z tf](docs/transfer-register.md)

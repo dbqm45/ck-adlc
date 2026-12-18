@@ -43,11 +43,14 @@ class CliTest(unittest.TestCase):
             self.assertEqual(Path(data["repo"]).resolve(), Path(d).resolve())
 
     def test_unimplemented_commands_fail_with_usage_code(self):
-        for cmd in (["module", "list"], ["guard", "bash"]):
-            with self.subTest(cmd=cmd):
-                r = run_ck(*cmd)
-                self.assertEqual(r.returncode, 2)
-                self.assertIn("niezaimplementowane", r.stderr)
+        r = run_ck("module", "list")
+        self.assertEqual(r.returncode, 2)
+        self.assertIn("niezaimplementowane", r.stderr)
+
+    def test_guard_without_hook_input_denies(self):
+        r = run_ck("guard", "bash")                      # stdin pusty: guard zamyka się, nie przepuszcza
+        self.assertEqual(r.returncode, 2)
+        self.assertIn("odmowa", r.stderr)
 
     def test_install_modes_are_exclusive(self):
         self.assertEqual(run_ck("install", "--private", "--shared").returncode, 2)

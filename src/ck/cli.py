@@ -247,6 +247,43 @@ def cmd_info(args: argparse.Namespace) -> int:
     return EXIT_PROBLEM if data["problems"] else EXIT_OK
 
 
+def cmd_guard(args: argparse.Namespace) -> int:
+    from ck import guard, secrets
+    if args.kind in ("bash", "paths"):
+        return guard.main_hook(args.kind, args.host, args.headless)
+    out = Out(args.json)
+    root = _repo(out)
+    if root is None:
+        return out.done(EXIT_PROBLEM)
+    if sum(bool(x) for x in (args.staged, args.since, args.files)) != 1:
+        out.err("podaj jedno: --staged, --since REF albo pliki")
+        return out.done(EXIT_USAGE)
+    try:
+        allow = list(config.load(root).value("safety.secretAllow") or [])
+    except JsonError as e:
+        out.err(f"ustawienia: {e}; skan bez wyjątków")
+        allow = []
+    try:
+        if args.staged:
+            found = secrets.scan_staged(root, allow)
+        elif args.since:
+            found = secrets.scan_since(root, args.since, allow)
+        else:
+            found = secrets.scan_files(root, args.files, allow)
+    except RuntimeError as e:
+        out.err(f"skan sekretów: {e}")
+        return out.done(EXIT_PROBLEM)
+    out.data["findings"] = [vars(f) for f in found]
+    if not found:
+        return out.done(EXIT_OK)
+    out.err("prawdopodobne sekrety" + (" w commicie (commit zatrzymany)" if args.staged else "") + ":")
+    lines = ["  " + f.text() for f in found[:20]]
+    if len(found) > 20:
+        lines.append(f"  … i {len(found) - 20} więcej")
+    print("\n".join(lines + secrets.advice(found)), file=sys.stderr)
+    return out.done(EXIT_PROBLEM)
+
+
 def _layer(args: argparse.Namespace) -> str:
     if args.project and args.me:
         raise config.ConfigError("wybierz jedną warstwę: --project albo --me")
@@ -367,11 +404,20 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("--json", action="store_true")
     s.set_defaults(run=_not_yet("module", "Faza 2"))
 
-    s = sub.add_parser("guard", allow_abbrev=False, help="sprawdzenia wołane przez hooki: secrets, bash, paths")
+    s = sub.add_parser("guard", allow_abbrev=False, help="sprawdzenia wołane przez hooki: secrets, bash, paths",
+                       description="secrets: skan sekretów (--staged w pre-commit, --since REF w CI, albo pliki). "
+                                   "bash, paths: hook narzędzia agentowego, wejście JSON na stdin.")
     s.add_argument("kind", choices=["secrets", "bash", "paths"])
-    s.add_argument("--staged", action="store_true")
-    s.add_argument("--host", choices=["claude", "codex", "gemini", "copilot"])
-    s.set_defaults(run=_not_yet("guard", "Faza 3"))
+    s.add_argument("files", nargs="*", help="secrets: pliki do sprawdzenia w całości")
+    src = s.add_mutually_exclusive_group()
+    src.add_argument("--staged", action="store_true", help="secrets: linie dodane w commicie (hook pre-commit)")
+    src.add_argument("--since", metavar="REF", help="secrets: linie dodane od REF do HEAD (CI, np. origin/main)")
+    s.add_argument("--host", choices=["claude", "codex", "gemini", "copilot"],
+                   help="bash, paths: format narzędzia (domyślnie rozpoznawany z wejścia)")
+    s.add_argument("--headless", action="store_true",
+                   help="bash, paths: brak człowieka do zatwierdzenia (ask staje się odmową)")
+    s.add_argument("--json", action="store_true", help="secrets: wynik jako JSON")
+    s.set_defaults(run=cmd_guard)
     return p
 
 

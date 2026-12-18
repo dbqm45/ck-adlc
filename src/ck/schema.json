@@ -20,6 +20,10 @@
     "help": "dozwolone modele (wzorce, * = wszystkie); niższa warstwa tylko zawęża"
   },
   "safety.secretScan": {"type": "bool", "default": true, "fixed": true, "help": "skan sekretów w pre-commit"},
+  "safety.secretAllow": {
+    "type": "list", "default": [], "projectOnly": true,
+    "help": "wyjątki skanu sekretów: odcisk sha256:… albo wzorzec ścieżki (organizacja, projekt)"
+  },
   "safety.guards.bash": {
     "type": "string", "choices": ["allow", "ask", "deny"], "default": "ask", "tighten": true,
     "help": "guard poleceń; osoba może tylko zaostrzyć, organizacja wyznacza minimum"
