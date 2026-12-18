@@ -145,6 +145,8 @@ Gdy projekt albo osoba próbuje obejść `enforced`, ich wartość jest pomijana
 
 `<wersja>` to tag, gałąź albo pełny SHA commita. Zalecany jest tag albo SHA. Gałąź (`@main`) albo brak `@wersja` działa, ale `ck info` ostrzega, że wersja nie jest przypięta: zmiana w repo polityki trafi do projektu przy najbliższym `ck update` bez zmiany odwołania.
 
+Tag głównej wersji (`@v1`) jest ruchomy, jak w GitHub Actions: repo polityki przesuwa go na najnowsze wydanie `v1.x.y`. Projekt dostaje wtedy nowe wydania tej linii przy `ck update` (z różnicami do review), a na `v2`, czyli zmianę zawężającą granice, przechodzi świadomie. Tag pełnej wersji (`@v1.2.0`) się nie przesuwa.
+
 Inne źródła (`https:`, `git:`) nie są obsługiwane; `ck info` mówi to wprost.
 
 ### Jak działa pobieranie
@@ -216,7 +218,7 @@ Nic, co działa na maszynie developera, nie jest twardą blokadą: ma on dostęp
    /adlc.lock.json    @<organizacja>/<zespół-platformy>
    ```
 
-2. **Check w CI projektu:** `ck info --verify-org` kończy się kodem `1`, gdy polityki brakuje, projekt ją narusza albo przypięcie w locku nie zgadza się z repo organizacji: inna suma, commit spoza wskazanej wersji (dla tagu i SHA commit musi być dokładnie tym, na który wskazuje wersja; dla gałęzi musi należeć do jej historii, a nowszy commit to ostrzeżenie). Tylko `--verify-org` i `--require-org` łączą się z siecią; zwykłe `ck info` działa offline.
+2. **Check w CI projektu:** `ck info --verify-org` kończy się kodem `1`, gdy polityki brakuje, projekt ją narusza albo przypięcie w locku nie zgadza się z repo organizacji: inna suma, commit spoza wskazanej wersji (dla tagu pełnej wersji i SHA commit musi być dokładnie tym, na który wskazuje wersja; dla gałęzi i ruchomego tagu głównej wersji `@v1` musi należeć do jej historii, a nowszy commit to ostrzeżenie). Tylko `--verify-org` i `--require-org` łączą się z siecią; zwykłe `ck info` działa offline.
 
    ```yaml
    - name: ck-adlc

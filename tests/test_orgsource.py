@@ -220,6 +220,16 @@ class OrgSourceTest(TempDirMixin, unittest.TestCase):
         r = self.ok("info", "--verify-org")
         self.assertIn("nowsza wersja polityki", r.stdout)
 
+    def test_verify_org_moved_major_tag_is_warning(self):
+        self.pinned()                                   # @v1
+        self.release_v2(tag=None)
+        git(self.policy_repo, "tag", "-f", "v1")        # wydanie v1.1: ruchomy v1 idzie dalej
+        r = self.ok("info", "--verify-org")
+        self.assertIn("nowsza wersja polityki", r.stdout)
+        self.ok("update")
+        self.assertNotIn("nowsza", self.ok("info", "--verify-org").stdout)
+        self.assertEqual(config.load(self.root).value("models.allowed"), ["claude-*", "gemini-*"])
+
     def test_require_org_fails_without_or_with_other_policy(self):
         r = self.ck(self.root, "info", "--require-org", "github:acme/policy/org/policy.json")
         self.assertEqual(r.returncode, 1)

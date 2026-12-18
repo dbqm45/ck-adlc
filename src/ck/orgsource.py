@@ -31,6 +31,7 @@ PREFIX = "github:"
 LOCK_FILE = "adlc.lock.json"
 MAX_BYTES = 256 * 1024
 FLOATING_REFS = ("main", "master", "HEAD", "develop", "trunk")
+MAJOR_TAG = re.compile(r"^v\d+$")         # ruchomy tag głównej wersji (v1 → najnowsze v1.x.y), jak w GitHub Actions
 _SHA = re.compile(r"^[0-9a-f]{40}$")
 
 
@@ -53,6 +54,11 @@ class Remote:
     def floating(self) -> bool:
         """Wersja, która może się zmienić bez zmiany odwołania (brak wersji albo gałąź)."""
         return self.ref is None or self.ref in FLOATING_REFS
+
+    @property
+    def moving(self) -> bool:
+        """Tag głównej wersji (`v1`): przesuwa się na nowsze wydania tej samej linii, ale nie dalej."""
+        return self.ref is not None and bool(MAJOR_TAG.match(self.ref))
 
 
 def is_remote(ref) -> bool:
@@ -218,11 +224,13 @@ def verify(root: Path, require: str | None = None, timeout: float = 60) -> Check
     try:
         tip, data = fetch(remote, None, timeout)
         if commit != tip:
-            if not remote.floating:
+            older = (isinstance(commit, str) and bool(_SHA.match(commit))
+                     and (remote.floating or remote.moving) and _ancestor(remote, commit, tip, timeout))
+            if not remote.floating and not older:
                 c.problems.append(f"organizacja: {LOCK_FILE} przypina commit {str(commit)[:12]}, a {ref} wskazuje "
                                   f"{tip[:12]}; przypięcie nie pochodzi z tej wersji (uruchom ck update)")
                 return c
-            if not isinstance(commit, str) or not _SHA.match(commit) or not _ancestor(remote, commit, tip, timeout):
+            if not older:
                 c.problems.append(f"organizacja: przypięty commit {str(commit)[:12]} nie należy do historii {ref}")
                 return c
             c.warnings.append(f"organizacja: jest nowsza wersja polityki {ref} ({tip[:12]}); uruchom ck update")
