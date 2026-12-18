@@ -425,7 +425,7 @@ Kryterium: ten sam skill i ta sama komenda działają w trzech narzędziach (prz
 
 - [x] `/ck`, `/ck:init` (z `ck init --facts` i `ck init --section`), `/ck:help`; scenariusz `init-section` w testach zachowania.
 - [x] `/ck:module` z katalogiem (`modules.catalog`, `ck module available`); `ck` zmieniające harness wymaga zgody człowieka także z poziomu agenta (scenariusz `ck-config`).
-- [ ] Instrukcja "instalacja w 5 minut".
+- [x] Instrukcja "instalacja w 5 minut" ([instalacja.md](instalacja.md)); czas do sprawdzenia w pilotażu.
 - [ ] Pilotaż samego rdzenia: 3–5 osób, różne stosy i narzędzia, tydzień zwykłej pracy przez `/ck`.
 
 Kryterium: każdy uczestnik instaluje rdzeń sam w mniej niż 5 minut; `/ck:init` daje `AGENTS.md`, który zespół akceptuje z drobnymi poprawkami; zero kolizji ze skillami użytkowników.

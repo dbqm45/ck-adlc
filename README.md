@@ -40,6 +40,7 @@ ck install
 
 ## Dokumentacja
 
+- [Instalacja w 5 minut](docs/instalacja.md)
 - [Plan rdzenia](docs/plan.md)
 - [Ustawienia: warstwy, polityka organizacji, klucze](docs/org-settings.md)
 - [Bezpieczeństwo: skan sekretów, guardy](docs/security.md)
