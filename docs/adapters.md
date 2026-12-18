@@ -70,6 +70,30 @@ plik narzędzia. Sprawdzenie S7 (2026-12-18): subagentów mają wszystkie cztery
 - Brak `models.tiers` dla narzędzia: agent dziedziczy model sesji.
 - Codex nie ma listy narzędzi agenta, tylko sandbox; `web` i `mcp:` działają tak jak w sesji.
 - Copilot czyta też `.claude/agents/`; plik o tej samej nazwie (`ck-x`) jest jeden, więc się nie dubluje.
+- **Gemini ładuje agenta projektu dopiero po zgodzie człowieka** (okno przy starcie `gemini` w repo); zgoda jest
+  w `~/.gemini/acknowledgments/agents.json` razem z sumą sha256 pliku, więc każda zmiana agenta (także po
+  `ck module update`) wymaga nowej zgody. `ck info` pokazuje agentów, którzy na nią czekają; `ck` niczego tam
+  nie zapisuje, bo to zabezpieczenie narzędzia, tak jak `/hooks` w Codex.
+
+## Test zgodności z narzędziami
+
+`scripts/conformance.py` zakłada repo testowe z harnessem i modułem (skill, komenda, agent) i sprawdza, co
+prawdziwe CLI wczytuje, bez kluczy API i bez modelu. Workflow `conformance` uruchamia go co noc na najnowszych
+wersjach narzędzi, więc zmiana formatu po ich stronie wychodzi, zanim trafi do użytkowników.
+
+| Narzędzie | Jak | Co sprawdza |
+| --- | --- | --- |
+| Claude Code | zdarzenie `init` z `claude -p --output-format stream-json`; żądanie do API idzie do lokalnego serwera (`ANTHROPIC_BASE_URL`) | agent, skille, komendy `/ck*`, hooki `ck guard` |
+| Codex | `codex debug prompt-input` | agent, skille, komendy `$ck:*` |
+| Gemini CLI | żądanie przechwycone lokalnie (`GOOGLE_GEMINI_BASE_URL`) | skille; agent bez zgody nieobecny, ze zgodą obecny; `ck info` liczy tę samą sumę co Gemini |
+| Copilot CLI | pominięty | bez tokenu z Copilotem nie wczytuje niczego; sprawdzany ręcznie |
+
+Nie sprawdza zachowania modelu (czy agent rzeczywiście odpowiada, czy guard blokuje polecenie wydane przez
+model): to wymaga kluczy API albo atrapy modelu i zostaje na później. Lokalnie:
+
+```bash
+python scripts/conformance.py
+```
 
 ## Ograniczenia
 

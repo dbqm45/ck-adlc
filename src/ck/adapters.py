@@ -18,6 +18,7 @@ w trybie zespołowym idzie do commita, bo cloud agent Copilota czyta hooki tylko
 from __future__ import annotations
 
 import fnmatch
+import hashlib
 import json
 import os
 from dataclasses import dataclass
@@ -480,6 +481,30 @@ def _copilot(root: Path, home: Path) -> Trust:
 
 
 TRUST = {"claude": _claude, "codex": _codex, "gemini": _gemini, "copilot": _copilot}
+
+
+def gemini_unacknowledged(root: Path) -> list[str]:
+    """Agenci `ck-*` w `.gemini/agents/`, których Gemini CLI jeszcze nie potwierdził. Gemini ładuje agenta
+    projektu dopiero po zgodzie człowieka zapisanej w `~/.gemini/acknowledgments/agents.json` (katalog projektu →
+    nazwa → sha256 treści pliku); zmiana pliku wymaga nowej zgody. `ck` niczego tam nie zapisuje."""
+    adir = root / ".gemini" / "agents"
+    if not adir.is_dir():
+        return []
+    data = _json(tool_home() / ".gemini" / "acknowledgments" / "agents.json")
+    acks: dict = {}
+    if isinstance(data, dict):
+        for key, entry in data.items():
+            if isinstance(entry, dict) and _same(key, root):
+                acks.update(entry)
+    out = []
+    for f in sorted(adir.glob("ck-*.md")):
+        try:
+            h = hashlib.sha256(f.read_bytes()).hexdigest()
+        except OSError:
+            continue
+        if acks.get(f.stem) != h:
+            out.append(f.stem)
+    return out
 
 
 def trust(root: Path, adapters: list[str]) -> list[Trust]:

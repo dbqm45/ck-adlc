@@ -112,6 +112,13 @@ def diagnose(root: Path | None, sysinfo: system.SystemInfo | None = None) -> dic
     for t in checks:
         if t.state == "untrusted":
             warnings.append(f"{t.adapter} nie ufa temu repo: {t.hint}")
+    if "gemini" in data["adapters"]:
+        pending = tools.gemini_unacknowledged(root)
+        data["geminiAgentsPending"] = pending
+        if pending:
+            warnings.append(f"Gemini CLI nie załaduje agentów {', '.join(pending)}, dopóki ich nie zatwierdzisz: "
+                            "uruchom gemini w tym repo i potwierdź agentów w oknie, które się pojawi "
+                            "(po każdej zmianie agenta, także po ck module update)")
     hp = hooks.path(root)
     label = hooks.label(root, hp)
     try:

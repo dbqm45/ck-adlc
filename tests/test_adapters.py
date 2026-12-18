@@ -232,3 +232,24 @@ class AgentAdapterTest(unittest.TestCase):
         self.assertNotIn("model", formats.split_frontmatter(out[".gemini/agents/ck-rev.md"].decode())[0])
         self.assertEqual(len(notes), 1)
         self.assertIn("models.tiers.gemini.deep", notes[0])
+
+
+class GeminiAcknowledgementTest(TempDirMixin, unittest.TestCase):
+    """Gemini ładuje agenta projektu dopiero po zgodzie (`~/.gemini/acknowledgments/agents.json`, sha256 pliku)."""
+
+    def test_pending_until_acknowledged_with_same_hash(self):
+        import hashlib
+        from unittest import mock
+        root = self.base / "repo"
+        (root / ".gemini/agents").mkdir(parents=True)
+        f = root / ".gemini/agents/ck-rev.md"
+        f.write_bytes(b"---\nname: ck-rev\n---\nx\n")
+        home = self.base / "home"
+        with mock.patch.dict("os.environ", {"CK_TOOLS_HOME": str(home)}):
+            self.assertEqual(adapters.gemini_unacknowledged(root), ["ck-rev"])
+            ack = home / ".gemini/acknowledgments/agents.json"
+            ack.parent.mkdir(parents=True)
+            ack.write_text(json.dumps({str(root): {"ck-rev": hashlib.sha256(f.read_bytes()).hexdigest()}}))
+            self.assertEqual(adapters.gemini_unacknowledged(root), [])
+            f.write_bytes(b"---\nname: ck-rev\n---\nzmiana\n")
+            self.assertEqual(adapters.gemini_unacknowledged(root), ["ck-rev"])

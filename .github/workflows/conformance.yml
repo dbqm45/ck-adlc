@@ -1,0 +1,38 @@
+name: conformance
+
+# Co noc i na żądanie: prawdziwe Claude Code, Codex i Gemini CLI (najnowsze wersje) wczytują harness
+# z modułem (skill, komenda, agent). Bez kluczy API: żądania do modelu trafiają do lokalnego serwera.
+# Czerwony wynik bez zmian w ck to zwykle zmiana formatu po stronie narzędzia.
+on:
+  schedule:
+    - cron: "17 3 * * *"
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - "src/ck/adapters.py"
+      - "src/ck/modules.py"
+      - "scripts/conformance.py"
+      - ".github/workflows/conformance.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  conformance:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Narzędzia agentowe
+        run: |
+          npm install -g @anthropic-ai/claude-code @openai/codex @google/gemini-cli
+          claude --version; codex --version; gemini --version
+      - name: Test zgodności
+        run: python scripts/conformance.py --require

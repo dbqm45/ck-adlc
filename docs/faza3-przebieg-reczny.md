@@ -45,7 +45,7 @@ Oczekiwane: `✓ Dodano module-hello 0.1.0`, `git status` pusty (wszystko jest w
 ## 1. Zaufanie folderu (w każdym narzędziu)
 
 Otwórz repo w Claude Code, Codex i Gemini i zaakceptuj pytanie o zaufanie folderowi. W Codex zatwierdź też hooki
-komendą `/hooks`. Potem w terminalu:
+komendą `/hooks`, a w Gemini agentów modułu (okno przy starcie). Potem w terminalu:
 
 ```bash
 ck info
