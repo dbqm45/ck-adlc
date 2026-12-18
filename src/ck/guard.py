@@ -155,7 +155,15 @@ def _tokens(cmd: str) -> list[str]:
 
 def write_targets(cmd: str) -> list[str]:
     """Ścieżki, które polecenie może zapisać (bez wykonywania): przekierowania, tee, sed/perl -i, cp/mv/install,
-    zapis w kodzie podanym w poleceniu."""
+    zapis w kodzie podanym w poleceniu. `\\` bywa ucieczką (bash) albo separatorem ścieżki (Windows,
+    `C:\\Users\\x`): sprawdzamy obie interpretacje, więc guard może tylko więcej zatrzymać, nie mniej."""
+    found = _write_targets(cmd)
+    if "\\" in cmd:
+        found += _write_targets(re.sub(r"\\(?=[^\s])", "/", cmd))
+    return list(dict.fromkeys(found))
+
+
+def _write_targets(cmd: str) -> list[str]:
     found = [m for r in INLINE_WRITES for m in r.findall(cmd)]
     segments, cur, redirect_next = [], [], False
     for t in _tokens(cmd):

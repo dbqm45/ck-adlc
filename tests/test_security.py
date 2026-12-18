@@ -52,12 +52,12 @@ def ck_bin(base: Path) -> Path:
     d = base / "bin"
     d.mkdir(exist_ok=True)
     sh = d / "ck"
-    sh.write_text(f'#!/bin/sh\nPYTHONPATH="{SRC}" exec "{sys.executable}" -m ck "$@"\n', encoding="utf-8")
+    py = Path(sys.executable).as_posix()            # Git na Windows uruchamia hook swoim sh: ścieżki z `/`
+    sh.write_text(f'#!/bin/sh\nPYTHONPATH="{SRC.as_posix()}" exec "{py}" -m ck "$@"\n', encoding="utf-8")
     sh.chmod(0o755)
     return d
 
 
-@unittest.skipIf(os.name == "nt", "hook przez sh: sprawdzane w CI na Windows osobno (Git Bash)")
 class PreCommitTest(TempDirMixin, unittest.TestCase):
     def setUp(self):
         super().setUp()
@@ -275,6 +275,8 @@ class GuardTest(TempDirMixin, unittest.TestCase):
         self.assertDecision(self.bash("sed -i 's/a/b/' adlc.config.json"), "ask")
         self.assertDecision(self.bash("echo X=1 >> .env"), "deny")
         self.assertDecision(self.bash(f"cp a.txt {self.base}/x.txt"), "deny")
+        self.assertIn("C:/Users/x/y.txt", guard.write_targets(r"cp a.txt C:\Users\x\y.txt"))
+        self.assertIn("my file", guard.write_targets(r"echo a > my\ file"))
 
     def test_fails_closed(self):
         for raw in ("", "nie json", "[1,2]"):
