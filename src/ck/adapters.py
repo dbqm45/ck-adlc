@@ -8,6 +8,7 @@ Neutralne źródła: blok w `AGENTS.md`, skille `.agents/skills/ck-*`, szablony 
 | skille    | kopia w `.claude/skills/`           | `.agents/skills`               | `.agents/skills`                   | `.agents/skills`                |
 | komendy   | `.claude/commands/ck.md`, `ck/*.md` | `.codex/skills/ck*` → `$ck:x`  | `.gemini/commands/ck.toml`, `ck/*` | `.github/skills/ck*` → `/ck-x`  |
 | guardy    | `.claude/settings.local.json`       | `.codex/hooks.json`            | `.gemini/settings.json`            | `.github/hooks/ck.json`         |
+| agenci    | `.claude/agents/ck-*.md`            | `.codex/agents/ck-*.toml`      | `.gemini/agents/ck-*.md`           | `.github/agents/ck-*.agent.md`  |
 
 Pliki narzędzi są lokalne w obu trybach (exclude). Plik ustawień śledzony w gicie jest łączony tylko w trybie
 zespołowym; w prywatnym zostaje bez zmian, a plan mówi, czego brakuje. Wyjątek: `.github/hooks/ck.json`
@@ -16,6 +17,7 @@ w trybie zespołowym idzie do commita, bo cloud agent Copilota czyta hooki tylko
 
 from __future__ import annotations
 
+import fnmatch
 import json
 import os
 from dataclasses import dataclass
@@ -91,6 +93,101 @@ def command_files(adapter: str, extra: dict[str, tuple[dict, str]] | None = None
             out[f".github/skills/{d}/SKILL.md"] = _front({"name": d, "description": desc,
                                                            "disable-model-invocation": True}) + "\n" + text
     return {k: v.encode("utf-8") for k, v in out.items()}
+
+
+# ---------------------------------------------------------------- agenci (plan, sekcja 9a; S7)
+
+# capabilities → narzędzia produktu. Codex nie ma listy narzędzi agenta: tylko sandbox_mode.
+AGENT_TOOLS = {
+    "claude": {"read": ["Read", "Grep", "Glob"], "edit": ["Edit", "Write", "NotebookEdit"],
+               "shell": ["Bash", "PowerShell"], "web": ["WebFetch", "WebSearch"]},
+    "gemini": {"read": ["read_file", "read_many_files", "grep_search", "glob", "list_directory"],
+               "edit": ["write_file", "replace"], "shell": ["run_shell_command"],
+               "web": ["web_fetch", "google_web_search"]},
+    "copilot": {"read": ["read", "search"], "edit": ["edit"], "shell": ["execute"], "web": ["web"]},
+}
+MCP_TOOL = {"claude": "mcp__{}", "gemini": "mcp_{}_*", "copilot": "{}/*"}
+EXPLICIT = "Uruchamiaj tylko na wyraźną prośbę użytkownika."
+CLAUDE_ALIASES = ("haiku", "sonnet", "opus", "fable")
+
+
+def agent_tools(adapter: str, caps: list[str]) -> list[str]:
+    out: list[str] = []
+    for c in caps:
+        if c.startswith("mcp:"):
+            out.append(MCP_TOOL[adapter].format(c[4:]))
+        else:
+            out += AGENT_TOOLS[adapter][c]
+    return list(dict.fromkeys(out))
+
+
+def _model_allowed(adapter: str, model: str, allowed: list[str]) -> bool:
+    ids = {model}
+    if adapter == "claude" and model in CLAUDE_ALIASES:
+        ids.add(f"claude-{model}")              # alias Claude Code → identyfikator do wzorców claude-*
+    return any(fnmatch.fnmatchcase(i, p) for i in ids for p in allowed)
+
+
+def agent_model(adapter: str, tier: str, tiers: dict, allowed: list[str]) -> tuple[str | None, str | None]:
+    """Model z `models.tiers.<adapter>.<tier>` albo None (agent dziedziczy model sesji); drugi element to uwaga."""
+    per = tiers.get(adapter) if isinstance(tiers, dict) else None
+    model = per.get(tier) if isinstance(per, dict) else None
+    if not isinstance(model, str) or not model:
+        return None, None
+    if not _model_allowed(adapter, model, allowed or ["*"]):
+        return None, (f"models.tiers.{adapter}.{tier} = {model} jest poza models.allowed; "
+                      f"agenci z tierem {tier} w {adapter} dziedziczą model sesji")
+    return model, None
+
+
+def _skills_note(skills: list[str]) -> str:
+    if not skills:
+        return ""
+    return "\n## Skille\n\nZanim zaczniesz, załaduj skille: " + ", ".join(f"`{x}`" for x in skills) + ".\n"
+
+
+def agent_files(adapters: list[str], agents: list, tiers: dict | None = None,
+                allowed: list[str] | None = None) -> tuple[dict[str, bytes], list[str]]:
+    """Agenci modułów w formacie każdego narzędzia (plan 10.1, wiersz „agenci”); zwraca pliki i uwagi."""
+    out: dict[str, str] = {}
+    notes: list[str] = []
+    tiers = tiers or {}
+    for a in adapters:
+        for ag in agents:
+            model, note = agent_model(a, ag.tier, tiers, allowed or ["*"])
+            if note and note not in notes:
+                notes.append(note)
+            desc = ag.description + (" " + EXPLICIT if ag.invocation == "explicit" and a in ("claude", "gemini") else "")
+            if a == "claude":
+                f = {"name": ag.name, "description": desc, "tools": ", ".join(agent_tools(a, ag.capabilities))}
+                if ag.skills:
+                    f["skills"] = ag.skills
+                if model:
+                    f["model"] = model
+                out[f".claude/agents/{ag.name}.md"] = _front(f) + "\n" + ag.body
+            elif a == "codex":
+                writes = "edit" in ag.capabilities
+                lines = [f"name = {json.dumps(ag.name, ensure_ascii=False)}",
+                         f"description = {json.dumps(ag.description, ensure_ascii=False)}",
+                         f"sandbox_mode = \"{'workspace-write' if writes else 'read-only'}\""]
+                if model:
+                    lines.append(f"model = {json.dumps(model)}")
+                lines.append(f"developer_instructions = {_toml_str(ag.body + _skills_note(ag.skills))}")
+                out[f".codex/agents/{ag.name}.toml"] = "\n".join(lines) + "\n"
+            elif a == "gemini":
+                tools = agent_tools(a, ag.capabilities) + (["activate_skill"] if ag.skills else [])
+                f = {"name": ag.name, "description": desc, "kind": "local", "tools": tools}
+                if model:
+                    f["model"] = model
+                out[f".gemini/agents/{ag.name}.md"] = _front(f) + "\n" + ag.body + _skills_note(ag.skills)
+            elif a == "copilot":
+                f = {"name": ag.name, "description": ag.description, "tools": agent_tools(a, ag.capabilities)}
+                if model:
+                    f["model"] = model
+                if ag.invocation == "explicit":
+                    f["disable-model-invocation"] = True
+                out[f".github/agents/{ag.name}.agent.md"] = _front(f) + "\n" + ag.body + _skills_note(ag.skills)
+    return {k: v.encode("utf-8") for k, v in out.items()}, notes
 
 
 def files(adapters: list[str], skills: dict[str, bytes], mode: str,

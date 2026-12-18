@@ -144,8 +144,20 @@ def module_status(root: Path, resolved: config.Resolved | None = None) -> dict:
                  else "nieaktualny (ck update)" if pin.get("sha256") != inst.get("sha256") else "zainstalowany")
         rows.append({"name": name, "version": (pin or inst or {}).get("version"),
                      "scope": (pin or inst or {}).get("scope"), "source": (pin or inst or {}).get("source"),
-                     "required": name in (resolved.value("modules.required") or []), "state": state})
+                     "required": name in (resolved.value("modules.required") or []), "state": state,
+                     "agents": _agents(inst)})
     return {"modules": rows}
+
+
+def _agents(inst: dict | None) -> list[str]:
+    """Agenci zainstalowanego modułu (z treści w pamięci podręcznej; bez niej pusta lista)."""
+    files = modules.cache_get(inst.get("sha256", "")) if inst else None
+    if files is None:
+        return []
+    try:
+        return list(modules.validate(files, inst.get("name", "moduł")).agents)
+    except modules.ModuleError:
+        return []
 
 
 def repo_json(path: Path) -> dict:
@@ -187,6 +199,9 @@ def render(data: dict) -> list[str]:
             rows = [f"{r['name']} {r['version'] or ''}".strip() + ("" if r["state"] == "zainstalowany" else f" ({r['state']})")
                     for r in m.get("status") or []]
             out.append(f"moduły:   {', '.join(rows) or '-'}" + (f"; wymagane {', '.join(m['required'])}" if m["required"] else ""))
+            agents = [a for r in m.get("status") or [] for a in r.get("agents") or []]
+            if agents:
+                out.append(f"agenci:   {', '.join(agents)}")
     c = data.get("config")
     if c:
         src = ", ".join(f"{k} {v}" for k, v in c["sources"].items())

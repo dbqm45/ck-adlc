@@ -6,7 +6,7 @@ import unittest
 
 from helpers import TempDirMixin, git, leftovers, make_repo, status
 
-from ck import adapters, formats, lifecycle
+from ck import adapters, formats, lifecycle, modules
 
 ALL = "claude,codex,gemini,copilot"
 USER_SETTINGS = {"permissions": {"allow": ["Bash(npm test)"]},
@@ -185,3 +185,50 @@ class AdapterLifecycleTest(TempDirMixin, unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class AgentAdapterTest(unittest.TestCase):
+    """Agenci modułów w formatach narzędzi (plan 9a, S7): narzędzia z capabilities, model z tieru, wywołanie."""
+
+    def agent(self, **over):
+        kw = dict(name="ck-rev", description="Recenzja.", body="Instrukcja.\n", module="module-x", tier="deep",
+                  skills=["ck-greeting"], capabilities=["read", "edit", "shell", "mcp:jira"], invocation="explicit")
+        kw.update(over)
+        return modules.Agent(**kw)
+
+    def test_files_per_tool(self):
+        tiers = {"claude": {"deep": "opus"}, "gemini": {"deep": "gemini-3-pro"}, "codex": {"deep": "gpt-5"},
+                 "copilot": {"deep": "claude-opus-5-5"}}
+        out, notes = adapters.agent_files(list(adapters.ADAPTERS), [self.agent()], tiers, ["*"])
+        self.assertEqual(notes, [])
+        claude, _ = formats.split_frontmatter(out[".claude/agents/ck-rev.md"].decode())
+        self.assertEqual(claude["tools"], "Read, Grep, Glob, Edit, Write, NotebookEdit, Bash, PowerShell, mcp__jira")
+        self.assertEqual((claude["model"], claude["skills"]), ("opus", ["ck-greeting"]))
+        self.assertIn(adapters.EXPLICIT, claude["description"])
+        codex = formats.load_toml(out[".codex/agents/ck-rev.toml"].decode())
+        self.assertEqual((codex["name"], codex["sandbox_mode"], codex["model"]), ("ck-rev", "workspace-write", "gpt-5"))
+        self.assertIn("`ck-greeting`", codex["developer_instructions"])
+        gemini, body = formats.split_frontmatter(out[".gemini/agents/ck-rev.md"].decode())
+        self.assertIn("run_shell_command", gemini["tools"])
+        self.assertIn("mcp_jira_*", gemini["tools"])
+        self.assertIn("activate_skill", gemini["tools"])
+        self.assertEqual((gemini["kind"], gemini["model"]), ("local", "gemini-3-pro"))
+        copilot, _ = formats.split_frontmatter(out[".github/agents/ck-rev.agent.md"].decode())
+        self.assertEqual(copilot["tools"], ["read", "search", "edit", "execute", "jira/*"])
+        self.assertIs(copilot["disable-model-invocation"], True)
+
+    def test_read_only_and_no_tiers(self):
+        out, _ = adapters.agent_files(["claude", "codex"], [self.agent(capabilities=["read"], invocation="auto",
+                                                                        skills=[])])
+        claude, _ = formats.split_frontmatter(out[".claude/agents/ck-rev.md"].decode())
+        self.assertNotIn("model", claude)
+        self.assertNotIn(adapters.EXPLICIT, claude["description"])
+        self.assertEqual(formats.load_toml(out[".codex/agents/ck-rev.toml"].decode())["sandbox_mode"], "read-only")
+
+    def test_model_outside_allowed_falls_back_to_session(self):
+        tiers = {"claude": {"deep": "opus"}, "gemini": {"deep": "gemini-3-pro"}}
+        out, notes = adapters.agent_files(["claude", "gemini"], [self.agent()], tiers, ["claude-*"])
+        self.assertEqual(formats.split_frontmatter(out[".claude/agents/ck-rev.md"].decode())[0]["model"], "opus")
+        self.assertNotIn("model", formats.split_frontmatter(out[".gemini/agents/ck-rev.md"].decode())[0])
+        self.assertEqual(len(notes), 1)
+        self.assertIn("models.tiers.gemini.deep", notes[0])

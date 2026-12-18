@@ -243,10 +243,20 @@ def _read(path: Path) -> Text:
         raise LifecycleError(str(e)) from None
 
 
+def _models(root: Path) -> dict:
+    """`models.tiers` i `models.allowed` z ustawień; uszkodzone ustawienia zgłasza `ck info`, tu wartości domyślne."""
+    try:
+        r = config.load(root)
+        return {"tiers": r.value("models.tiers") or {}, "allowed": r.value("models.allowed") or ["*"]}
+    except (JsonError, config.ConfigError, OSError):
+        return {"tiers": {}, "allowed": ["*"]}
+
+
 def plan_apply(root: Path, *, mode: str, adapters: list[str], detected: list[str], sysinfo: SystemInfo,
                old: dict | None, force: bool = False, org_pin: dict | None = None,
                mods: list[tuple[modules.Module, dict]] | None = None, lock_modules: dict | None = None,
-               me_lock: dict | None = None, settings: dict[str, bytes] | None = None) -> Plan:
+               me_lock: dict | None = None, settings: dict[str, bytes] | None = None,
+               models: dict | None = None) -> Plan:
     """Plan doprowadzenia repo do stanu bieżącej wersji `ck` (wspólny dla `install`, `update` i `module`).
     `mods`: moduły z przypięciami; `lock_modules`/`me_lock`: nowe przypięcia projektu/osoby (None = bez zmian);
     `settings`: nowa treść plików ustawień (adlc.config.json, .ck-adlc/me.json)."""
@@ -269,6 +279,13 @@ def plan_apply(root: Path, *, mode: str, adapters: list[str], detected: list[str
     files = {**skills, **module_files, **tools.files(adapters, skills, mode, commands)}
     for m, _pin in mods:
         plan.notes += m.notes
+    agents = [a for m, _pin in mods for a in m.agents.values()]
+    if agents:
+        if models is None:
+            models = _models(root)
+        agent_files, agent_notes = tools.agent_files(adapters, agents, models.get("tiers"), models.get("allowed"))
+        files.update(agent_files)
+        plan.notes += agent_notes
     if target == LOCAL_AGENTS:
         files[LOCAL_AGENTS] = blocks.make(MD_BEGIN, MD_END, agents_block()).encode("utf-8")
 

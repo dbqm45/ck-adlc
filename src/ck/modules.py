@@ -249,6 +249,7 @@ class Module:
     permissions: dict
     skills: dict[str, dict[str, bytes]] = field(default_factory=dict)     # nazwa skilla → pliki w jego katalogu
     commands: dict[str, tuple[dict, str]] = field(default_factory=dict)   # nazwa komendy → (frontmatter, treść)
+    agents: dict[str, "Agent"] = field(default_factory=dict)              # nazwa w narzędziu (ck-…) → agent
     notes: list[str] = field(default_factory=list)
 
     @property
@@ -280,6 +281,72 @@ def _text(files: dict[str, bytes], rel: str) -> str:
         return files[rel].decode("utf-8")
     except UnicodeDecodeError:
         raise ModuleError(f"{rel}: plik nie jest w UTF-8") from None
+
+
+TIERS = ("fast", "std", "deep")
+CAPABILITIES = ("read", "edit", "shell", "web")
+MCP_RE = re.compile(r"^mcp:[A-Za-z0-9_-]+$")
+AGENT_KEYS = {"name", "description", "tier", "skills", "capabilities", "invocation"}
+
+
+@dataclass
+class Agent:
+    """Agent w neutralnym formacie (plan, sekcja 9a); adaptery tłumaczą go na pliki narzędzi."""
+    name: str                       # nazwa w narzędziu, zawsze z prefiksem ck-
+    description: str
+    body: str
+    module: str
+    tier: str = "std"
+    skills: list[str] = field(default_factory=list)
+    capabilities: list[str] = field(default_factory=lambda: ["read"])
+    invocation: str = "auto"        # auto | explicit
+
+
+def parse_agent(text: str, rel: str, module: str) -> tuple[Agent | None, list[str], list[str]]:
+    """Plik `agents/<nazwa>.md`: (agent albo None, błędy, uwagi)."""
+    errors: list[str] = []
+    notes: list[str] = []
+    try:
+        meta, body = formats.split_frontmatter(text)
+    except formats.FormatError as e:
+        return None, [f"{rel}: {e}"], []
+    stem = rel.rsplit("/", 1)[-1][:-3]
+    name = meta.get("name")
+    if not isinstance(name, str) or not COMMAND_RE.match(name):
+        errors.append(f"{rel}: name {name!r}; małe litery, cyfry i myślniki, bez prefiksu ck- (w narzędziu ck-<name>)")
+    elif name != stem:
+        errors.append(f"{rel}: name {name!r} ma być równe nazwie pliku {stem!r}")
+    desc = meta.get("description")
+    if not isinstance(desc, str) or not desc.strip():
+        errors.append(f"{rel}: brak description (to czyta model, wybierając agenta)")
+    elif len(desc) > 1024:
+        errors.append(f"{rel}: description ma {len(desc)} znaków, limit 1024")
+    tier = meta.get("tier", "std")
+    if tier not in TIERS:
+        errors.append(f"{rel}: tier {tier!r}; jeden z {', '.join(TIERS)}")
+    skills = meta.get("skills", [])
+    if not isinstance(skills, list) or not all(isinstance(x, str) and SKILL_RE.match(x) for x in skills):
+        errors.append(f"{rel}: skills to lista nazw skilli ck-…")
+        skills = []
+    caps = meta.get("capabilities", ["read"])
+    if not isinstance(caps, list) or not all(isinstance(c, str) and (c in CAPABILITIES or MCP_RE.match(c))
+                                             for c in caps):
+        errors.append(f"{rel}: capabilities to lista z {', '.join(CAPABILITIES)} albo mcp:<serwer>")
+        caps = ["read"]
+    if "read" not in caps:
+        caps = ["read", *caps]          # agent bez czytania nie ma sensu; read jest zawsze
+    invocation = meta.get("invocation", "auto")
+    if invocation not in ("auto", "explicit"):
+        errors.append(f"{rel}: invocation {invocation!r}; auto albo explicit")
+    if not body.strip():
+        errors.append(f"{rel}: brak instrukcji agenta pod frontmatterem")
+    extra = sorted(set(meta) - AGENT_KEYS)
+    if extra:
+        notes.append(f"{module}: {rel}: pola {', '.join(extra)} są pomijane (format agenta: plan, sekcja 9a)")
+    if errors:
+        return None, errors, notes
+    return Agent(f"ck-{name}", desc.strip(), body.strip("\n") + "\n", module, tier, list(dict.fromkeys(skills)),
+                 list(dict.fromkeys(caps)), invocation), [], notes
 
 
 def validate(files: dict[str, bytes], where: str = "moduł") -> Module:
@@ -390,8 +457,25 @@ def validate(files: dict[str, bytes], where: str = "moduł") -> Module:
             continue
         mod.commands[c] = ({"description": meta["description"]}, body.strip("\n") + "\n")
 
-    if provides.get("agents"):
-        mod.notes.append(f"{mod.name}: agenci modułu nie są jeszcze generowani (plan, sekcja 9a; sprawdzenie S7)")
+    aglobs = provides.get("agents", [])
+    if not isinstance(aglobs, list) or not all(isinstance(g, str) for g in aglobs):
+        errors.append("provides.agents: lista wzorców plików, np. [\"agents/*.md\"]")
+        aglobs = []
+    agent_files = sorted(rel for rel in files if rel.endswith(".md") and "/" in rel)
+    for g in aglobs:
+        hit = [rel for rel in agent_files if fnmatch.fnmatchcase(rel, g)]
+        if not hit:
+            errors.append(f"provides.agents: wzorzec {g!r} nie wskazuje żadnego pliku .md")
+        for rel in hit:
+            agent, errs, notes = parse_agent(_text(files, rel), rel, mod.name)
+            errors += errs
+            mod.notes += notes
+            if agent is None:
+                continue
+            if agent.name in mod.agents:
+                errors.append(f"{rel}: drugi agent o nazwie {agent.name}")
+                continue
+            mod.agents[agent.name] = agent
     if provides.get("config"):
         mod.notes.append(f"{mod.name}: ustawienia modułu (provides.config) nie są jeszcze czytane")
     if errors:
@@ -476,6 +560,10 @@ def audit(mod: Module) -> list[Finding]:
         if re.search(r"\bBash\b(?!\()|\*", tools):
             out.append(Finding("medium", "broad-allowed-tools", f"skills/{skill}/SKILL.md", 0,
                                f"allowed-tools {tools!r} daje szerokie uprawnienia bez pytania"))
+    for a in mod.agents.values():
+        if "shell" in a.capabilities and ("web" in a.capabilities or any(c.startswith("mcp:") for c in a.capabilities)):
+            out.append(Finding("medium", "agent-shell-network", f"agents/{a.name[3:]}.md", 0,
+                               "agent ma powłokę i dostęp do sieci: może wynieść dane z repo"))
     return out
 
 
@@ -487,6 +575,7 @@ def collisions(mods: list[Module], core_skills: set[str]) -> list[str]:
     errors: list[str] = []
     seen_skill: dict[str, str] = {s: "rdzeń" for s in core_skills}
     seen_cmd: dict[str, str] = {c: "rdzeń" for c in RESERVED_COMMANDS}
+    seen_agent: dict[str, str] = {}
     names = {m.name for m in mods}
     for m in mods:
         for s in m.skills:
@@ -500,6 +589,20 @@ def collisions(mods: list[Module], core_skills: set[str]) -> list[str]:
         for r in m.requires:
             if r not in names:
                 errors.append(f"{m.name} wymaga modułu {r}; dodaj go najpierw (ck module add …)")
+        for a in m.agents:
+            if a in seen_agent:
+                errors.append(f"{m.name}: agent {a} jest już w {seen_agent[a]}")
+            seen_agent.setdefault(a, m.name)
+    by_name = {m.name: m for m in mods}
+    for m in mods:
+        visible = set(core_skills) | set(m.skills)
+        for r in m.requires:
+            visible |= set(by_name[r].skills) if r in by_name else set()
+        for a in m.agents.values():
+            for s in a.skills:
+                if s not in visible:
+                    errors.append(f"{m.name}: agent {a.name} używa skilla {s}, którego nie daje ani rdzeń, ani moduł, "
+                                  f"ani moduły z requires")
     # Codex i Copilot dostają komendę jako skill `ck-<komenda>`: nie może mieć nazwy skilla.
     for c, owner in seen_cmd.items():
         if f"ck-{c}" in seen_skill and c not in RESERVED_COMMANDS:

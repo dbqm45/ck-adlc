@@ -392,7 +392,8 @@ def _module_summary(out: Out, root: Path, names: list[str]) -> None:
         m = modules.validate(mod, n)
         cmds = [", ".join(dict.fromkeys(adapters.invocation(t, c) for t in tools)) for c in m.commands]
         out.say(f"  {n} {m.version}: skille {', '.join(m.skills) or '-'}"
-                + (f"; komendy {'; '.join(cmds)}" if cmds else ""))
+                + (f"; komendy {'; '.join(cmds)}" if cmds else "")
+                + (f"; agenci {', '.join(m.agents)}" if m.agents else ""))
 
 
 def cmd_module(args: argparse.Namespace, input_fn=input) -> int:
@@ -452,10 +453,12 @@ def _module_check(out: Out, path: Path) -> int:
     findings = modules.audit(mod)
     errors = modules.collisions([mod], {"ck-harness"})
     out.data.update({"module": mod.name, "version": mod.version, "skills": list(mod.skills),
-                     "commands": list(mod.commands), "audit": [vars(f) for f in findings], "errors": errors,
+                     "commands": list(mod.commands), "agents": list(mod.agents),
+                     "audit": [vars(f) for f in findings], "errors": errors,
                      "digest": mod.digest})
     out.say(f"{mod.name} {mod.version} ({mod.type}): skille {', '.join(mod.skills) or '-'}; "
-            f"komendy {', '.join('/ck:' + c for c in mod.commands) or '-'}", *(f"  {f}" for f in findings),
+            f"komendy {', '.join('/ck:' + c for c in mod.commands) or '-'}"
+            + (f"; agenci {', '.join(mod.agents)}" if mod.agents else ""), *(f"  {f}" for f in findings),
             *(f"  ✗ {e}" for e in errors), *(f"  ⚠ {n}" for n in mod.notes))
     bad = errors or any(f.severity == "high" for f in findings)
     out.say("✗ moduł nie przejdzie ck module add" if bad else "✓ moduł poprawny")

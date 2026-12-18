@@ -10,6 +10,7 @@ skille `.agents/skills/ck-*`, komendy i `ck guard`. Decyzja: [ADR-0007](adr/0007
 | --- | --- | --- | --- | --- |
 | instrukcje | `CLAUDE.md` z `@AGENTS.md` (blok ck) | `AGENTS.md` | `context.fileName` w `.gemini/settings.json` | `AGENTS.md` |
 | skille | kopia w `.claude/skills/` | `.agents/skills/` | `.agents/skills/` | `.agents/skills/` |
+| agenci modułów | `.claude/agents/ck-*.md` | `.codex/agents/ck-*.toml` | `.gemini/agents/ck-*.md` | `.github/agents/ck-*.agent.md` |
 | komendy | `.claude/commands/ck.md`, `ck/help.md` | `.codex/skills/ck`, `ck-help` | `.gemini/commands/ck.toml`, `ck/help.toml` | `.github/skills/ck`, `ck-help` |
 | wywołanie | `/ck`, `/ck:help` | `$ck`, `$ck:help` | `/ck`, `/ck:help` | `/ck`, `/ck-help` |
 | guardy | `.claude/settings.local.json` | `.codex/hooks.json` | `.gemini/settings.json` (`BeforeTool`) | `.github/hooks/ck.json` |
@@ -47,13 +48,36 @@ z podpowiedzią) albo `zaufanie nieznane` (brak pliku narzędzia).
 | Gemini CLI | `~/.gemini/trustedFolders.json` | `/permissions` |
 | Copilot CLI | `~/.copilot/config.json`, `trusted_folders` | pytanie przy starcie |
 
+## Agenci modułów
+
+Moduł opisuje agenta w neutralnym formacie (`agents/<nazwa>.md`, [plan, sekcja 9a](plan.md)); adapter generuje
+plik narzędzia. Sprawdzenie S7 (2026-12-18): subagentów mają wszystkie cztery narzędzia, więc zapasowy skill
+`ck-agent-*` nie jest potrzebny.
+
+| Pole | Claude Code | Codex | Gemini CLI | Copilot |
+| --- | --- | --- | --- | --- |
+| `capabilities: read` | `Read, Grep, Glob` | `sandbox_mode = "read-only"` | `read_file`, `read_many_files`, `grep_search`, `glob`, `list_directory` | `read`, `search` |
+| `edit` | `Edit, Write, NotebookEdit` | `sandbox_mode = "workspace-write"` | `write_file`, `replace` | `edit` |
+| `shell` | `Bash, PowerShell` | (w granicach sandboxa) | `run_shell_command` | `execute` |
+| `web` | `WebFetch, WebSearch` | dziedziczy z sesji | `web_fetch`, `google_web_search` | `web` |
+| `mcp:<serwer>` | `mcp__<serwer>` | dziedziczy z sesji | `mcp_<serwer>_*` | `<serwer>/*` |
+| `skills` | pole `skills` (treść ładowana od razu) | sekcja „Skille” w instrukcji | `activate_skill` + sekcja „Skille” | sekcja „Skille” |
+| `tier` | `model` z `models.tiers.claude` | `model` z `models.tiers.codex` | `model` z `models.tiers.gemini` | `model` z `models.tiers.copilot` |
+| `invocation: explicit` | zdanie w opisie | zawsze na prośbę (Codex nie wybiera agentów sam) | zdanie w opisie | `disable-model-invocation: true` |
+
+- Model spoza `models.allowed` jest pomijany (agent dziedziczy model sesji), a `ck` mówi o tym w uwagach. Aliasy
+  Claude (`haiku`, `sonnet`, `opus`) sprawdzamy jako `claude-<alias>`.
+- Brak `models.tiers` dla narzędzia: agent dziedziczy model sesji.
+- Codex nie ma listy narzędzi agenta, tylko sandbox; `web` i `mcp:` działają tak jak w sesji.
+- Copilot czyta też `.claude/agents/`; plik o tej samej nazwie (`ck-x`) jest jeden, więc się nie dubluje.
+
 ## Ograniczenia
 
 - Komendy na razie: `/ck` (stan i następny krok) i `/ck:help`. `/ck:init` i `/ck:module` przyjdą w Fazie 4.
-- Brak agentów (person) w plikach narzędzi: format jest opisany, generowanie czeka na sprawdzenie S7.
+- Agenci: mapowanie `capabilities` na narzędzia sprawdzone na dokumentacji i źródłach narzędzi, nie w przebiegu ręcznym.
 - Copilot: `/ck:help` z dwukropkiem wymaga wtyczki (S6, S9), więc na razie jest `/ck-help`.
 - Codex: skill wywołuje się przez `$`, nie `/`; argumenty komendy model bierze z tekstu po nazwie.
 - Gemini w trybie prywatnym nie zobaczy bloku ck, gdy `GEMINI.md` jest w gicie, a `AGENTS.md` też (blok jest
   wtedy w `.ck-adlc/AGENTS.md`); Codex i Copilot czytają tylko `AGENTS.md`, więc w tym przypadku blok zobaczą
   dopiero w trybie zespołowym. `ck install` mówi o tym w uwagach.
-- Przebieg ręczny w każdym narzędziu (kryterium Fazy 3) jeszcze nie był robiony; testy automatyczne przechodzą na Linuksie, macOS i Windows.
+- Przebieg ręczny w Claude Code, Codex i Gemini zaliczony 2026-12-18 ([faza3-przebieg-reczny.md](faza3-przebieg-reczny.md)); testy automatyczne przechodzą na Linuksie, macOS i Windows.

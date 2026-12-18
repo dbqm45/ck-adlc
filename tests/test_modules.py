@@ -14,12 +14,18 @@ from ck import modules
 HELLO = {
     "module-hello/ck-module.json": json.dumps({
         "name": "module-hello", "version": "0.1.0", "type": "example", "core": ">=0.0.1 <1.0",
-        "requires": [], "provides": {"skills": ["skills/*"], "commands": ["hello"]},
+        "requires": [], "provides": {"skills": ["skills/*"], "commands": ["hello"], "agents": ["agents/*.md"]},
         "permissions": {"network": False, "env": []}}),
     "module-hello/skills/ck-greeting/SKILL.md":
         "---\nname: ck-greeting\ndescription: Użyj, gdy użytkownik prosi o powitanie.\n---\n\nPrzywitaj.\n",
     "module-hello/commands/hello.md": "---\ndescription: \"ck-adlc: powitanie\"\n---\nPowitanie: {{args}}\n",
+    "module-hello/agents/hello-reviewer.md":
+        "---\nname: hello-reviewer\ndescription: Użyj, gdy trzeba sprawdzić agentów modułów.\ntier: fast\n"
+        "skills: [ck-greeting]\ncapabilities: [read]\ninvocation: explicit\n---\n\nPrzeczytaj repo i zrób raport.\n",
 }
+AGENT = "ck-hello-reviewer"
+AGENT_FILES = (f".claude/agents/{AGENT}.md", f".codex/agents/{AGENT}.toml", f".gemini/agents/{AGENT}.md",
+               f".github/agents/{AGENT}.agent.md")
 SRC = "github:acme/ck-adlc-modules/module-hello@module-hello/v0.1.0"
 
 
@@ -37,8 +43,10 @@ class ModuleFormatTest(unittest.TestCase):
 
     def test_valid_module(self):
         m = modules.validate(self.files())
-        self.assertEqual((m.name, m.version, list(m.skills), list(m.commands)),
-                         ("module-hello", "0.1.0", ["ck-greeting"], ["hello"]))
+        self.assertEqual((m.name, m.version, list(m.skills), list(m.commands), list(m.agents)),
+                         ("module-hello", "0.1.0", ["ck-greeting"], ["hello"], [AGENT]))
+        a = m.agents[AGENT]
+        self.assertEqual((a.tier, a.skills, a.capabilities, a.invocation), ("fast", ["ck-greeting"], ["read"], "explicit"))
         self.assertEqual(modules.audit(m), [])
 
     def test_rejects_bad_manifest(self):
@@ -79,6 +87,44 @@ class ModuleFormatTest(unittest.TestCase):
         clash = modules.validate(self.files({"skills/ck-hello/SKILL.md": "---\nname: ck-hello\ndescription: x\n---\n"},
                                             provides={"skills": ["skills/*"], "commands": ["hello"]}))
         self.assertTrue(any("skill ck-hello" in e for e in modules.collisions([clash], set())))
+
+    def agent(self, front, body="Instrukcja.\n", name="hello-reviewer"):
+        return self.files({f"agents/{name}.md": f"---\n{front}\n---\n\n{body}"})
+
+    def test_agent_format_errors(self):
+        cases = {
+            "name": "name: ck-hello-reviewer\ndescription: x",            # bez prefiksu ck- w pliku
+            "file": "name: other\ndescription: x",                         # nazwa ≠ plik
+            "description": "name: hello-reviewer",
+            "tier": "name: hello-reviewer\ndescription: x\ntier: huge",
+            "capabilities": "name: hello-reviewer\ndescription: x\ncapabilities: [root]",
+            "invocation": "name: hello-reviewer\ndescription: x\ninvocation: always",
+            "skills": "name: hello-reviewer\ndescription: x\nskills: [greeting]",
+        }
+        for key, front in cases.items():
+            with self.subTest(key=key):
+                with self.assertRaises(modules.ModuleError):
+                    modules.validate(self.agent(front))
+        with self.assertRaisesRegex(modules.ModuleError, "brak instrukcji"):
+            modules.validate(self.agent("name: hello-reviewer\ndescription: x", body=""))
+
+    def test_agent_defaults_and_unknown_fields(self):
+        m = modules.validate(self.agent("name: hello-reviewer\ndescription: x\ncapabilities: [edit]\ncolor: red"))
+        a = m.agents[AGENT]
+        self.assertEqual((a.tier, a.capabilities, a.invocation), ("std", ["read", "edit"], "auto"))
+        self.assertTrue(any("color" in n for n in m.notes))
+
+    def test_agent_skills_must_be_visible_and_names_unique(self):
+        m = modules.validate(self.agent("name: hello-reviewer\ndescription: x\nskills: [ck-missing]"))
+        self.assertTrue(any("ck-missing" in e for e in modules.collisions([m], {"ck-harness"})))
+        ok = modules.validate(self.agent("name: hello-reviewer\ndescription: x\nskills: [ck-harness, ck-greeting]"))
+        self.assertEqual(modules.collisions([ok], {"ck-harness"}), [])
+        other = modules.validate(self.files(name="module-other", provides={"agents": ["agents/*.md"]}))
+        self.assertTrue(any(f"agent {AGENT}" in e for e in modules.collisions([ok, other], set())))
+
+    def test_agent_with_shell_and_network_is_flagged(self):
+        m = modules.validate(self.agent("name: hello-reviewer\ndescription: x\ncapabilities: [shell, web]"))
+        self.assertIn("agent-shell-network", {f.code for f in modules.audit(m)})
 
     def test_digest_ignores_line_endings(self):
         a = modules._normalize("a.md", b"x\r\ny\r\n")
@@ -131,6 +177,10 @@ class ModuleLifecycleTest(TempDirMixin, unittest.TestCase):
                     ".ck-adlc/modules/module-hello/ck-module.json"):
             self.assertTrue((self.root / rel).is_file(), rel)
         self.assertIn("/ck:hello", (self.root / ".claude/commands/ck/help.md").read_text("utf-8"))
+        for rel in AGENT_FILES:
+            self.assertTrue((self.root / rel).is_file(), rel)
+        self.assertIn(AGENT, r.stdout)
+        self.assertIn(f"agenci:   {AGENT}", self.ok("info").stdout)
         pin = self.json_of("adlc.lock.json")["modules"]["module-hello"]
         self.assertEqual((pin["source"], pin["version"], len(pin["commit"])), (SRC, "0.1.0", 40))
         self.assertEqual(self.json_of("adlc.config.json")["modules"]["enabled"], ["module-hello"])
@@ -141,6 +191,8 @@ class ModuleLifecycleTest(TempDirMixin, unittest.TestCase):
         self.ok("module", "remove", "module-hello")
         self.assertFalse((self.root / ".agents/skills/ck-greeting").exists())
         self.assertFalse((self.root / ".claude/commands/ck/hello.md").exists())
+        for rel in AGENT_FILES:
+            self.assertFalse((self.root / rel).exists(), rel)
         self.assertNotIn("/ck:hello", (self.root / ".claude/commands/ck/help.md").read_text("utf-8"))
         self.assertEqual(self.json_of("adlc.lock.json")["modules"], {})
         self.ok("uninstall")

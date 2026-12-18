@@ -1,6 +1,6 @@
 # Moduły
 
-Moduł dokłada do harnessu skille i komendy (później agentów i ustawienia). Rdzeń go pobiera, sprawdza, przypina
+Moduł dokłada do harnessu skille, komendy i agentów (później ustawienia). Rdzeń go pobiera, sprawdza, przypina
 i generuje jego pliki we wszystkich narzędziach; niczego z modułu nie uruchamia. Decyzje:
 [ADR-0003](adr/0003-format-modulu.md) (format), [ADR-0008](adr/0008-wspolne-repo-modulow.md) (wspólne repo).
 Moduły organizacji: [dbqm45/ck-adlc-modules](https://github.com/dbqm45/ck-adlc-modules) (docelowo `<org>/ck-adlc-modules`).
@@ -53,20 +53,25 @@ Flagi: `--project` (domyślnie: `adlc.config.json` i `adlc.lock.json`), `--me` (
 
 1. **Manifest** `ck-module.json`: `name` (`module-…`), `version` (SemVer), `type`, `core` (zakres wersji rdzenia,
    np. `>=0.1 <1.0`), `requires`, `provides.skills` (wzorce katalogów z `SKILL.md`), `provides.commands`,
-   `permissions` (`network`, `env`, `timeoutSec`).
+   `provides.agents` (wzorce plików, np. `agents/*.md`), `permissions` (`network`, `env`, `timeoutSec`).
 2. **Skille**: nazwa z prefiksem `ck-`, `name` równe nazwie katalogu, `description` do 1024 znaków.
+   **Agenci** (format: [plan, sekcja 9a](plan.md); pliki narzędzi: [adapters.md](adapters.md#agenci-modułów)):
+   `name` bez prefiksu i równe nazwie pliku (w narzędziu `ck-<name>`), `description` do 1024 znaków, `tier`
+   (`fast`, `std`, `deep`), `skills` (`ck-…`), `capabilities` (`read`, `edit`, `shell`, `web`, `mcp:<serwer>`;
+   `read` jest zawsze), `invocation` (`auto`, `explicit`), niepusta instrukcja. Inne pola są pomijane z uwagą.
 3. **Komendy**: `commands/<nazwa>.md` z `description`; nazwa nie może być komendą rdzenia (`ck`, `help`, `init`,
    `module`). W narzędziu: `/ck:<nazwa>` (Codex `$ck:<nazwa>`, Copilot `/ck-<nazwa>`).
 4. **Kolizje**: ten sam skill albo komenda w dwóch modułach, komenda `x` i skill `ck-x` (Codex i Copilot dostają
-   komendę jako skill `ck-x`), brak modułu z `requires`.
+   komendę jako skill `ck-x`), ten sam agent w dwóch modułach, brak modułu z `requires`, skill agenta spoza
+   rdzenia, modułu i jego `requires`.
 5. **Audyt** (z `tf` `skill_audit.py`): `high` to odmowa (instrukcje omijające zasady, pobranie kodu z sieci do
    powłoki, dostęp do kluczy, niewidoczne znaki, sieć w skrypcie bez `permissions.network`); `medium` (plik
-   binarny, wykonanie kodu w locie, długi base64, hooki we frontmatterze, szerokie `allowed-tools`) wymaga zgody.
+   binarny, wykonanie kodu w locie, długi base64, hooki we frontmatterze, szerokie `allowed-tools`, agent z powłoką
+   i siecią) wymaga zgody.
 6. **Uprawnienia**: `permissions.network` i `permissions.env` człowiek zatwierdza (`--yes` albo pytanie).
 
 ## Jeszcze nie
 
-- Agenci modułu (`provides.agents`) i ustawienia modułu (`provides.config`): moduł z nimi się instaluje, a `ck`
-  mówi, że te części są pomijane.
+- Ustawienia modułu (`provides.config`): moduł z nimi się instaluje, a `ck` mówi, że ta część jest pomijana.
 - `skills.nameOnlyPrefixes` (skille widoczne tylko z nazwy).
 - Wydanie jednego modułu skryptem (`scripts/release.py`); na razie tag `module-<nazwa>/vX.Y.Z` tworzy człowiek.

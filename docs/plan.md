@@ -313,9 +313,10 @@ Zasady:
 
 - Nazwa w narzędziu zawsze z prefiksem `ck-`; kolizja nazw między modułami to błąd przy `ck module add`.
 - `capabilities` to abstrakcja; adapter mapuje je na listę narzędzi danego produktu. Agent nie dostaje więcej, niż deklaruje, a guardy rdzenia działają także w nim.
-- `skills` z modułu wyłączonego są pomijane z ostrzeżeniem w `ck info`.
+- `skills` agenta muszą pochodzić z rdzenia, z tego samego modułu albo z modułu w `requires`; inaczej `ck module add` odmawia (dzięki `requires` skill nie zniknie po cichu).
 - Audyt agentów jak audyt skilli: struktura, długość opisu, brak niebezpiecznych instrukcji.
-- Gdy narzędzie nie ma subagentów, adapter generuje agenta jako skill `ck-agent-<nazwa>` ("pracuj jako …" w bieżącym kontekście). Zachowanie jest wtedy słabsze (brak osobnego kontekstu i własnego modelu) i `ck info` to pokazuje.
+- Gdy narzędzie nie ma subagentów, adapter generuje agenta jako skill `ck-agent-<nazwa>` ("pracuj jako …" w bieżącym kontekście). Po S7 (2026-12-18) dotyczy to tylko przyszłych adapterów: Claude Code, Codex, Gemini CLI i Copilot mają subagentów.
+- Mapowanie na pliki narzędzi: [adapters.md](adapters.md#agenci-modułów).
 
 ## 10. Adaptery
 
@@ -328,7 +329,7 @@ Stan: sprawdzone na żywych CLI 17 gru 2026 (Claude Code 2.1.352, Codex CLI 0.17
 | `/ck` | szablon komendy | `.claude/commands/ck.md` | skill `ck` w `.codex/skills/ck/` → `$ck` | `.gemini/commands/ck.toml` | plugin `ck` w repo, skill `ck` → `/ck` |
 | `/ck:init` i inne | szablon komendy | `.claude/commands/ck/init.md` | skill `name: ck:init` w `.codex/skills/ck-init/` → `$ck:init`, ukryty przed modelem (`agents/openai.yaml`) | `.gemini/commands/ck/init.toml` | plugin `ck`, skill `init` → `/ck:init` (wymaga włączenia w `.github/copilot/settings.json`) |
 | guardy | `ck guard` | `PreToolUse` w `.claude/settings(.local).json`, matchery `Bash`, `Write\|Edit\|MultiEdit\|NotebookEdit` | `.codex/hooks.json`, `Bash`, `apply_patch\|Edit\|Write`; twarde zakazy w `.codex/rules/ck.rules` | `BeforeTool` w `.gemini/settings.json`, `^run_shell_command$`, `^(write_file\|replace)$` | czyta hooki z `.claude/settings.json`; dla cloud agenta `.github/hooks/ck.json` |
-| agenci | `agents/*.md` (9a) | `.claude/agents/ck-*.md` | do sprawdzenia (S7); zapasowo skill | do sprawdzenia (S7); zapasowo skill | `.github/agents/*.agent.md` (czyta też `.claude/agents/`) |
+| agenci | `agents/*.md` (9a) | `.claude/agents/ck-*.md` | `.codex/agents/ck-*.toml` (`developer_instructions`, `sandbox_mode`; tylko na prośbę) | `.gemini/agents/ck-*.md` (`tools`, `model`) | `.github/agents/ck-*.agent.md` (czyta też `.claude/agents/`) |
 | zaufanie | | prompt zaufania folderu; hooki dopiero po nim | `trust_level` projektu **i** osobna zgoda na każdy hook (`/hooks`); bez niej hooki są cicho pomijane | zaufanie folderu domyślnie włączone; bez niego nic projektowego się nie ładuje | zaufanie folderu; hooki i pluginy dopiero po nim |
 | tiery | `fast`, `std`, `deep` | haiku / sonnet / opus | z `models.tiers` | z `models.tiers` | z `models.tiers` |
 
@@ -394,14 +395,14 @@ Kryterium: `install` → `update` → `uninstall` na trzech przykładowych repo 
 - [ ] Wydanie jednego modułu w `scripts/release.py`; tag na razie tworzy człowiek.
 - [x] Namespace `ck-`, wykrywanie kolizji nazw skilli i komend (także komenda `x` wobec skilla `ck-x`).
 - [ ] Widoczność skilli (`skills.nameOnlyPrefixes`), kolizje nazw agentów.
-- [ ] Neutralny format agentów: parser, walidacja, audyt, mapowanie `capabilities` (po S7).
-- [x] `module-hello` jako moduł testowy w [ck-adlc-modules](https://github.com/dbqm45/ck-adlc-modules) (skill `ck-greeting`, `/ck:hello`; agent `ck-hello-reviewer` dojdzie z formatem agentów).
+- [x] Neutralny format agentów: parser, walidacja, audyt, mapowanie `capabilities` i tierów na cztery narzędzia ([adapters.md](adapters.md#agenci-modułów)).
+- [x] `module-hello` jako moduł testowy w [ck-adlc-modules](https://github.com/dbqm45/ck-adlc-modules) (skill `ck-greeting`, `/ck:hello`, agent `ck-hello-reviewer` od 0.2.0).
 
 Kryterium: `ck module add ./module-hello` daje `/ck:hello` w narzędziu, `remove` usuwa go bez śladu; moduł wymagany przez projekt nie da się usunąć u osoby.
 
 ### Faza 3: adaptery i bezpieczeństwo (2 tygodnie)
 
-- [x] Adaptery Claude, Codex, Gemini, Copilot (skille, komendy `/ck` i `/ck:help`, instrukcje) według sekcji 10.1; test konformancji (`tests/test_adapters.py`, [adapters.md](adapters.md), ADR-0007). Agenci czekają na S7.
+- [x] Adaptery Claude, Codex, Gemini, Copilot (skille, komendy `/ck` i `/ck:help`, instrukcje) według sekcji 10.1; test konformancji (`tests/test_adapters.py`, [adapters.md](adapters.md), ADR-0007). Agenci modułów od S7.
 - [x] Blok w `AGENTS.md` z zasadami bezpieczeństwa, `pre-commit` ze skanem sekretów (`ck guard secrets`, wyjątki `safety.secretAllow`, `--since` dla CI), `ck guard bash|paths` dla czterech formatów hooków ([security.md](security.md)).
 - [x] Podpięcie `ck guard` w plikach narzędzi (z adapterami) i sprawdzenie zaufania folderu w `ck info`.
 - [x] Testy na Linuksie, macOS i Windows w CI (w tym hook `pre-commit` przez `sh` z Git for Windows).
@@ -430,7 +431,7 @@ Razem ok. 7–9 tygodni. Po pilotażu rdzenia wracamy do modułów ([moduly-szki
 | S4 | Python 3.10+ i `uv` na maszynach deweloperów | **zamknięte:** nie zakładamy niczego o maszynie; wymaganie to Linux, macOS i Windows (zasada 9). Instalacja przez skrypt startowy, który w razie potrzeby instaluje `uv`, a `uv` sam pobiera Pythona |
 | S5 | Gdzie trzymać pakiet i moduły w organizacji | **zamknięte:** bez znaczenia dla rdzenia; źródło jest konfigurowalne (repo git z tagiem, indeks pakietów, ścieżka lokalna; `modules.sources`) |
 | S6 | Jak Copilot pokazuje `.claude/commands/ck/*.md` (czyta ten katalog) i czy nie dubluje komend z pluginu | do sprawdzenia przy adapterze Copilot |
-| S7 | Subagenci w Codex i Gemini (format, katalog) | do sprawdzenia przed adapterem agentów |
+| S7 | Subagenci w Codex i Gemini (format, katalog) | **sprawdzone (2026-12-18):** Codex `.codex/agents/*.toml` (`name`, `description`, `developer_instructions`, `sandbox_mode`, `model`; uruchamia tylko na prośbę), Gemini `.gemini/agents/*.md` (frontmatter `name`, `description`, `kind`, `tools`, `model`; domyślnie włączone, `@nazwa`) |
 | S8 | Czy Claude Code czyta `.agents/skills` (wtedy kopia w `.claude/skills` jest zbędna) | do sprawdzenia |
 | S9 | Pluginy w cloud agencie Copilota | nieudokumentowane; na razie hooki w `.github/hooks/` i `copilot-setup-steps.yml` instalujący `ck` |
 
