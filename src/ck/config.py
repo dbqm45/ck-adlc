@@ -5,10 +5,13 @@ Kolejność od najsłabszej: rdzeń (schemat), projekt (`adlc.config.json`), oso
 osoba w repo (`.ck-adlc/me.json`). Reguły:
 
 - obiekty scalane głęboko, wartości proste i listy: niższa warstwa zastępuje wyższą;
-- `narrow`: lista tylko się zwęża (przecięcie wzorców), nigdy nie przywraca tego, co wyższa warstwa zabrała;
+- `narrow`: domyślna wartość rdzenia to tylko domyślna; pierwsza warstwa ponad osobą, która ją ustawia (projekt,
+  później organizacja), wyznacza listę, a każda niższa ją tylko zwęża (przecięcie wzorców), nigdy nie przywraca
+  tego, co wyższa warstwa zabrała; warstwy osoby zawsze tylko zwężają;
 - `fixed`: klucz rdzenia bez wyłącznika w żadnej warstwie;
 - `projectOnly`: klucz ustawia tylko projekt;
-- `locked` (w projekcie): klucze albo prefiksy kluczy, których osoba nie zmienia;
+- `locked` (w projekcie): klucze albo prefiksy kluczy, których osoba nie zmienia; w kluczu-obiekcie
+  (`models.tiers`) można zablokować część (`models.tiers.claude`);
 - `personTighten`: osoba może wybrać tylko wartość ostrzejszą (dalszą na liście `choices`).
 """
 
@@ -54,13 +57,26 @@ def deep_merge(base: dict, over: dict) -> dict:
     return out
 
 
+def _is_glob(x: str) -> bool:
+    return any(c in x for c in "*?[")
+
+
 def narrow(upper: list, lower: list) -> tuple[list, list]:
-    """Przecięcie list wzorców: z `lower` zostaje to, co pasuje do któregoś wzorca `upper`.
-    `*` w `lower` znaczy "bez dalszego zawężania". Zwraca (wynik, odrzucone)."""
+    """Przecięcie list wzorców. Z `lower` zostaje wpis równy wpisowi `upper` albo nazwa bez znaków wzorca
+    pasująca do któregoś wzorca `upper`; wzorzec w `lower` mógłby objąć więcej niż `upper` (`a-*` wobec `a-?`),
+    więc przechodzi tylko dosłownie. `*` w `lower` znaczy "bez dalszego zawężania". Zwraca (wynik, odrzucone)."""
     if "*" in lower:
         return list(upper), []
-    kept = [x for x in lower if any(fnmatch.fnmatchcase(x, pat) for pat in upper)]
+    if "*" in upper:
+        return list(lower), []
+    kept = [x for x in lower if x in upper
+            or (not _is_glob(x) and any(fnmatch.fnmatchcase(x, pat) for pat in upper))]
     return kept, [x for x in lower if x not in kept]
+
+
+def narrows(layer: str, current_source: str) -> bool:
+    """Czy warstwa `layer` zwęża listę `narrow`, czy ją wyznacza (patrz opis modułu)."""
+    return layer in PERSON_LAYERS or current_source != CORE
 
 
 _MISSING = object()
@@ -139,6 +155,22 @@ def is_locked(key: str, locked: list) -> bool:
     return any(key == k or key.startswith(k + ".") for k in locked if isinstance(k, str))
 
 
+def locked_parts(key: str, spec: dict, locked: list) -> list[str]:
+    if spec.get("type") != "object":
+        return []
+    return [k[len(key) + 1:] for k in locked if isinstance(k, str) and k.startswith(key + ".")]
+
+
+def locked_violations(entry: "Entry", value: dict) -> list[str]:
+    """Zablokowane części, które `value` próbuje zmienić."""
+    out = []
+    for part in entry.locked_parts:
+        new = get_path(value, part)
+        if new is not _MISSING and new != get_path(entry.value, part):
+            out.append(part)
+    return out
+
+
 @dataclass
 class Issue:
     key: str
@@ -157,6 +189,7 @@ class Entry:
     source: str
     spec: dict = field(default_factory=dict)
     locked: bool = False
+    locked_parts: list = field(default_factory=list)     # zablokowane części klucza-obiektu (`claude.fast`)
 
 
 @dataclass
@@ -203,7 +236,8 @@ def resolve(layers: list[tuple[str, Path | None, dict]], sch: dict | None = None
     sch = sch if sch is not None else schema()
     project = next((d for n, _p, d in layers if n == PROJECT), {})
     locked = project.get("locked") if isinstance(project.get("locked"), list) else []
-    entries = {k: Entry(copy.deepcopy(spec["default"]), CORE, spec, is_locked(k, locked)) for k, spec in sch.items()}
+    entries = {k: Entry(copy.deepcopy(spec["default"]), CORE, spec, is_locked(k, locked),
+                        locked_parts(k, spec, locked)) for k, spec in sch.items()}
     issues: list[Issue] = []
     for name, _path, data in layers[1:]:
         for key in leaves(data, sch):
@@ -224,11 +258,14 @@ def resolve(layers: list[tuple[str, Path | None, dict]], sch: dict | None = None
                 if value != entry.value:
                     issues.append(Issue(key, name, "locked", "klucz zablokowany przez projekt (locked)"))
             elif spec.get("narrow"):
-                kept, dropped = narrow(entry.value, value)
-                if dropped:
-                    issues.append(Issue(key, name, "narrow",
-                                        f"poza listą wyższej warstwy, pomijam: {dropped}"))
-                entry.value, entry.source = kept, name
+                if narrows(name, entry.source):
+                    kept, dropped = narrow(entry.value, value)
+                    if dropped:
+                        issues.append(Issue(key, name, "narrow",
+                                            f"poza listą wyższej warstwy, pomijam: {dropped}"))
+                    entry.value, entry.source = kept, name
+                else:
+                    entry.value, entry.source = list(value), name
             elif person and spec.get("personTighten"):
                 order = spec["choices"]
                 if order.index(value) < order.index(entry.value):
@@ -237,6 +274,12 @@ def resolve(layers: list[tuple[str, Path | None, dict]], sch: dict | None = None
                 else:
                     entry.value, entry.source = value, name
             elif spec.get("type") == "object":
+                if person and entry.locked_parts:
+                    value = copy.deepcopy(value)
+                    for part in locked_violations(entry, value):
+                        issues.append(Issue(f"{key}.{part}", name, "locked",
+                                            "część klucza zablokowana przez projekt (locked)"))
+                        unset_path(value, part)
                 entry.value, entry.source = deep_merge(entry.value, value), name
             else:
                 entry.value, entry.source = copy.deepcopy(value), name
@@ -290,12 +333,15 @@ def set_value(root: Path | None, key: str, raw: str, layer: str) -> Path:
     if layer in PERSON_LAYERS:
         if below.entries[key].locked:
             raise ConfigError(f"{key} jest zablokowany przez projekt (locked w {PROJECT_FILE}); zmienia go tylko zespół")
+        parts = locked_violations(below.entries[key], value) if isinstance(value, dict) else []
+        if parts:
+            raise ConfigError(f"{key}: zablokowane przez projekt (locked): {', '.join(key + '.' + x for x in parts)}")
         if spec.get("personTighten"):
             order = spec["choices"]
             if order.index(value) < order.index(below.value(key)):
                 raise ConfigError(f"{key}: osoba może tylko zaostrzyć (teraz {below.value(key)!r}, "
                                   f"dozwolone: {order[order.index(below.value(key)):]})")
-    if spec.get("narrow"):
+    if spec.get("narrow") and narrows(layer, below.entries[key].source):
         _kept, dropped = narrow(below.value(key), value)
         if dropped:
             raise ConfigError(f"{key}: lista może się tylko zwężać; poza listą wyższej warstwy: {dropped}")

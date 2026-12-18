@@ -6,7 +6,7 @@ from __future__ import annotations
 from pathlib import Path
 
 from ck import __version__, blocks, config, lifecycle, migrations, repo, system
-from ck.fsutil import JsonError, file_sha, read_text
+from ck.fsutil import JsonError, TextError, file_sha, read_text
 
 
 def diagnose(root: Path | None, sysinfo: system.SystemInfo | None = None) -> dict:
@@ -75,9 +75,9 @@ def diagnose(root: Path | None, sysinfo: system.SystemInfo | None = None) -> dic
     agents = manifest.get("agents") or {}
     path = agents.get("path", lifecycle.AGENTS)
     try:
-        text, _crlf = read_text(root / path)
+        text = read_text(root / path).text
         present = blocks.span(text, blocks.MD_BEGIN, blocks.MD_END) is not None
-    except blocks.BlockError as e:
+    except (blocks.BlockError, TextError) as e:
         present = False
         problems.append(f"{path}: {e}")
     data["agentsBlock"] = {"path": path, "present": present}

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import shutil
 import subprocess
 import sys
@@ -31,6 +32,42 @@ def _not_yet(name: str, phase: str):
     return run
 
 
+class Out:
+    """Wyjście komendy: tekst dla człowieka albo (z `--json`) jeden obiekt JSON na końcu.
+    Błędy zawsze idą na stderr, z `--json` także do pola `error`."""
+
+    def __init__(self, json_mode: bool = False):
+        self.json = json_mode
+        self.data: dict = {}
+
+    def say(self, *lines: str) -> None:
+        if not self.json:
+            for line in lines:
+                print(line)
+
+    def err(self, message: str) -> None:
+        print(f"✗ {message}", file=sys.stderr)
+        self.data.setdefault("error", message)
+
+    def done(self, code: int) -> int:
+        if self.json:
+            self.data["ok"] = code == EXIT_OK
+            print(json.dumps(self.data, ensure_ascii=False, indent=2))
+        return code
+
+    def plan(self, title: str, result: lifecycle.Result) -> None:
+        self.say(*result.notes, title, *result.plan.lines())
+        for note in result.plan.notes:
+            self.say(f"  ⚠ {note}")
+        root = result.plan.root
+        self.data.update({
+            "steps": result.plan.as_json(),
+            "notes": result.notes + result.plan.notes,
+            "applied": result.done,
+            "backup": result.backup.relative_to(root).as_posix() if result.backup else None,
+        })
+
+
 def _say(*lines: str) -> None:
     for line in lines:
         print(line)
@@ -40,23 +77,18 @@ def _err(message: str) -> None:
     print(f"✗ {message}", file=sys.stderr)
 
 
-def _repo_or_none() -> Path | None:
+def _repo(out: Out) -> Path | None:
     root = repo.git_root()
     if root is None:
-        _err("to nie jest repozytorium git; uruchom komendę w katalogu repo")
+        out.err("to nie jest repozytorium git; uruchom komendę w katalogu repo")
     return root
 
 
-def _print_plan(title: str, plan: lifecycle.Plan) -> None:
-    _say(title, *plan.lines())
-    for note in plan.notes:
-        _say(f"  ⚠ {note}")
-
-
 def cmd_install(args: argparse.Namespace, input_fn=input, interactive: bool | None = None) -> int:
-    root = _repo_or_none()
+    out = Out(args.json)
+    root = _repo(out)
     if root is None:
-        return EXIT_PROBLEM
+        return out.done(EXIT_PROBLEM)
     try:
         old = lifecycle.read_manifest(root)
         sysinfo = system.detect()
@@ -72,116 +104,128 @@ def cmd_install(args: argparse.Namespace, input_fn=input, interactive: bool | No
         else:
             recommended, reason = lifecycle.recommend_mode(root)
             if interactive is None:
-                interactive = sys.stdin.isatty() and sys.stdout.isatty()
+                interactive = sys.stdin.isatty() and sys.stdout.isatty() and not args.json
             if args.yes or not interactive:
                 mode = recommended
-                _say(f"Tryb: {lifecycle.MODE_TEXT[mode][0]} ({reason}; zmiana: ck install --private|--shared).")
+                out.say(f"Tryb: {lifecycle.MODE_TEXT[mode][0]} ({reason}; zmiana: ck install --private|--shared).")
             else:
                 mode = lifecycle.ask_mode(recommended, reason, input_fn, _say)
-        plan = lifecycle.plan_apply(root, mode=mode, adapters=adapters, detected=detected, sysinfo=sysinfo,
-                                    old=old, force=args.force)
+        out.data.update({"command": "install", "version": __version__, "mode": mode, "os": sysinfo.os,
+                         "adapters": adapters, "dryRun": args.dry_run})
+        result = lifecycle.run_install(root, mode=mode, adapters=adapters, detected=detected, sysinfo=sysinfo,
+                                       force=args.force, dry=args.dry_run)
     except lifecycle.LifecycleError as e:
-        _err(str(e))
-        return e.code
+        out.err(str(e))
+        return out.done(e.code)
     verb = "Plan instalacji" if not old else "Plan ponownej instalacji"
-    _print_plan(f"{verb} ck-adlc {__version__} ({lifecycle.MODE_TEXT[mode][0]}, {sysinfo.os}, "
-                f"adaptery: {', '.join(adapters)}):", plan)
+    out.plan(f"{verb} ck-adlc {__version__} ({lifecycle.MODE_TEXT[mode][0]}, {sysinfo.os}, "
+             f"adaptery: {', '.join(adapters)}):", result)
     if args.dry_run:
-        _say("--dry-run: nic nie zapisano.")
-        return EXIT_OK
-    saved = lifecycle.execute(plan, backup_when=lifecycle.BACKUP_TRIGGERS,
-                              backup_version=(old or {}).get("version", __version__))
-    if saved:
-        _say(f"Kopia: {saved.relative_to(root).as_posix()}")
-    _say("✓ Zainstalowano." if not old else "✓ Instalacja odświeżona.")
+        out.say("--dry-run: nic nie zapisano.")
+        return out.done(EXIT_OK)
+    if result.backup:
+        out.say(f"Kopia: {result.backup.relative_to(root).as_posix()}")
+    out.say("✓ Zainstalowano." if not old else "✓ Instalacja odświeżona.")
     if mode == "shared":
-        _say(f"Tryb zespołowy: dodaj do commita {lifecycle.CONFIG}, {lifecycle.LOCK} i {lifecycle.AGENTS} "
-             "(ck nie commituje sam).")
-    if plan.conflicts:
-        _err("Pliki w konflikcie zostały bez zmian (wyżej); --force nadpisze je po kopii.")
+        out.say(f"Tryb zespołowy: dodaj do commita {lifecycle.CONFIG}, {lifecycle.LOCK} i {lifecycle.AGENTS} "
+                "(ck nie commituje sam).")
+    if result.plan.conflicts:
+        out.err("pliki w konflikcie zostały bez zmian (wyżej); --force nadpisze je po kopii")
+        return out.done(EXIT_PROBLEM)
+    return out.done(EXIT_OK)
+
+
+SELF_GUARD = "CK_SELF_UPDATED"
+SELF_TOOLS = (["uv", "tool", "upgrade", "ck-adlc"], ["pipx", "upgrade", "ck-adlc"])
+
+
+def _self_update(out: Out, dry: bool) -> int:
+    """Aktualizuje pakiet narzędziem, które go zainstalowało: próbuje uv, potem pipx (każde dostępne)."""
+    tools = [cmd for cmd in SELF_TOOLS if shutil.which(cmd[0])]
+    if not tools:
+        out.err("nie znalazłem uv ani pipx; zaktualizuj ck-adlc skryptem startowym (README)")
         return EXIT_PROBLEM
-    return EXIT_OK
-
-
-def _self_update() -> int:
-    for cmd in (["uv", "tool", "upgrade", "ck-adlc"], ["pipx", "upgrade", "ck-adlc"]):
-        if shutil.which(cmd[0]):
-            _say("$ " + " ".join(cmd))
-            if subprocess.run(cmd, check=False).returncode == 0:
-                return EXIT_OK
-            _err(f"{' '.join(cmd)} nie powiodło się")
-            return EXIT_PROBLEM
-    _err("nie znalazłem uv ani pipx; zaktualizuj ck-adlc skryptem startowym (README)")
+    if dry:
+        out.say("--dry-run: uruchomiłbym " + " albo ".join(" ".join(c) for c in tools))
+        return EXIT_OK
+    failed = []
+    for cmd in tools:
+        out.say("$ " + " ".join(cmd))
+        if subprocess.run(cmd, check=False, stdout=sys.stderr if out.json else None).returncode == 0:
+            out.data["selfUpdated"] = " ".join(cmd)
+            return EXIT_OK
+        failed.append(" ".join(cmd))
+    out.err("aktualizacja pakietu nie powiodła się: " + "; ".join(failed))
     return EXIT_PROBLEM
 
 
 def cmd_update(args: argparse.Namespace) -> int:
-    if args.self_update:
-        code = _self_update()
+    out = Out(args.json)
+    out.data.update({"command": "update", "version": __version__, "dryRun": args.dry_run})
+    if args.self_update and args.rollback:
+        out.err("--self i --rollback razem nie mają sensu; uruchom je osobno")
+        return out.done(EXIT_USAGE)
+    if args.self_update and not os.environ.get(SELF_GUARD):
+        code = _self_update(out, args.dry_run)
         if code != EXIT_OK:
-            return code
+            return out.done(code)
         ck = shutil.which("ck")
-        rest = [a for a in (sys.argv[1:] if ck else []) if a != "--self"]
-        if ck and rest:          # nowa wersja aktualizuje pliki w repo (ten proces to jeszcze stara)
-            return subprocess.run([ck, *rest], check=False).returncode
-    root = _repo_or_none()
+        if ck and not args.dry_run:
+            # Pliki w repo odświeża już nowa wersja (ten proces to jeszcze stara). Strażnik w środowisku
+            # gwarantuje, że proces potomny nie zaktualizuje pakietu drugi raz.
+            child = ["update"] + (["--force"] if args.force else []) + (["--json"] if args.json else [])
+            return subprocess.run([ck, *child], check=False, env={**os.environ, SELF_GUARD: "1"}).returncode
+    root = _repo(out)
     if root is None:
-        return EXIT_PROBLEM
+        return out.done(EXIT_PROBLEM)
     try:
         if args.rollback:
             if args.dry_run:
                 copies = lifecycle.backups(root)
-                _say(f"--dry-run: rollback do {copies[-1].name}" if copies else "--dry-run: brak kopii")
-                return EXIT_OK
-            _say("Rollback:", *(f"  {line}" for line in lifecycle.rollback(root)))
-            _say("✓ Przywrócono stan sprzed ostatniej zmiany.")
-            return EXIT_OK
+                out.say(f"--dry-run: rollback do {copies[-1].name}" if copies else "--dry-run: brak kopii")
+                return out.done(EXIT_OK)
+            restored = lifecycle.run_rollback(root)
+            out.data["restored"] = restored
+            out.say("Rollback:", *(f"  {line}" for line in restored), "✓ Przywrócono stan sprzed ostatniej zmiany.")
+            return out.done(EXIT_OK)
         old = lifecycle.read_manifest(root)
-        if old is None:
-            _err("ck-adlc nie jest zainstalowany w tym repo; najpierw ck install")
-            return EXIT_PROBLEM
-        notes = migrations.run(root, old.get("version", "0.0.0"), __version__, args.dry_run)
-        plan = lifecycle.plan_apply(root, mode=old.get("mode", "private"), adapters=old.get("adapters") or ["claude"],
-                                    detected=lifecycle.detect_tools(root), sysinfo=system.detect(), old=old,
-                                    force=args.force)
+        result = lifecycle.run_update(root, force=args.force, dry=args.dry_run, sysinfo=system.detect(),
+                                      detected=lifecycle.detect_tools(root))
     except lifecycle.LifecycleError as e:
-        _err(str(e))
-        return e.code
-    _say(*notes)
-    _print_plan(f"Plan aktualizacji {old.get('version')} → {__version__}:", plan)
+        out.err(str(e))
+        return out.done(e.code)
+    out.plan(f"Plan aktualizacji {(old or {}).get('version')} → {__version__}:", result)
     if args.dry_run:
-        _say("--dry-run: nic nie zapisano.")
-        return EXIT_OK
-    saved = lifecycle.execute(plan, backup_when=lifecycle.WRITES + ("remove", "delete"),
-                              backup_version=old.get("version", "0.0.0"))
-    if saved:
-        _say(f"Kopia: {saved.relative_to(root).as_posix()} (cofnięcie: ck update --rollback)")
-    kept = [s for s in plan.steps if s.op == "keep"]
-    _say("✓ Zaktualizowano." + (f" Zostawione bez zmian: {len(kept)} (zmienione ręcznie)." if kept else ""))
-    return EXIT_OK
+        out.say("--dry-run: nic nie zapisano.")
+        return out.done(EXIT_OK)
+    if result.backup:
+        out.say(f"Kopia: {result.backup.relative_to(root).as_posix()} (cofnięcie: ck update --rollback)")
+    kept = result.plan.kept
+    out.say("✓ Zaktualizowano." + (f" Zostawione bez zmian: {len(kept)} (zmienione ręcznie)." if kept else ""))
+    if result.plan.conflicts:
+        out.err("nowe pliki harnessu w konflikcie z istniejącymi zostały pominięte (wyżej); "
+                "--force nadpisze je po kopii")
+        return out.done(EXIT_PROBLEM)
+    return out.done(EXIT_OK)
 
 
 def cmd_uninstall(args: argparse.Namespace) -> int:
-    root = _repo_or_none()
+    out = Out(args.json)
+    out.data.update({"command": "uninstall", "version": __version__, "dryRun": args.dry_run})
+    root = _repo(out)
     if root is None:
-        return EXIT_PROBLEM
+        return out.done(EXIT_PROBLEM)
     try:
-        old = lifecycle.read_manifest(root)
-        if old is None:
-            _err("ck-adlc nie jest zainstalowany w tym repo (brak .ck-adlc/manifest.json)")
-            return EXIT_PROBLEM
-        plan = lifecycle.plan_uninstall(root, old, args.keep_config)
+        result = lifecycle.run_uninstall(root, keep_config=args.keep_config, dry=args.dry_run)
     except lifecycle.LifecycleError as e:
-        _err(str(e))
-        return e.code
-    _print_plan("Plan odinstalowania:", plan)
+        out.err(str(e))
+        return out.done(e.code)
+    out.plan("Plan odinstalowania:", result)
     if args.dry_run:
-        _say("--dry-run: nic nie zapisano.")
-        return EXIT_OK
-    lifecycle.execute(plan)
-    kept = [s for s in plan.steps if s.op == "keep"]
-    _say("✓ Odinstalowano." + (" Zostawione pliki są wyżej (=)." if kept else ""))
-    return EXIT_OK
+        out.say("--dry-run: nic nie zapisano.")
+        return out.done(EXIT_OK)
+    out.say("✓ Odinstalowano." + (" Zostawione pliki są wyżej (=)." if result.plan.kept else ""))
+    return out.done(EXIT_OK)
 
 
 def cmd_info(args: argparse.Namespace) -> int:
@@ -250,11 +294,14 @@ def cmd_config(args: argparse.Namespace) -> int:
 
 
 def build_parser() -> argparse.ArgumentParser:
-    p = argparse.ArgumentParser(prog="ck", description="ck-adlc: rdzeń harnessu dla narzędzi agentowych.")
+    # allow_abbrev=False: skróty flag (`--s` zamiast `--self`) są wieloznaczne i utrudniają bezpieczne
+    # przekazywanie argumentów dalej.
+    p = argparse.ArgumentParser(prog="ck", description="ck-adlc: rdzeń harnessu dla narzędzi agentowych.",
+                                allow_abbrev=False)
     p.add_argument("--version", action="version", version=f"ck-adlc {__version__}")
     sub = p.add_subparsers(dest="command", metavar="<komenda>")
 
-    s = sub.add_parser("install", help="instaluje harness w bieżącym repo")
+    s = sub.add_parser("install", allow_abbrev=False, help="instaluje harness w bieżącym repo")
     s.add_argument("--adapter", help="lista adapterów: claude,codex,gemini,copilot")
     mode = s.add_mutually_exclusive_group()
     mode.add_argument("--private", action="store_true", help="tylko u Ciebie, nic nie trafia do gita")
@@ -262,39 +309,42 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("--yes", action="store_true", help="bez pytań, wartości zalecane")
     s.add_argument("--force", action="store_true", help="nadpisuje pliki w konflikcie (po kopii)")
     s.add_argument("--dry-run", action="store_true")
+    s.add_argument("--json", action="store_true", help="wynik jako JSON, bez pytań")
     s.set_defaults(run=cmd_install)
 
-    s = sub.add_parser("update", help="odświeża pliki harnessu (kopia zapasowa, rollback)")
+    s = sub.add_parser("update", allow_abbrev=False, help="odświeża pliki harnessu (kopia zapasowa, rollback)")
     s.add_argument("--self", action="store_true", dest="self_update")
     s.add_argument("--rollback", action="store_true")
     s.add_argument("--force", action="store_true")
     s.add_argument("--dry-run", action="store_true")
+    s.add_argument("--json", action="store_true")
     s.set_defaults(run=cmd_update)
 
-    s = sub.add_parser("info", help="diagnoza: wersja, system, instalacja, dryf, ustawienia")
+    s = sub.add_parser("info", allow_abbrev=False, help="diagnoza: wersja, system, instalacja, dryf, ustawienia")
     s.add_argument("--json", action="store_true")
     s.set_defaults(run=cmd_info)
 
-    s = sub.add_parser("uninstall", help="usuwa harness z bieżącego repo")
+    s = sub.add_parser("uninstall", allow_abbrev=False, help="usuwa harness z bieżącego repo")
     s.add_argument("--keep-config", action="store_true")
     s.add_argument("--dry-run", action="store_true")
+    s.add_argument("--json", action="store_true")
     s.set_defaults(run=cmd_uninstall)
 
-    s = sub.add_parser("config", help="ustawienia w trzech warstwach")
+    s = sub.add_parser("config", allow_abbrev=False, help="ustawienia w trzech warstwach")
     s.add_argument("args", nargs="*", help="[<klucz>] | set <klucz> <wartość> | unset <klucz>")
     s.add_argument("--project", action="store_true")
     s.add_argument("--me", action="store_true")
     s.add_argument("--json", action="store_true")
     s.set_defaults(run=cmd_config)
 
-    s = sub.add_parser("module", help="moduły: list, add, remove, update")
+    s = sub.add_parser("module", allow_abbrev=False, help="moduły: list, add, remove, update")
     s.add_argument("args", nargs="*")
     s.add_argument("--project", action="store_true")
     s.add_argument("--me", action="store_true")
     s.add_argument("--json", action="store_true")
     s.set_defaults(run=_not_yet("module", "Faza 2"))
 
-    s = sub.add_parser("guard", help="sprawdzenia wołane przez hooki: secrets, bash, paths")
+    s = sub.add_parser("guard", allow_abbrev=False, help="sprawdzenia wołane przez hooki: secrets, bash, paths")
     s.add_argument("kind", choices=["secrets", "bash", "paths"])
     s.add_argument("--staged", action="store_true")
     s.add_argument("--host", choices=["claude", "codex", "gemini", "copilot"])

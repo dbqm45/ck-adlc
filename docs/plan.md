@@ -37,7 +37,9 @@ Diagram: [3-Wnetrze-rdzenia](architecture/img/3-Wnetrze-rdzenia.png).
 
 ## 4. Komendy terminala (`ck`)
 
-Wspólne: `--json` (wyjście maszynowe), `--dry-run` (pokazuje plan zmian bez zapisu), kod wyjścia `0` OK, `1` problem do naprawy, `2` błąd użycia.
+Wspólne: `--json` (wyjście maszynowe; w `install` także bez pytań), `--dry-run` (pokazuje plan zmian bez zapisu), kod wyjścia `0` OK, `1` problem do naprawy, `2` błąd użycia. Skróty flag są wyłączone (`--s` nie znaczy `--self`).
+
+Komendy zmieniające repo (`install`, `update`, `uninstall`) działają pod blokadą w katalogu gita (jedna naraz; blokada starsza niż 10 minut to ślad po przerwanym procesie) i przed pierwszym zapisem sprawdzają, że wszystkie cele są zapisywalne: błąd uprawnień (np. piaskownica agenta) kończy się komunikatem i niczego nie zmienia. Pliki są zapisywane atomowo. W plikach człowieka (`AGENTS.md`, `.git/info/exclude`) tekst poza blokiem zostaje bajt w bajt: BOM, końce linii i brak końcowej nowej linii; plik nie w UTF-8 to błąd z wyjaśnieniem.
 
 ### 4.1 `ck install`
 
@@ -96,7 +98,8 @@ ck update [--self] [--rollback] [--force] [--dry-run]
 ```
 
 - Bez flag: odświeża pliki w repo do wersji zainstalowanego `ck` i wersji modułów z `adlc.lock.json` (albo najnowszych zgodnych w trybie prywatnym).
-- `--self`: najpierw aktualizuje sam pakiet (`uv tool upgrade ck-adlc`, ewentualnie `pipx upgrade`).
+- `--self`: najpierw aktualizuje sam pakiet (`uv tool upgrade ck-adlc`, a gdy to się nie uda, `pipx upgrade`), potem uruchamia `ck update` już w nowej wersji (raz; strażnik w zmiennej środowiskowej). Z `--dry-run` tylko wypisuje, co by uruchomił.
+- Kolejność: plan (sprawdza repo, nic nie zmienia) → sprawdzenie zapisu → kopia → migracje → wykonanie. Błąd w repo zatrzymuje wszystko przed migracjami, a `--rollback` cofa także zmiany migracji. Aktualizacja bez zmian nie robi kopii.
 - Przed zapisem robi kopię zmienianych plików do `.ck-adlc/backup/<znacznik-czasu>/`; trzymane są 3 ostatnie.
 - Plik, którego suma nie zgadza się z manifestem (zmieniony ręcznie), nie jest nadpisywany: zostaje na liście w wyniku, `--force` nadpisuje po kopii.
 - `--rollback`: przywraca ostatnią kopię i poprzedni manifest.
@@ -125,7 +128,7 @@ Kod `1`, gdy jest naruszenie blokady, brak wymaganego modułu, brak hooka albo d
 ck uninstall [--keep-config] [--dry-run]
 ```
 
-Usuwa wszystko z manifestu, blok z `AGENTS.md`, wpisy z `.git/info/exclude`, swój fragment hooka `pre-commit`. Pliki zmienione ręcznie zostawia i wypisuje. `--keep-config` zostawia `adlc.config.json` i `.ck-adlc/me.json`. Kryterium: po `install` + `uninstall` `git status` i `git diff` są puste.
+Usuwa wszystko z manifestu, blok z `AGENTS.md`, wpisy z `.git/info/exclude`, swój fragment hooka `pre-commit`. Pliki zmienione ręcznie zostawia i wypisuje; tak samo `adlc.config.json` utworzony przez `ck`, ale zmieniony potem (manifest pamięta jego sumę z chwili utworzenia). `--keep-config` zostawia `adlc.config.json` i `.ck-adlc/me.json`. Kryterium: po `install` + `uninstall` `git status` i `git diff` są puste.
 
 ### 4.5 `ck config`
 
@@ -223,8 +226,8 @@ Hook `pre-commit`: jeśli w repo jest już menedżer hooków (husky, lefthook, p
 Reguły scalania (z `tf` `packs.py`):
 
 - obiekty scalane głęboko, wartości proste i listy: niższa warstwa zastępuje wyższą;
-- listy oznaczone w schemacie jako `narrow` tylko się zwężają (przecięcie), np. `models.allowed`, `modules.sources`;
-- `locked` w projekcie: lista kluczy, których osoba nie zmienia; próba to błąd w `ck config set` i w `ck info`;
+- listy oznaczone w schemacie jako `narrow` (np. `models.allowed`, `modules.sources`): wartość rdzenia to tylko domyślna; pierwsza warstwa ponad osobą, która ją ustawia (projekt, później organizacja), wyznacza listę, a każda niższa tylko ją zwęża (przecięcie); osoba zawsze tylko zwęża. Wzorzec z niższej warstwy przechodzi tylko dosłownie (`a-*` nie poszerza `a-?`);
+- `locked` w projekcie: lista kluczy (albo prefiksów), których osoba nie zmienia; w kluczu-obiekcie można zablokować część (`models.tiers.claude`); próba to błąd w `ck config set` i w `ck info`;
 - klucze `fixed` w rdzeniu nie mają wyłącznika w żadnej warstwie (minimum bezpieczeństwa).
 
 Klucze rdzenia (pierwsza wersja):
@@ -368,6 +371,7 @@ Czego się nie da: `/ck:*` jako komend w Codex (tylko `$ck:*`); `/ck:init` w Cop
 - [x] `ck install`, `ck update` (backup, rollback, ręcznie zmienione pliki), `ck info`, `ck uninstall`, tryb prywatny i zespołowy, zmiana trybu.
 - [x] `ck config` z trzema warstwami, `locked`, `narrow`, `fixed`, `projectOnly`, `personTighten`, schemat kluczy (`src/ck/schema.json`).
 - [x] Testy przeniesione z `tf` (`test_config_layers.py` CL-1…CL-6 → `tests/test_config.py`; instalator → `tests/test_lifecycle.py`).
+- [x] Przegląd kodu Fazy 1 (12 znalezisk, wszystkie poprawione z testami regresji w `tests/test_hardening.py`) i utwardzenie: blokada, sprawdzenie zapisu, zapis atomowy, `--json` dla `install`/`update`/`uninstall`.
 - [ ] `ck info`: najnowsza dostępna wersja (sieć) i stan hooka `pre-commit` (Faza 3).
 - [ ] `ck update --self` sprawdzone na żywym `uv tool upgrade` (wymaga opublikowanego wydania).
 

@@ -32,13 +32,17 @@ def _git(root: Path, *args: str) -> subprocess.CompletedProcess | None:
         return None
 
 
-def exclude_path(root: Path) -> Path:
-    """`info/exclude` repozytorium (działa też w worktree, gdzie `.git` jest plikiem)."""
-    r = _git(root, "rev-parse", "--git-path", "info/exclude")
+def git_path(root: Path, name: str) -> Path:
+    """Ścieżka w katalogu gita (działa też w worktree, gdzie `.git` jest plikiem)."""
+    r = _git(root, "rev-parse", "--git-path", name)
     if r is not None and r.returncode == 0 and r.stdout.strip():
         p = Path(r.stdout.strip())
         return p if p.is_absolute() else (root / p)
-    return root / ".git" / "info" / "exclude"
+    return root / ".git" / name
+
+
+def exclude_path(root: Path) -> Path:
+    return git_path(root, "info/exclude")
 
 
 def tracked(root: Path, rel: str) -> bool:

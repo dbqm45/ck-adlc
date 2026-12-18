@@ -5,13 +5,17 @@ w `.git/info/exclude`, manifest z sumami SHA-256, pliki zmienione ręcznie nie s
 (3 ostatnie) i rollback. Bez założeń o Claude Code: cel to neutralne `.agents/skills/` i `AGENTS.md`.
 
 Każda komenda najpierw liczy plan (`Plan`), potem go wypisuje, a dopiero potem wykonuje; `--dry-run` kończy się
-po wypisaniu.
+po wypisaniu. Wykonanie jest pod blokadą (jedna komenda `ck` naraz w repo) i po sprawdzeniu, że wszystkie cele
+są zapisywalne, więc błąd uprawnień nie zostawia instalacji w połowie.
 """
 
 from __future__ import annotations
 
+import contextlib
 import datetime
+import os
 import shutil
+import tempfile
 import time
 from dataclasses import dataclass, field
 from importlib import resources
@@ -20,8 +24,8 @@ from typing import Callable
 
 from ck import __version__, blocks, config, migrations, repo
 from ck.blocks import EX_BEGIN, EX_END, MD_BEGIN, MD_END
-from ck.fsutil import (JsonError, dump_json, file_sha, prune_empty, read_json, read_text, remove_tree, sha256,
-                       text_bytes, write_bytes, write_json)
+from ck.fsutil import (JsonError, Text, TextError, dump_json, file_sha, prune_empty, read_json, read_text,
+                       remove_tree, sha256, write_bytes, write_json)
 from ck.system import SystemInfo
 
 CK_DIR = ".ck-adlc"
@@ -169,8 +173,7 @@ LABELS = {
     "create": "+ utworzony", "delete": "- usunięty", "exclude": "~ wpisy", "purge": "- usunięty",
 }
 WRITES = ("add", "update", "force", "block", "unblock", "create", "exclude")
-# Kroki, które zmieniają albo usuwają istniejący plik: ich cel trafia do kopii.
-DESTRUCTIVE = ("update", "force", "remove", "block", "unblock", "delete", "exclude")
+CHANGES = WRITES + ("remove", "delete", "purge")
 # Kroki, które w `install` wymuszają kopię (zmiana pliku człowieka albo pliku z poprzedniej instalacji).
 BACKUP_TRIGGERS = ("update", "force", "remove", "block", "unblock", "delete")
 KEEP_ME = "zostaje me.json (--keep-config)"
@@ -190,9 +193,20 @@ class Plan:
     def conflicts(self) -> list[Step]:
         return [s for s in self.steps if s.op == "conflict"]
 
+    @property
+    def kept(self) -> list[Step]:
+        return [s for s in self.steps if s.op == "keep"]
+
+    @property
+    def changes(self) -> bool:
+        return any(s.op in CHANGES for s in self.steps)
+
     def lines(self) -> list[str]:
         out = [f"  {LABELS[s.op]:<20} {s.rel}" + (f"  ({s.note})" if s.note else "") for s in self.steps]
         return out or ["  bez zmian"]
+
+    def as_json(self) -> list[dict]:
+        return [{"op": s.op, "path": s.rel, "note": s.note} for s in self.steps]
 
 
 def read_manifest(root: Path) -> dict | None:
@@ -213,6 +227,13 @@ def _top_dir(rel: str) -> str:
     """Wpis exclude dla pliku: katalog skilla (`.agents/skills/ck-x/`) albo sam plik."""
     parts = rel.split("/")
     return "/" + "/".join(parts[:3]) + "/" if rel.startswith(".agents/skills/") and len(parts) > 3 else "/" + rel
+
+
+def _read(path: Path) -> Text:
+    try:
+        return read_text(path)
+    except TextError as e:
+        raise LifecycleError(str(e)) from None
 
 
 def plan_apply(root: Path, *, mode: str, adapters: list[str], detected: list[str], sysinfo: SystemInfo,
@@ -266,42 +287,43 @@ def plan_apply(root: Path, *, mode: str, adapters: list[str], detected: list[str
 
     # Blok w AGENTS.md (albo jego usunięcie, gdy instrukcje przeszły do pliku lokalnego).
     agents_info = {"path": target, "created": False, "addedNewline": False}
-    p = root / AGENTS
+    t = _read(root / AGENTS)
     try:
-        text, crlf = read_text(p)
         if target == AGENTS:
-            same = prev_agents.get("path") == AGENTS and blocks.span(text, MD_BEGIN, MD_END) is not None
-            new_text, added = blocks.put(text, MD_BEGIN, MD_END, agents_block())
-            agents_info["created"] = prev_agents.get("created", False) if same else not p.exists()
+            same = prev_agents.get("path") == AGENTS and blocks.span(t.text, MD_BEGIN, MD_END) is not None
+            new_text, added = blocks.put(t.text, MD_BEGIN, MD_END, agents_block(), t.eol)
+            agents_info["created"] = prev_agents.get("created", False) if same else not t.exists
             agents_info["addedNewline"] = prev_agents.get("addedNewline", False) if same else added
-            if new_text != text:
-                plan.add("block" if p.exists() else "create", AGENTS, data=text_bytes(new_text, crlf))
-        elif prev_agents.get("path") == AGENTS and blocks.span(text, MD_BEGIN, MD_END):
+            if new_text != t.text:
+                plan.add("block" if t.exists else "create", AGENTS, data=t.encode(new_text))
+        elif prev_agents.get("path") == AGENTS and blocks.span(t.text, MD_BEGIN, MD_END):
             _plan_unblock(plan, root, prev_agents)
     except blocks.BlockError as e:
         raise LifecycleError(f"{AGENTS}: {e}") from None
 
-    # Ustawienia projektu i lock.
+    # Ustawienia projektu i lock: zapamiętujemy sumę z chwili utworzenia, żeby `uninstall` nie skasował zmian zespołu.
     if not (root / CONFIG).exists():
-        plan.add("create", CONFIG, data=dump_json(DEFAULT_PROJECT))
-        created["config"] = True
+        data = dump_json(DEFAULT_PROJECT)
+        plan.add("create", CONFIG, data=data)
+        created["config"] = sha256(data)
     if mode == "shared" and not (root / LOCK).exists():
-        plan.add("create", LOCK, data=dump_json(DEFAULT_LOCK))
-        created["lock"] = True
-    if mode == "private":
-        for key, rel in (("config", CONFIG), ("lock", LOCK)):
-            if repo.tracked(root, rel):
-                plan.notes.append(f"{rel} jest w gicie; tryb prywatny go nie ukryje. Żeby wycofać go z repo: "
-                                  f"git rm --cached {rel} (to decyzja zespołu).")
+        data = dump_json(DEFAULT_LOCK)
+        plan.add("create", LOCK, data=data)
+        created["lock"] = sha256(data)
 
-    # Wpisy w .git/info/exclude.
+    # Wpisy w .git/info/exclude. W trybie prywatnym ukrywamy każdy nieśledzony plik ustawień projektu, także
+    # zostawiony przez `uninstall --keep-config` (wtedy nie jest "nasz" i `uninstall` go nie usunie).
     entries = ["/" + CK_DIR + "/"]
     entries += sorted({_top_dir(rel) for rel in new_files if not rel.startswith(CK_DIR + "/")})
     if mode == "private":
         if target == AGENTS and agents_info["created"]:
             entries.append("/" + AGENTS)
-        for key, rel in (("config", CONFIG), ("lock", LOCK)):
-            if created.get(key) and not repo.tracked(root, rel):
+        for rel in (CONFIG, LOCK):
+            exists = (root / rel).exists() or any(s.rel == rel and s.op == "create" for s in plan.steps)
+            if repo.tracked(root, rel):
+                plan.notes.append(f"{rel} jest w gicie; tryb prywatny go nie ukryje. Żeby wycofać go z repo: "
+                                  f"git rm --cached {rel} (to decyzja zespołu).")
+            elif exists:
                 entries.append("/" + rel)
     _plan_exclude(plan, root, entries)
 
@@ -331,70 +353,155 @@ def plan_apply(root: Path, *, mode: str, adapters: list[str], detected: list[str
 
 def _plan_exclude(plan: Plan, root: Path, entries: list[str]) -> None:
     path = repo.exclude_path(root)
+    t = _read(path)
     try:
-        text, crlf = read_text(path)
-        new = blocks.put(text, EX_BEGIN, EX_END, "\n".join(entries))[0] if entries else \
-            blocks.drop(text, EX_BEGIN, EX_END)
+        new = blocks.put(t.text, EX_BEGIN, EX_END, "\n".join(entries), t.eol)[0] if entries else \
+            blocks.drop(t.text, EX_BEGIN, EX_END, eol=t.eol)
     except blocks.BlockError as e:
         raise LifecycleError(f"{EXCLUDE_LABEL}: {e}") from None
-    if new != text:
-        plan.add("exclude", EXCLUDE_LABEL, data=text_bytes(new, crlf), path=path)
+    if new != t.text:
+        plan.add("exclude", EXCLUDE_LABEL, data=t.encode(new), path=path)
 
 
 def _plan_unblock(plan: Plan, root: Path, info: dict) -> None:
-    p = root / AGENTS
-    text, crlf = read_text(p)
-    if blocks.span(text, MD_BEGIN, MD_END) is None:
+    t = _read(root / AGENTS)
+    if blocks.span(t.text, MD_BEGIN, MD_END) is None:
         return
     committed = repo.head_text(root, AGENTS)
     if committed is not None and MD_BEGIN in committed:
         plan.add("keep", AGENTS, "blok jest w commicie zespołu; usuwa go commit, gdy zespół rezygnuje")
         return
-    new = blocks.drop(text, MD_BEGIN, MD_END, info.get("addedNewline", False))
+    new = blocks.drop(t.text, MD_BEGIN, MD_END, info.get("addedNewline", False), t.eol)
     if info.get("created") and not new.strip() and not repo.tracked(root, AGENTS):
         plan.add("delete", AGENTS, "utworzony przez ck")
     else:
-        plan.add("unblock", AGENTS, data=text_bytes(new, crlf))
+        plan.add("unblock", AGENTS, data=t.encode(new))
 
 
-# ---------------------------------------------------------------- wykonanie, kopia, rollback
+# ---------------------------------------------------------------- blokada i sprawdzenie zapisu
+
+LOCK_NAME = "ck-adlc.lock"
+LOCK_STALE_S = 600
+
+
+def _acquire(path: Path) -> bool:
+    try:
+        fd = os.open(path, os.O_CREAT | os.O_EXCL | os.O_WRONLY)
+    except FileExistsError:
+        return False
+    with os.fdopen(fd, "w", encoding="utf-8") as f:
+        f.write(f"{os.getpid()} {int(time.time())}\n")
+    return True
+
+
+@contextlib.contextmanager
+def exclusive(root: Path):
+    """Jedna komenda `ck` zmieniająca repo naraz. Blokada leży w katalogu gita (nie w drzewie roboczym), więc
+    nie pojawia się w `git status`; blokada starsza niż 10 minut to ślad po przerwanym procesie."""
+    path = repo.git_path(root, LOCK_NAME)
+    held = False
+    if path.parent.is_dir():
+        held = _acquire(path)
+        if not held:
+            try:
+                age = time.time() - path.stat().st_mtime
+            except FileNotFoundError:
+                age = LOCK_STALE_S + 1
+            if age > LOCK_STALE_S:
+                with contextlib.suppress(FileNotFoundError):
+                    path.unlink()
+                held = _acquire(path)
+            if not held:
+                raise LifecycleError(f"inna komenda ck zmienia to repo (blokada {path}, od {int(age)} s). "
+                                     "Poczekaj na nią; jeśli żadna nie działa, usuń ten plik.")
+    try:
+        yield
+    finally:
+        if held:
+            with contextlib.suppress(FileNotFoundError):
+                path.unlink()
 
 
 def _target(plan: Plan, step: Step) -> Path:
     return step.path if step.path is not None else plan.root / step.rel
 
 
-def backup(plan: Plan, label_version: str) -> Path:
-    """Kopia wszystkiego, co plan zmienia albo usuwa, oraz manifestu; `backup.json` opisuje, jak ją cofnąć."""
-    root = plan.root
+def unwritable(plan: Plan) -> list[str]:
+    """Cele planu, których nie da się zapisać (bez zmiany treści: plik otwierany do dopisania, w katalogu
+    próbny plik tymczasowy). Wzór z `tf` `update.py` (`preflight`)."""
+    targets = [(s.rel, _target(plan, s)) for s in plan.steps if s.op in CHANGES]
+    if plan.manifest is not None:
+        targets.append((MANIFEST, plan.root / MANIFEST))
+    bad, probed = [], {}
+    for label, t in targets:
+        if t.is_file():
+            try:
+                open(t, "ab").close()
+            except OSError:
+                bad.append(label)
+                continue
+        d = t if t.is_dir() else t.parent
+        while not d.exists() and d != d.parent:
+            d = d.parent
+        if d not in probed:
+            try:
+                fd, tmp = tempfile.mkstemp(prefix=".ck-probe-", dir=d)
+                os.close(fd)
+                os.unlink(tmp)
+                probed[d] = True
+            except OSError:
+                probed[d] = False
+        if not probed[d] and label not in bad:
+            bad.append(label)
+    return bad
+
+
+def preflight(plan: Plan, command: str) -> None:
+    bad = unwritable(plan)
+    if bad:
+        raise LifecycleError(
+            f"nie mogę zapisać: {', '.join(bad)}; nic nie zmieniłem.\n"
+            "Jeśli komendę uruchomił agent, jego piaskownica blokuje te katalogi celowo. "
+            f"Uruchom ją sam w terminalu: {command}")
+
+
+# ---------------------------------------------------------------- wykonanie, kopia, rollback
+
+
+def snapshot(root: Path, rels: list[str], label_version: str) -> Path:
+    """Kopia podanych plików, manifestu i `.git/info/exclude` w `.ck-adlc/backup/<czas>-v<wersja>/`.
+    Pliki dodane później przez plan dopisuje `record_added`, żeby rollback mógł je usunąć. Zostają 3 ostatnie."""
     stamp = time.strftime("%Y%m%d-%H%M%S")
     base = root / BACKUP_DIR
     dest, n = base / f"{stamp}-v{label_version}", 1
     while dest.exists():
         n += 1
         dest = base / f"{stamp}-v{label_version}-{n}"
-    copied, exclude_text, added = [], None, {}
-    for s in plan.steps:
-        target = _target(plan, s)
-        if s.op == "exclude":
-            exclude_text = target.read_bytes().decode("utf-8") if target.exists() else ""
-        elif s.op in DESTRUCTIVE and target.is_file():
-            copied.append(s.rel)
-        elif s.op in ("add", "create") and s.data is not None:
-            added[s.rel] = sha256(s.data)
-    if (root / MANIFEST).is_file():
-        copied.append(MANIFEST)
-    for rel in dict.fromkeys(copied):
-        (dest / "files" / rel).parent.mkdir(parents=True, exist_ok=True)
-        shutil.copy2(root / rel, dest / "files" / rel)
+    copied = []
+    for rel in dict.fromkeys([*rels, MANIFEST]):
+        if (root / rel).is_file():
+            (dest / "files" / rel).parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(root / rel, dest / "files" / rel)
+            copied.append(rel)
+    ex = repo.exclude_path(root)
     dest.mkdir(parents=True, exist_ok=True)
     write_json(dest / "backup.json", {
-        "version": label_version, "createdNs": time.time_ns(), "files": list(dict.fromkeys(copied)),
-        "added": added, "exclude": exclude_text, "manifestExisted": (root / MANIFEST).is_file(),
+        "version": label_version, "createdNs": time.time_ns(), "files": copied, "added": {},
+        # latin-1 odwzorowuje każdy bajt na znak i z powrotem: exclude wraca bajt w bajt
+        "exclude": ex.read_bytes().decode("latin-1") if ex.is_file() else "",
+        "manifestExisted": (root / MANIFEST).is_file(),
     })
     for old in backups(root)[:-BACKUP_KEEP]:
         remove_tree(old)
     return dest
+
+
+def record_added(dest: Path, plan: Plan) -> None:
+    meta = read_json(dest / "backup.json")
+    meta["added"] = {s.rel: sha256(s.data) for s in plan.steps
+                     if s.op in ("add", "create") and s.path is None and s.data is not None
+                     and s.rel not in meta["files"]}
+    write_json(dest / "backup.json", meta)
 
 
 def backups(root: Path) -> list[Path]:
@@ -412,12 +519,8 @@ def backups(root: Path) -> list[Path]:
     return [d for _ns, _name, d in sorted(found)]
 
 
-def execute(plan: Plan, *, backup_when: tuple[str, ...] = (), backup_version: str | None = None) -> Path | None:
-    """Wykonuje plan. Kopia powstaje, gdy któryś krok ma operację z `backup_when`."""
+def execute(plan: Plan) -> None:
     root = plan.root
-    saved = None
-    if any(s.op in backup_when for s in plan.steps):
-        saved = backup(plan, backup_version or (plan.manifest or {}).get("version", __version__))
     for s in plan.steps:
         target = _target(plan, s)
         if s.op in WRITES and s.data is not None:
@@ -430,7 +533,6 @@ def execute(plan: Plan, *, backup_when: tuple[str, ...] = (), backup_version: st
             _purge(target, keep=s.note == KEEP_ME)
     if plan.manifest is not None:
         write_json(root / MANIFEST, plan.manifest)
-    return saved
 
 
 def _purge(ck_dir: Path, keep: bool) -> None:
@@ -444,10 +546,8 @@ def _purge(ck_dir: Path, keep: bool) -> None:
         else:
             child.unlink()
     if not keep:
-        try:
+        with contextlib.suppress(OSError):
             ck_dir.rmdir()
-        except OSError:
-            pass
 
 
 def rollback(root: Path) -> list[str]:
@@ -471,11 +571,10 @@ def rollback(root: Path) -> list[str]:
         elif p.is_file():
             left.append(rel)
     for rel in meta.get("files", []):
-        (root / rel).parent.mkdir(parents=True, exist_ok=True)
-        shutil.copy2(src / "files" / rel, root / rel)
+        write_bytes(root / rel, (src / "files" / rel).read_bytes())
         done.append(f"~ {rel}")
     if meta.get("exclude") is not None:
-        write_bytes(repo.exclude_path(root), meta["exclude"].encode("utf-8"))
+        write_bytes(repo.exclude_path(root), meta["exclude"].encode("latin-1"))
         done.append(f"~ {EXCLUDE_LABEL}")
     if not meta.get("manifestExisted") and (root / MANIFEST).is_file():
         (root / MANIFEST).unlink()
@@ -483,6 +582,86 @@ def rollback(root: Path) -> list[str]:
     if left:
         done.append("zostawione (zmienione po aktualizacji): " + ", ".join(left))
     return done
+
+
+# ---------------------------------------------------------------- komendy
+
+
+@dataclass
+class Result:
+    plan: Plan
+    backup: Path | None = None
+    notes: list[str] = field(default_factory=list)
+    done: bool = False
+
+
+def run_install(root: Path, *, mode: str, adapters: list[str], detected: list[str], sysinfo: SystemInfo,
+                force: bool, dry: bool, command: str = "ck install") -> Result:
+    with exclusive(root):
+        old = read_manifest(root)
+        plan = plan_apply(root, mode=mode, adapters=adapters, detected=detected, sysinfo=sysinfo, old=old,
+                          force=force)
+        if dry:
+            return Result(plan)
+        preflight(plan, command)
+        saved = None
+        rels = [s.rel for s in plan.steps if s.op in BACKUP_TRIGGERS and s.path is None]
+        if rels:
+            saved = snapshot(root, rels, (old or {}).get("version", __version__))
+        execute(plan)
+        if saved:
+            record_added(saved, plan)
+        return Result(plan, saved, done=True)
+
+
+def run_update(root: Path, *, force: bool, dry: bool, sysinfo: SystemInfo, detected: list[str],
+               command: str = "ck update") -> Result:
+    """Kolejność: plan (sprawdza repo, nic nie zmienia) → sprawdzenie zapisu → kopia → migracje → plan po
+    migracjach → wykonanie. Dzięki temu błąd w repo zatrzymuje wszystko, a rollback cofa też migracje."""
+    with exclusive(root):
+        old = read_manifest(root)
+        if old is None:
+            raise LifecycleError("ck-adlc nie jest zainstalowany w tym repo; najpierw ck install")
+        kw = dict(mode=old.get("mode", "private"), adapters=old.get("adapters") or ["claude"],
+                  detected=detected, sysinfo=sysinfo, force=force)
+        plan = plan_apply(root, old=old, **kw)
+        from_v = old.get("version", "0.0.0")
+        if dry:
+            notes = [f"migracja {v}: {d} (--dry-run: nie uruchomiona)"
+                     for v, d, _fn in migrations.pending(from_v, __version__)]
+            return Result(plan, notes=notes)
+        preflight(plan, command)
+        rels = sorted(set(old.get("files") or {}) | {AGENTS, CONFIG, LOCK, config.ME_FILE})
+        saved = snapshot(root, rels, from_v)
+        notes = migrations.run(root, from_v, __version__, False)
+        if notes:
+            plan = plan_apply(root, old=read_manifest(root) or old, **kw)
+            preflight(plan, command)
+        execute(plan)
+        if not plan.changes and not notes and from_v == __version__:
+            remove_tree(saved)              # nic się nie zmieniło: pusta kopia wypchnęłaby starsze, użyteczne
+            saved = None
+        else:
+            record_added(saved, plan)
+        return Result(plan, saved, notes, True)
+
+
+def run_rollback(root: Path) -> list[str]:
+    with exclusive(root):
+        return rollback(root)
+
+
+def run_uninstall(root: Path, *, keep_config: bool, dry: bool, command: str = "ck uninstall") -> Result:
+    with exclusive(root):
+        old = read_manifest(root)
+        if old is None:
+            raise LifecycleError("ck-adlc nie jest zainstalowany w tym repo (brak .ck-adlc/manifest.json)")
+        plan = plan_uninstall(root, old, keep_config)
+        if dry:
+            return Result(plan)
+        preflight(plan, command)
+        execute(plan)
+        return Result(plan, done=True)
 
 
 # ---------------------------------------------------------------- odinstalowanie
@@ -509,15 +688,18 @@ def plan_uninstall(root: Path, old: dict, keep_config: bool) -> Plan:
     created = old.get("created") or {}
     kept_entries = []
     for key, rel in (("config", CONFIG), ("lock", LOCK)):
-        if not created.get(key) or not (root / rel).exists():
-            continue
+        mine = created.get(key)
+        if not mine or not (root / rel).exists():
+            continue                       # nie nasz plik: zostaje, a po zdjęciu exclude jest widoczny jak przedtem
         if repo.tracked(root, rel):
             plan.add("keep", rel, "jest w gicie (ustawienia zespołu)")
         elif keep_config:
             plan.add("keep", rel, "--keep-config")
             kept_entries.append("/" + rel)
+        elif file_sha(root / rel) == mine:
+            plan.add("delete", rel, "utworzony przez ck, bez zmian")
         else:
-            plan.add("delete", rel, "utworzony przez ck")
+            plan.add("keep", rel, "zmieniony od instalacji (ustawienia projektu); usuń sam, jeśli niepotrzebny")
     if keep_config and (root / config.ME_FILE).is_file():
         kept_entries.insert(0, "/" + config.ME_FILE)
     _plan_exclude(plan, root, kept_entries)

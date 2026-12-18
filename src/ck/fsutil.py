@@ -2,12 +2,14 @@
 
 from __future__ import annotations
 
+import codecs
 import hashlib
 import json
 import os
 import shutil
 import stat
 import sys
+from dataclasses import dataclass
 from pathlib import Path
 
 
@@ -32,6 +34,8 @@ def read_json(path: Path, default=None):
         text = path.read_text(encoding="utf-8-sig")
     except FileNotFoundError:
         return default
+    except UnicodeDecodeError as e:
+        raise JsonError(f"{path}: plik nie jest w UTF-8 ({e.reason})") from None
     try:
         return json.loads(text)
     except ValueError as e:
@@ -43,24 +47,57 @@ def dump_json(data) -> bytes:
 
 
 def write_bytes(path: Path, data: bytes) -> None:
+    """Zapis atomowy: plik tymczasowy obok i `os.replace`, więc przerwany zapis nie zostawia połowy pliku.
+    Plik tymczasowy powstaje przez `open`, więc dostaje uprawnienia według umask (jak zwykły zapis);
+    istniejący plik zachowuje swoje."""
     path.parent.mkdir(parents=True, exist_ok=True)
-    if path.exists():
-        _writable(path)
-    path.write_bytes(data)
+    tmp = path.with_name(f".{path.name}.ck-tmp")
+    try:
+        with open(tmp, "wb") as f:
+            f.write(data)
+        if path.exists():
+            _writable(path)
+            os.chmod(tmp, stat.S_IMODE(path.stat().st_mode) | stat.S_IWUSR)
+        os.replace(tmp, path)
+    finally:
+        if tmp.exists():
+            tmp.unlink()
 
 
 def write_json(path: Path, data) -> None:
     write_bytes(path, dump_json(data))
 
 
-def read_text(path: Path) -> tuple[str, bool]:
-    """Tekst z końcami linii LF i informacja, czy plik miał CRLF (żeby zapisać go tak samo)."""
-    raw = path.read_bytes().decode("utf-8-sig") if path.exists() else ""
-    return raw.replace("\r\n", "\n"), "\r\n" in raw
+class TextError(ValueError):
+    """Plik tekstowy nie jest w UTF-8; nie zgadujemy kodowania, żeby nie zepsuć treści człowieka."""
 
 
-def text_bytes(text: str, crlf: bool) -> bytes:
-    return (text.replace("\n", "\r\n") if crlf else text).encode("utf-8")
+@dataclass
+class Text:
+    """Treść pliku bez zmian (końce linii jak w pliku) oraz to, co trzeba odtworzyć przy zapisie."""
+    text: str
+    bom: bool = False
+    eol: str = "\n"           # koniec linii pierwszego wiersza: nim piszemy własne wiersze
+    exists: bool = False
+
+    def encode(self, text: str) -> bytes:
+        return (codecs.BOM_UTF8 if self.bom else b"") + text.encode("utf-8")
+
+
+def read_text(path: Path) -> Text:
+    try:
+        raw = path.read_bytes()
+    except FileNotFoundError:
+        return Text("")
+    bom = raw.startswith(codecs.BOM_UTF8)
+    try:
+        text = raw[len(codecs.BOM_UTF8):].decode("utf-8") if bom else raw.decode("utf-8")
+    except UnicodeDecodeError as e:
+        raise TextError(f"{path}: plik nie jest w UTF-8 ({e.reason} na bajcie {e.start}); "
+                        "zapisz go w UTF-8 i uruchom ponownie") from None
+    nl = text.find("\n")
+    eol = "\r\n" if nl > 0 and text[nl - 1] == "\r" else "\n"
+    return Text(text, bom, eol, True)
 
 
 def _writable(path: Path) -> None:
