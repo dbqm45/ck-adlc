@@ -32,6 +32,8 @@ def diagnose(root: Path | None, sysinfo: system.SystemInfo | None = None) -> dic
         for _key, entry in resolved.entries.items():
             counts[entry.source] = counts.get(entry.source, 0) + 1
         data["config"] = {
+            "org": resolved.org,
+            "enforced": sorted(k for k, e in resolved.entries.items() if e.enforced),
             "sources": counts,
             "locked": sorted(k for k, e in resolved.entries.items() if e.locked),
             "issues": [vars(i) for i in resolved.issues],
@@ -127,6 +129,10 @@ def render(data: dict) -> list[str]:
     if c:
         src = ", ".join(f"{k} {v}" for k, v in c["sources"].items())
         out.append(f"ustawienia: {src}" + (f"; locked: {', '.join(c['locked'])}" if c["locked"] else ""))
+        if c.get("org"):
+            o = c["org"]
+            out.append(f"organizacja: {o['extends']}" + (f" ({o['name']})" if o.get("name") else "")
+                       + (f"; wymuszone: {', '.join(c['enforced'])}" if c["enforced"] else ""))
     for p in data["problems"]:
         out.append(f"✗ {p}")
     for w in data["warnings"]:

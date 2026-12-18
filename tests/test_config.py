@@ -42,7 +42,7 @@ class LayersTest(TempDirMixin, unittest.TestCase):
         write(self.root / "adlc.config.json", {"language": "en", "adapters": ["codex"]})
         write(self.home / "config.json", {"language": "de"})
         r = config.load(self.root)
-        self.assertEqual([n for n, _p, _d in r.layers], ["rdzeń", "projekt", "osoba", "osoba (repo)"])
+        self.assertEqual([lay.name for lay in r.layers], ["rdzeń", "projekt", "osoba", "osoba (repo)"])
         self.assertEqual((r.value("language"), r.entries["language"].source), ("de", "osoba"))
         self.assertEqual((r.value("adapters"), r.entries["adapters"].source), (["codex"], "projekt"))
         self.assertEqual(r.entries["modules.enabled"].source, "rdzeń")

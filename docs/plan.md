@@ -219,14 +219,20 @@ Hook `pre-commit`: jeśli w repo jest już menedżer hooków (husky, lefthook, p
 
 | # | Warstwa | Plik | Kto |
 | --- | --- | --- | --- |
-| 1 | rdzeń | `defaults.json` w pakiecie + `defaults.json` modułów | autorzy |
-| 2 | projekt | `adlc.config.json` | zespół projektu |
-| 3 | osoba | `~/.ck-adlc/config.json`, potem `.ck-adlc/me.json` | programista |
+| 1 | rdzeń | `schema.json` w pakiecie + `defaults.json` modułów | autorzy |
+| 2 | organizacja | plik polityki wskazany przez `extends` w `adlc.config.json` (sekcje `defaults` i `enforced`) | zespół platformy |
+| 3 | projekt | `adlc.config.json` | zespół projektu |
+| 4 | osoba | `~/.ck-adlc/config.json`, potem `.ck-adlc/me.json` | programista |
+
+Warstwa organizacji ([ADR-0006](adr/0006-warstwa-organizacji.md)): `"extends": "./adlc.org.json"` (krok 1, plik w repo; zrobione), docelowo `"extends": "github:<org>/<repo>/<plik>@<wersja>"` (krok 2: pobieranie w `install`/`update`, cache, suma w `adlc.lock.json`). `defaults` to zalecenia, `enforced` to granice dla projektu i osoby. Wymuszanie: CODEOWNERS na `adlc.config.json` i `ck info` jako wymagany check w CI. Wzór: [examples/adlc.org.json](examples/adlc.org.json).
 
 Reguły scalania (z `tf` `packs.py`):
 
 - obiekty scalane głęboko, wartości proste i listy: niższa warstwa zastępuje wyższą;
-- listy oznaczone w schemacie jako `narrow` (np. `models.allowed`, `modules.sources`): wartość rdzenia to tylko domyślna; pierwsza warstwa ponad osobą, która ją ustawia (projekt, później organizacja), wyznacza listę, a każda niższa tylko ją zwęża (przecięcie); osoba zawsze tylko zwęża. Wzorzec z niższej warstwy przechodzi tylko dosłownie (`a-*` nie poszerza `a-?`);
+- listy oznaczone w schemacie jako `narrow` (np. `models.allowed`, `modules.sources`): wartość domyślna (rdzeń, `defaults` organizacji) niczego nie ogranicza; pierwsza warstwa ponad osobą, która ją ustawia (`enforced` organizacji albo projekt), wyznacza listę, a każda niższa tylko ją zwęża (przecięcie); osoba zawsze tylko zwęża. Wzorzec z niższej warstwy przechodzi tylko dosłownie (`a-*` nie poszerza `a-?`);
+- `tighten` (`safety.guards.*`): osoba wybiera tylko wartość ostrzejszą; wartość z `enforced` organizacji to minimum także dla projektu;
+- `grow` (`modules.required`): po `enforced` organizacji niższe warstwy mogą tylko dopisać;
+- inne klucze z `enforced` organizacji (w obiekcie: podane części) są zablokowane dla projektu i osoby; naruszenie to problem w `ck info` i odmowa w `ck config set`;
 - `locked` w projekcie: lista kluczy (albo prefiksów), których osoba nie zmienia; w kluczu-obiekcie można zablokować część (`models.tiers.claude`); próba to błąd w `ck config set` i w `ck info`;
 - klucze `fixed` w rdzeniu nie mają wyłącznika w żadnej warstwie (minimum bezpieczeństwa).
 
@@ -237,16 +243,16 @@ Klucze rdzenia (pierwsza wersja):
 | `adapters` | `["claude"]` | lista adapterów do wygenerowania |
 | `language` | `"pl"` | język odpowiedzi w `/ck*` |
 | `modules.enabled` | `[]` | |
-| `modules.required` | `[]` | tylko projekt |
+| `modules.required` | `[]` | organizacja i projekt, `grow` |
 | `modules.sources` | `["git:github.com/circlek-global/*"]` | `narrow` |
 | `skills.nameOnlyPrefixes` | `[]` | skille widoczne tylko z nazwy |
 | `models.tiers` | `{"fast": …, "std": …, "deep": …}` | mapowanie per adapter |
 | `models.allowed` | wszystkie | `narrow` |
 | `safety.secretScan` | `true` | `fixed` |
-| `safety.guards` | `{"bash": "ask", "paths": "deny-outside-repo"}` | osoba może tylko zaostrzyć |
+| `safety.guards` | `{"bash": "ask", "paths": "deny-outside-repo"}` | `tighten`: osoba tylko zaostrza, organizacja wyznacza minimum |
 | `locked` | `[]` | tylko projekt |
 
-Warstwa organizacji przyjdzie później jako moduł `type: org` między rdzeniem a projektem, z tymi samymi regułami. Format nie wymaga zmian.
+Każdy klucz, który organizacja może wymusić, przechodzi test "nie spowalnia pracy": działa jako granica albo dodatek, nie jako dodatkowy krok.
 
 ## 8. Format modułu (to, co rdzeń musi znać)
 
@@ -268,7 +274,7 @@ Warstwa organizacji przyjdzie później jako moduł `type: org` między rdzeniem
 ```
 
 - Nazwa z prefiksem `module-`; komendy krótkie (`/ck:przyklad`).
-- `type` jest informacyjny dla rdzenia (lista, filtrowanie); rdzeń nie zmienia zachowania zależnie od typu, poza `org` (warstwa ustawień, później).
+- `type` jest informacyjny dla rdzenia (lista, filtrowanie); rdzeń nie zmienia zachowania zależnie od typu. Warstwa organizacji nie jest modułem (ADR-0006).
 - `agents`: definicje agentów w neutralnym formacie (sekcja 9a).
 - Pozostałe pola `provides` należą do modułów i rdzeń ich nie czyta.
 - Skrypty modułu: Python stdlib albo gotowy plik binarny zadeklarowany w manifeście. Brak skryptów instalacyjnych.
@@ -371,6 +377,8 @@ Czego się nie da: `/ck:*` jako komend w Codex (tylko `$ck:*`); `/ck:init` w Cop
 - [x] `ck install`, `ck update` (backup, rollback, ręcznie zmienione pliki), `ck info`, `ck uninstall`, tryb prywatny i zespołowy, zmiana trybu.
 - [x] `ck config` z trzema warstwami, `locked`, `narrow`, `fixed`, `projectOnly`, `personTighten`, schemat kluczy (`src/ck/schema.json`).
 - [x] Testy przeniesione z `tf` (`test_config_layers.py` CL-1…CL-6 → `tests/test_config.py`; instalator → `tests/test_lifecycle.py`).
+- [x] Warstwa organizacji, krok 1: `extends` z plikiem w repo, `defaults` i `enforced` (ADR-0006, `tests/test_org.py`).
+- [ ] Warstwa organizacji, krok 2: `extends` z innego repo (`github:…@ref`), cache, suma w `adlc.lock.json`, różnice w `ck update`; wspólne z pobieraniem modułów (Faza 2).
 - [x] Przegląd kodu Fazy 1 (12 znalezisk, wszystkie poprawione z testami regresji w `tests/test_hardening.py`) i utwardzenie: blokada, sprawdzenie zapisu, zapis atomowy, `--json` dla `install`/`update`/`uninstall`.
 - [ ] `ck info`: najnowsza dostępna wersja (sieć) i stan hooka `pre-commit` (Faza 3).
 - [ ] `ck update --self` sprawdzone na żywym `uv tool upgrade` (wymaga opublikowanego wydania).

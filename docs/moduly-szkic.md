@@ -40,7 +40,7 @@ Harness to mały rdzeń, który każdy w organizacji instaluje jedną komendą. 
 │ module-anchors   kotwice spec ↔ testy (sdd anchored, as-source)      │
 │ module-product-design  /ck:product-design                            │
 │ module-jira · module-figma · module-nx · module-java · module-*      │
-│ module-org (odłożony: warstwa organizacji)                           │
+│ (warstwa organizacji: w rdzeniu, ADR-0006)                           │
 ├────────────────────── ck-module.json (type, provides) ───────────────┤
 │ RDZEŃ (instaluje każdy)                                              │
 │ ck install · update · info · uninstall                               │
@@ -92,7 +92,7 @@ Manifest `ck-module.json`, wspólny dla wszystkich:
 }
 ```
 
-`type`: `workflow`, `review`, `knowledge`, `tracker`, `stack`, `design`, `org`. Nazwy katalogów i pakietów mają prefiks `module-`, komendy krótkie nazwy (`/ck:work`, nie `/ck:module-workflow-work`). Skrypty modułów: Python stdlib; inny język tylko jako gotowy plik binarny zadeklarowany w manifeście.
+`type`: `workflow`, `review`, `knowledge`, `tracker`, `stack`, `design` (`org` usunięty: warstwa organizacji jest w rdzeniu, ADR-0006). Nazwy katalogów i pakietów mają prefiks `module-`, komendy krótkie nazwy (`/ck:work`, nie `/ck:module-workflow-work`). Skrypty modułów: Python stdlib; inny język tylko jako gotowy plik binarny zadeklarowany w manifeście.
 
 | Moduł | `type` | Co dodaje | Faza |
 | --- | --- | --- | --- |
@@ -105,7 +105,7 @@ Manifest `ck-module.json`, wspólny dla wszystkich:
 | `module-nx`, `module-jest`, `module-java` | stack | obszary repo, runner testów, odczyt wyniku | 1 (Nx, Jest), 4 (Java) |
 | `module-practices` | knowledge | grounding, git workflow, conventional commits z `tf` | 4 |
 | `module-skills-*` | knowledge | wybrane skille z `pack-it`, `pack-ux`, `pack-docs` | 5 |
-| `module-org` | org | warstwa organizacji: blokady, sufity, moduły wymagane | odłożony |
+| ~~`module-org`~~ | | zastąpiony warstwą organizacji w rdzeniu (ADR-0006) | usunięty |
 
 Źródła modułów: wbudowane w pakiet rdzenia, w repo projektu (`tools/*/ck-module.json`), repo git organizacji. Bezpieczeństwo: akceptacja uprawnień przed włączeniem, sumy i wersje, brak skryptów instalacyjnych, audyt skilli, limit czasu.
 
@@ -223,7 +223,7 @@ Przykład `~/.ck-adlc/config.json`:
 { "adapter": "claude", "workflow": { "autonomy": { "default": "auto" }, "defaults": { "task": "quick" } }, "language": "pl" }
 ```
 
-Warstwa organizacji (później): `module-org` dokłada warstwę między rdzeniem a projektem, z tymi samymi regułami `locked` i zwężania. Format nie wymaga zmian.
+Warstwa organizacji: w rdzeniu, wskazywana przez `extends` w `adlc.config.json` (ADR-0006), nie jako moduł.
 
 ## 4. Technologia i dystrybucja
 
@@ -323,7 +323,7 @@ Kryterium: ścieżka EBO-17558 przechodzi w `/ck:dev`; drobna zmiana bez numeru 
 
 ### Później
 
-`module-org` (warstwa organizacji), tryb w tle dla zadań wąskich i sprawdzalnych (wzór: Stripe Minions, raport: „Duże firmy delegują to, co ma wyrocznię”), raport kosztów, persony.
+tryb w tle dla zadań wąskich i sprawdzalnych (wzór: Stripe Minions, raport: „Duże firmy delegują to, co ma wyrocznię”), raport kosztów, persony.
 
 ## 8. Proces kontrolowanego transferu z `tf`
 
@@ -360,7 +360,7 @@ Kryterium: ścieżka EBO-17558 przechodzi w `/ck:dev`; drobna zmiana bez numeru 
 ## 10. Ryzyka
 
 - **Rozrost jak w `tf`.** Przeciwdziałanie: test z zasady 2, reguła "flaga zamiast komendy", moduł tylko z prawdziwej potrzeby.
-- **Za cienki rdzeń, minimum do obejścia.** Przeciwdziałanie: `modules.required` i `locked` w projekcie, review domyślnie wymagane, później `module-org`.
+- **Za cienki rdzeń, minimum do obejścia.** Przeciwdziałanie: `modules.required` i `locked` w projekcie, review domyślnie wymagane, `enforced` organizacji (ADR-0006).
 - **Router źle wybiera tryb.** Przeciwdziałanie: jednozdaniowe uzasadnienie, korekta jednym słowem, metryka korekt w pilotażu, pierwsze słowo wymusza drogę.
 - **Lekkie ścieżki obniżają jakość.** Przeciwdziałanie: review stałe także w `quick`, eskalacja z `bugfix` i `quick`, benchmark w Fazie 5.
 - **Python na maszynach deweloperów.** Przeciwdziałanie: sprawdzenie w Fazie 0; w razie problemu `uv` instaluje własnego Pythona.
@@ -378,7 +378,7 @@ Kryterium: ścieżka EBO-17558 przechodzi w `/ck:dev`; drobna zmiana bez numeru 
 | D4 | Workflow | **przyjęte:** jeden `module-workflow` z typami `sdd`, `bugfix`, `quick`, `research` |
 | D5 | Warianty `sdd` | rekomendacja: `first` (domyślny), `anchored` (spec-anchored wg Böckeler, delty speca), `as-source` (eksperyment) |
 | D6 | Nazwy | **przyjęte:** prefiks `module-`, pole `type`, `ck info`, `ck config`, `ck module`, komendy `/ck:*` |
-| D7 | Warstwy ustawień | **przyjęte:** trzy (rdzeń, projekt, osoba); organizacja później jako `module-org` |
+| D7 | Warstwy ustawień | **przyjęte:** rdzeń, organizacja (`extends`, ADR-0006), projekt, osoba |
 | D8 | Review | rekomendacja: `module-review` wymagany domyślnie (`review.required: true`), soczewki zależne od wagi |
 | D9 | Dystrybucja | rekomendacja: `uv tool install` z repo git organizacji; wewnętrzny indeks, gdy będzie |
 | D10 | Kolejność adapterów | rekomendacja: Claude w Fazie 1, Codex i Gemini w Fazie 2 |

@@ -6,7 +6,7 @@ Model źródłowy: [`workspace.dsl`](workspace.dsl) (Structurizr DSL). Obrazy w 
 | --- | --- |
 | [1-Kontekst](img/1-Kontekst.png) | harness, ludzie i systemy wokół; harness nigdy nie woła modelu sam |
 | [2-Rdzen-i-moduly](img/2-Rdzen-i-moduly.png) | mały rdzeń (granatowy) i moduły `module-*`; praca nad zadaniami i review to moduły |
-| [3-Wnetrze-rdzenia](img/3-Wnetrze-rdzenia.png) | instalacja, ustawienia (3 warstwy), menedżer modułów, namespace skilli, adaptery, minimum bezpieczeństwa |
+| [3-Wnetrze-rdzenia](img/3-Wnetrze-rdzenia.png) | instalacja, ustawienia (4 warstwy, z polityką organizacji), menedżer modułów, namespace skilli, adaptery, minimum bezpieczeństwa |
 | [4-Module-workflow](img/4-Module-workflow.png) | router `/ck:work`, typy pracy, osie trybu, silnik etapów i prymitywy; review zawsze z `module-review` |
 | [5-Przebieg-ck-work](img/5-Przebieg-ck-work.png) | jedno zadanie przez `/ck:work` |
 | [6a-Instalacja-EVAPL](img/6a-Instalacja-EVAPL.png) | trzy warstwy: rdzeń, projekt, osoba (frontend, Claude Code, `sdd first`) |

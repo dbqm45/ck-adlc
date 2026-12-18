@@ -1,0 +1,44 @@
+# ADR-0006: Warstwa organizacji w rdzeniu, wskazywana przez `extends`
+
+Stan: przyjęte, 18 gru 2026. Zmienia ADR-0004 (warstwy ustawień) i ADR-0003 (`type: org` w formacie modułu).
+
+## Kontekst
+
+ADR-0004 odkładał warstwę organizacji do modułu `type: org`. Moduł włącza jednak projekt albo osoba, więc
+o tym, czy zainstalować ograniczenia, decydowałby sam ograniczany: `ck module remove` usuwałby granice
+organizacji. Bez warstwy organizacji projekt może dziś poluzować guardy i listę modeli; organizacja niczego
+nie wymusza. Potrzebne są ustawienia, które organizacja uznaje za konieczne (dostawcy i modele, źródła modułów,
+minimum guardów), a które nie spowalniają codziennej pracy.
+
+## Decyzja
+
+1. **Warstwa organizacji jest w rdzeniu**, między rdzeniem a projektem: rdzeń → organizacja → projekt → osoba.
+2. **Projekt wskazuje plik polityki kluczem `extends`** w `adlc.config.json` (wzór: `extends` w tsconfig i ESLint,
+   presety Renovate, `uses` w GitHub Actions). Ten sam format pliku na starcie i docelowo; zmienia się tylko
+   odwołanie:
+   - krok 1: ścieżka w repo, np. `"extends": "./adlc.org.json"`;
+   - krok 2: inne repo z przypiętą wersją, np. `"extends": "github:circlek-global/ck-adlc-policy/org.json@v1"`.
+3. **Plik polityki** ma sekcje `defaults` (zalecenia, projekt i osoba mogą zmienić) i `enforced` (granice):
+   - listy `narrow` (`models.allowed`, `modules.sources`): niższe warstwy tylko zawężają;
+   - `tighten` (`safety.guards.*`): wartość to minimum także dla projektu;
+   - `grow` (`modules.required`): niższe warstwy mogą tylko dopisać;
+   - obiekty (`models.tiers`): podane części są zablokowane;
+   - pozostałe klucze: zablokowane dla projektu i osoby;
+   - klucze `fixed` rdzenia są poza zasięgiem także organizacji; `locked` nie jest kluczem organizacji.
+4. **Naruszenie `enforced` to problem** (`ck info` kod 1, `ck config set` odmawia z wyjaśnieniem); wartość
+   z niższej warstwy jest pomijana, więc praca toczy się dalej z wartością organizacji.
+5. **Wymuszanie przez zarządzanie repo, nie przez maszynę.** Odwołanie siedzi w repo, więc projekt może je usunąć.
+   Zalecany sposób: CODEOWNERS na `adlc.config.json` (zmianę `extends` zatwierdza zespół platformy) i wymagany
+   check w CI z `ck info` (kod 1 przy braku polityki albo naruszeniu). Plik zarządzany na maszynach (MDM) może
+   później wskazywać to samo odwołanie, bez zmiany formatu.
+6. **Krok 2 (zdalne źródło):** pobieranie tylko w `ck install` i `ck update` (git, rzadki klon jednego pliku,
+   istniejące poświadczenia), cache w `~/.ck-adlc/cache/`, suma treści w `adlc.lock.json`, różnice pokazywane
+   w `ck update`. Komendy i guardy czytają tylko kopię lokalną: działają offline i nie zwalniają pracy.
+   Pobieranie z gita, cache i lock są wspólne z modułami (Faza 2).
+
+## Konsekwencje
+
+- `type: org` znika z formatu modułu i ze szkicu modułów (`module-org`). Treść organizacji (firmowe skille,
+  szablony) to zwykły moduł; polityka może go wymagać przez `modules.required`.
+- `ck config` i `ck info` pokazują warstwę `organizacja`, plik polityki i klucze wymuszone.
+- Wzór pliku: [docs/examples/adlc.org.json](../examples/adlc.org.json).

@@ -1,18 +1,28 @@
-"""Ustawienia w trzech warstwach (plan, sekcja 7; ADR-0004). Przeniesione z `tf` `core/factory/packs.py`
-(`deep_merge`, `narrowed_modes`, `config_layers`): YAML → JSON, sześć warstw → trzy (cztery pliki).
+"""Ustawienia w warstwach (plan, sekcja 7; ADR-0004, ADR-0006). Przeniesione z `tf` `core/factory/packs.py`
+(`deep_merge`, `narrowed_modes`, `config_layers`, `org_defaults`): YAML → JSON.
 
-Kolejność od najsłabszej: rdzeń (schemat), projekt (`adlc.config.json`), osoba (`~/.ck-adlc/config.json`),
-osoba w repo (`.ck-adlc/me.json`). Reguły:
+Kolejność od najsłabszej:
+
+1. rdzeń: wartości domyślne ze schematu (`schema.json`);
+2. organizacja: plik polityki wskazany przez `extends` w `adlc.config.json`; sekcja `defaults` to zalecenia,
+   sekcja `enforced` to granice dla wszystkich niższych warstw;
+3. projekt: `adlc.config.json`;
+4. osoba: `~/.ck-adlc/config.json`, potem `.ck-adlc/me.json` (osoba w tym repo).
+
+Reguły:
 
 - obiekty scalane głęboko, wartości proste i listy: niższa warstwa zastępuje wyższą;
-- `narrow`: domyślna wartość rdzenia to tylko domyślna; pierwsza warstwa ponad osobą, która ją ustawia (projekt,
-  później organizacja), wyznacza listę, a każda niższa ją tylko zwęża (przecięcie wzorców), nigdy nie przywraca
-  tego, co wyższa warstwa zabrała; warstwy osoby zawsze tylko zwężają;
+- `narrow` (listy wzorców): wartość domyślna (rdzeń, `defaults` organizacji) niczego nie ogranicza; pierwsza
+  warstwa ponad osobą, która ją ustawia (`enforced` organizacji albo projekt), wyznacza listę, a każda niższa
+  ją tylko zwęża; osoba zawsze tylko zwęża; wzorzec z niższej warstwy przechodzi tylko dosłownie;
+- `tighten` (wybór z uporządkowanej listy `choices`): osoba wybiera tylko wartość ostrzejszą niż bieżąca;
+  wartość z `enforced` organizacji to minimum także dla projektu;
+- `grow` (lista, np. `modules.required`): po `enforced` organizacji niższe warstwy mogą tylko dopisać;
 - `fixed`: klucz rdzenia bez wyłącznika w żadnej warstwie;
-- `projectOnly`: klucz ustawia tylko projekt;
+- `projectOnly`: klucza nie ustawia osoba (tylko organizacja albo projekt);
 - `locked` (w projekcie): klucze albo prefiksy kluczy, których osoba nie zmienia; w kluczu-obiekcie
   (`models.tiers`) można zablokować część (`models.tiers.claude`);
-- `personTighten`: osoba może wybrać tylko wartość ostrzejszą (dalszą na liście `choices`).
+- każdy inny klucz z `enforced` organizacji jest zablokowany dla projektu i osoby (w obiekcie: podane części).
 """
 
 from __future__ import annotations
@@ -29,10 +39,13 @@ from ck.fsutil import JsonError, read_json, write_json
 
 PROJECT_FILE = "adlc.config.json"
 ME_FILE = ".ck-adlc/me.json"
-CORE, PROJECT, PERSON, PERSON_REPO = "rdzeń", "projekt", "osoba", "osoba (repo)"
+CORE, ORG, ORG_ENFORCED = "rdzeń", "organizacja", "organizacja (wymuszone)"
+PROJECT, PERSON, PERSON_REPO = "projekt", "osoba", "osoba (repo)"
+LAYER_ORDER = (CORE, ORG, ORG_ENFORCED, PROJECT, PERSON, PERSON_REPO)
 PERSON_LAYERS = (PERSON, PERSON_REPO)
+ORG_KEYS = ("name", "description", "$schema", "defaults", "enforced")
 # Naruszenia, które `ck info` traktuje jako problem (kod 1); pozostałe to ostrzeżenia.
-PROBLEM_KINDS = {"locked", "fixed", "projectOnly", "type"}
+PROBLEM_KINDS = {"locked", "fixed", "projectOnly", "type", "enforced", "org"}
 
 
 def schema() -> dict[str, dict]:
@@ -72,11 +85,6 @@ def narrow(upper: list, lower: list) -> tuple[list, list]:
     kept = [x for x in lower if x in upper
             or (not _is_glob(x) and any(fnmatch.fnmatchcase(x, pat) for pat in upper))]
     return kept, [x for x in lower if x not in kept]
-
-
-def narrows(layer: str, current_source: str) -> bool:
-    """Czy warstwa `layer` zwęża listę `narrow`, czy ją wyznacza (patrz opis modułu)."""
-    return layer in PERSON_LAYERS or current_source != CORE
 
 
 _MISSING = object()
@@ -131,6 +139,17 @@ def leaves(data: dict, known: dict, prefix: str = "") -> list[str]:
     return out
 
 
+def object_leaves(value: dict, prefix: str = "") -> list[str]:
+    """Wszystkie liście obiektu (`{"claude": {"fast": "x"}}` → `claude.fast`)."""
+    out = []
+    for k, v in value.items():
+        if isinstance(v, dict) and v:
+            out.extend(object_leaves(v, f"{prefix}{k}."))
+        else:
+            out.append(f"{prefix}{k}")
+    return out
+
+
 def type_error(spec: dict, value) -> str | None:
     t = spec.get("type")
     if t == "list":
@@ -161,21 +180,11 @@ def locked_parts(key: str, spec: dict, locked: list) -> list[str]:
     return [k[len(key) + 1:] for k in locked if isinstance(k, str) and k.startswith(key + ".")]
 
 
-def locked_violations(entry: "Entry", value: dict) -> list[str]:
-    """Zablokowane części, które `value` próbuje zmienić."""
-    out = []
-    for part in entry.locked_parts:
-        new = get_path(value, part)
-        if new is not _MISSING and new != get_path(entry.value, part):
-            out.append(part)
-    return out
-
-
 @dataclass
 class Issue:
     key: str
     layer: str
-    kind: str          # locked, fixed, projectOnly, type, narrow, tighten, unknown
+    kind: str          # locked, fixed, projectOnly, type, enforced, org, narrow, tighten, unknown
     message: str
 
     @property
@@ -188,15 +197,27 @@ class Entry:
     value: object
     source: str
     spec: dict = field(default_factory=dict)
-    locked: bool = False
-    locked_parts: list = field(default_factory=list)     # zablokowane części klucza-obiektu (`claude.fast`)
+    locked: bool = False                  # zablokowany przez projekt (`locked`)
+    locked_parts: list = field(default_factory=list)     # zablokowane przez projekt części obiektu
+    enforced: bool = False                # ustawiony w `enforced` organizacji
+    enforced_parts: list = field(default_factory=list)   # wymuszone części obiektu
+    bound: bool = False                   # lista `narrow` ma już granicę (nie tylko wartość domyślną)
+    floor: str | None = None              # minimum `tighten` z `enforced` organizacji
+
+
+@dataclass
+class Layer:
+    name: str
+    path: Path | None
+    data: dict
 
 
 @dataclass
 class Resolved:
     entries: dict[str, Entry]
     issues: list[Issue]
-    layers: list[tuple[str, Path | None, dict]]
+    layers: list[Layer]
+    org: dict | None = None               # {"extends", "path", "name"} gdy projekt wskazuje politykę
 
     def value(self, key: str):
         return self.entries[key].value
@@ -218,76 +239,175 @@ def layer_files(root: Path | None) -> list[tuple[str, Path | None]]:
     return files
 
 
-def load_layers(root: Path | None) -> list[tuple[str, Path | None, dict]]:
-    """Warstwy od najsłabszej; brakujący plik to pusta warstwa, uszkodzony to JsonError."""
+def _object(path: Path) -> dict:
+    data = read_json(path, {})
+    if not isinstance(data, dict):
+        raise JsonError(f"{path}: oczekiwany obiekt JSON")
+    return data
+
+
+def org_source(root: Path, ref) -> tuple[Path | None, str | None]:
+    """Plik polityki dla `extends` albo (None, powód). Krok 1: ścieżka w repo; `github:` przyjdzie w kroku 2."""
+    if not isinstance(ref, str) or not ref.strip():
+        return None, "extends: oczekiwana ścieżka do pliku polityki organizacji"
+    if ref.startswith(("github:", "git:", "http:", "https:")):
+        return None, (f"extends: źródła zdalne ({ref.split(':', 1)[0]}:) jeszcze nieobsługiwane (ADR-0006, krok 2); "
+                      "na razie plik w repo, np. ./adlc.org.json")
+    path = (root / ref).resolve()
+    try:
+        path.relative_to(root.resolve())
+    except ValueError:
+        return None, f"extends: {ref} wskazuje poza repozytorium; plik polityki musi być w repo"
+    if not path.is_file():
+        return None, f"extends: brak pliku polityki organizacji {ref}"
+    return path, None
+
+
+def load_layers(root: Path | None) -> tuple[list[Layer], list[Issue], dict | None]:
+    """Warstwy od najsłabszej, problemy z ich wczytaniem i opis polityki organizacji.
+    Brakujący plik warstwy to pusta warstwa; uszkodzony to JsonError."""
     sch = schema()
-    layers: list[tuple[str, Path | None, dict]] = [(CORE, None, {})]
+    core: dict = {}
     for k, spec in sch.items():
-        set_path(layers[0][2], k, copy.deepcopy(spec["default"]))
-    for name, path in layer_files(root):
-        data = read_json(path, {}) if path else {}
-        if not isinstance(data, dict):
-            raise JsonError(f"{path}: oczekiwany obiekt JSON")
-        layers.append((name, path, data))
-    return layers
+        set_path(core, k, copy.deepcopy(spec["default"]))
+    layers = [Layer(CORE, None, core)]
+    issues: list[Issue] = []
+    org = None
+    files = [(n, p, _object(p) if p else {}) for n, p in layer_files(root)]
+    project = next((d for n, _p, d in files if n == PROJECT), {})
+    if root is not None and "extends" in project:
+        ref = project["extends"]
+        path, why = org_source(root, ref)
+        org = {"extends": ref, "path": path.relative_to(root.resolve()).as_posix() if path else None, "name": None}
+        if why:
+            issues.append(Issue("extends", PROJECT, "org", why))
+        else:
+            policy = _object(path)
+            org["name"] = policy.get("name")
+            for k in policy:
+                if k not in ORG_KEYS:
+                    issues.append(Issue(k, ORG, "unknown", f"nieznana sekcja pliku polityki; znane: {', '.join(ORG_KEYS)}"))
+            for name, section in ((ORG, "defaults"), (ORG_ENFORCED, "enforced")):
+                data = policy.get(section) or {}
+                if not isinstance(data, dict):
+                    issues.append(Issue(section, ORG, "type", "oczekiwany obiekt"))
+                    data = {}
+                layers.append(Layer(name, path, data))
+    for name, path, data in files:
+        layers.append(Layer(name, path, data))
+    return layers, issues, org
 
 
-def resolve(layers: list[tuple[str, Path | None, dict]], sch: dict | None = None) -> Resolved:
+def resolve(layers: list[Layer], sch: dict | None = None, issues: list[Issue] | None = None,
+            org: dict | None = None) -> Resolved:
     sch = sch if sch is not None else schema()
-    project = next((d for n, _p, d in layers if n == PROJECT), {})
+    issues = list(issues or [])
+    project = next((lay.data for lay in layers if lay.name == PROJECT), {})
     locked = project.get("locked") if isinstance(project.get("locked"), list) else []
     entries = {k: Entry(copy.deepcopy(spec["default"]), CORE, spec, is_locked(k, locked),
                         locked_parts(k, spec, locked)) for k, spec in sch.items()}
-    issues: list[Issue] = []
-    for name, _path, data in layers[1:]:
-        for key in leaves(data, sch):
+    for lay in layers[1:]:
+        name, data = lay.name, lay.data
+        meta = {"extends"} if name == PROJECT else set()
+        for key in leaves({k: v for k, v in data.items() if k not in meta}, sch):
+            if key == "extends" or key.startswith("extends."):
+                issues.append(Issue("extends", name, "unknown", f"extends działa tylko w {PROJECT_FILE}"))
+                continue
             if key not in sch:
                 issues.append(Issue(key, name, "unknown", "nieznany klucz (pomijam)"))
                 continue
-            spec, entry, value = sch[key], entries[key], get_path(data, key)
-            person = name in PERSON_LAYERS
-            err = type_error(spec, value)
-            if err:
-                issues.append(Issue(key, name, "type", err))
-            elif spec.get("fixed"):
-                if value != entry.value:
-                    issues.append(Issue(key, name, "fixed", "klucz stały rdzenia, żadna warstwa go nie zmienia"))
-            elif spec.get("projectOnly") and name != PROJECT:
-                issues.append(Issue(key, name, "projectOnly", "ten klucz ustawia tylko projekt (adlc.config.json)"))
-            elif person and entry.locked:
-                if value != entry.value:
-                    issues.append(Issue(key, name, "locked", "klucz zablokowany przez projekt (locked)"))
-            elif spec.get("narrow"):
-                if narrows(name, entry.source):
-                    kept, dropped = narrow(entry.value, value)
-                    if dropped:
-                        issues.append(Issue(key, name, "narrow",
-                                            f"poza listą wyższej warstwy, pomijam: {dropped}"))
-                    entry.value, entry.source = kept, name
-                else:
-                    entry.value, entry.source = list(value), name
-            elif person and spec.get("personTighten"):
-                order = spec["choices"]
-                if order.index(value) < order.index(entry.value):
-                    issues.append(Issue(key, name, "tighten",
-                                        f"osoba może tylko zaostrzyć ({entry.value!r} → {value!r} pominięte)"))
-                else:
-                    entry.value, entry.source = value, name
-            elif spec.get("type") == "object":
-                if person and entry.locked_parts:
-                    value = copy.deepcopy(value)
-                    for part in locked_violations(entry, value):
-                        issues.append(Issue(f"{key}.{part}", name, "locked",
-                                            "część klucza zablokowana przez projekt (locked)"))
-                        unset_path(value, part)
-                entry.value, entry.source = deep_merge(entry.value, value), name
-            else:
-                entry.value, entry.source = copy.deepcopy(value), name
-    return Resolved(entries, issues, layers)
+            _apply(entries[key], sch[key], key, name, get_path(data, key), issues)
+    return Resolved(entries, issues, layers, org)
+
+
+def _apply(entry: Entry, spec: dict, key: str, name: str, value, issues: list[Issue]) -> None:
+    """Jedna wartość jednej warstwy na bieżący stan klucza."""
+    person = name in PERSON_LAYERS
+    below_org = name in (PROJECT, *PERSON_LAYERS)
+    org_says = "ustawione przez organizację (enforced w pliku polityki)"
+    err = type_error(spec, value)
+    if err:
+        issues.append(Issue(key, name, "type", err))
+        return
+    if spec.get("fixed"):
+        if value != entry.value:
+            issues.append(Issue(key, name, "fixed", "klucz stały rdzenia (minimum bezpieczeństwa), "
+                                                     "żadna warstwa go nie zmienia"))
+        return
+    if spec.get("projectOnly") and person:
+        issues.append(Issue(key, name, "projectOnly", f"ten klucz ustawia tylko projekt ({PROJECT_FILE})"))
+        return
+    if name in (ORG, ORG_ENFORCED) and key == "locked":
+        issues.append(Issue(key, name, "org", "organizacja blokuje klucze przez sekcję enforced, nie przez locked"))
+        return
+    if person and entry.locked:
+        if value != entry.value:
+            issues.append(Issue(key, name, "locked", "klucz zablokowany przez projekt (locked)"))
+        return
+
+    if name == ORG_ENFORCED:
+        entry.enforced, entry.source = True, name
+        if spec.get("narrow"):
+            if entry.bound:
+                value, _dropped = narrow(entry.value, value)
+            entry.value, entry.bound = list(value), True
+        elif spec.get("tighten"):
+            entry.value = entry.floor = value
+        elif spec.get("type") == "object":
+            entry.enforced_parts = object_leaves(value)
+            entry.value = deep_merge(entry.value, value)
+        else:
+            entry.value = copy.deepcopy(value)
+        return
+
+    if spec.get("narrow"):
+        if person or entry.bound:
+            kept, dropped = narrow(entry.value, value)
+            if dropped:
+                kind = "enforced" if entry.enforced and not person else "narrow"
+                issues.append(Issue(key, name, kind, f"lista może się tylko zwężać; poza listą wyższej warstwy "
+                                                     f"({entry.source}): {dropped}"))
+            entry.value, entry.source = kept, name
+        else:
+            entry.value, entry.source = list(value), name
+            entry.bound = name != ORG               # `defaults` organizacji to tylko wartość domyślna
+        return
+    if spec.get("tighten"):
+        order = spec["choices"]
+        base = entry.value if person else entry.floor
+        if base is not None and order.index(value) < order.index(base):
+            kind, why = ("enforced", f"minimum organizacji to {base!r}") if base == entry.floor and entry.enforced \
+                else ("tighten", f"osoba może tylko zaostrzyć (teraz {base!r})")
+            issues.append(Issue(key, name, kind, f"{why}; dozwolone: {order[order.index(base):]}"))
+            return
+        entry.value, entry.source = value, name
+        return
+    if spec.get("grow") and entry.enforced and below_org:
+        entry.value = list(dict.fromkeys([*entry.value, *value]))
+        entry.source = name
+        return
+    if spec.get("type") == "object":
+        value = copy.deepcopy(value)
+        guarded = [(p, "enforced") for p in entry.enforced_parts] if below_org else []
+        guarded += [(p, "locked") for p in entry.locked_parts] if person else []
+        for part, kind in guarded:
+            new = get_path(value, part)
+            if new is not _MISSING and new != get_path(entry.value, part):
+                issues.append(Issue(f"{key}.{part}", name, kind, org_says if kind == "enforced"
+                                    else "część klucza zablokowana przez projekt (locked)"))
+                unset_path(value, part)
+        entry.value, entry.source = deep_merge(entry.value, value), name
+        return
+    if entry.enforced and below_org:
+        if value != entry.value:
+            issues.append(Issue(key, name, "enforced", org_says))
+        return
+    entry.value, entry.source = copy.deepcopy(value), name
 
 
 def load(root: Path | None) -> Resolved:
-    return resolve(load_layers(root))
+    layers, issues, org = load_layers(root)
+    return resolve(layers, issues=issues, org=org)
 
 
 def parse_value(spec: dict, raw: str):
@@ -316,36 +436,22 @@ def target_path(root: Path | None, layer: str) -> Path:
 
 
 def set_value(root: Path | None, key: str, raw: str, layer: str) -> Path:
+    """Zapis do warstwy po próbnym scaleniu: te same reguły co przy odczycie, więc `set` odrzuca dokładnie to,
+    co `ck config` i `ck info` zgłosiłyby jako naruszenie albo pominięcie."""
     sch = schema()
     if key not in sch:
         raise ConfigError(f"nieznany klucz {key!r}; znane: {', '.join(sch)}")
-    spec = sch[key]
-    value = parse_value(spec, raw)
-    err = type_error(spec, value)
-    if err:
-        raise ConfigError(f"{key}: {err}")
-    if spec.get("fixed"):
+    if sch[key].get("fixed"):
         raise ConfigError(f"{key} to klucz stały rdzenia (minimum bezpieczeństwa); nie ma wyłącznika")
-    if spec.get("projectOnly") and layer != PROJECT:
-        raise ConfigError(f"{key} ustawia tylko projekt: ck config set {key} … --project")
-    layers = load_layers(root)
-    below = resolve([lay for lay in layers if lay[0] != layer and _rank(lay[0]) < _rank(layer)], sch)
-    if layer in PERSON_LAYERS:
-        if below.entries[key].locked:
-            raise ConfigError(f"{key} jest zablokowany przez projekt (locked w {PROJECT_FILE}); zmienia go tylko zespół")
-        parts = locked_violations(below.entries[key], value) if isinstance(value, dict) else []
-        if parts:
-            raise ConfigError(f"{key}: zablokowane przez projekt (locked): {', '.join(key + '.' + x for x in parts)}")
-        if spec.get("personTighten"):
-            order = spec["choices"]
-            if order.index(value) < order.index(below.value(key)):
-                raise ConfigError(f"{key}: osoba może tylko zaostrzyć (teraz {below.value(key)!r}, "
-                                  f"dozwolone: {order[order.index(below.value(key)):]})")
-    if spec.get("narrow") and narrows(layer, below.entries[key].source):
-        _kept, dropped = narrow(below.value(key), value)
-        if dropped:
-            raise ConfigError(f"{key}: lista może się tylko zwężać; poza listą wyższej warstwy: {dropped}")
     path = target_path(root, layer)
+    value = parse_value(sch[key], raw)
+    layers, load_issues, org = load_layers(root)
+    trial = copy.deepcopy(layers)
+    target = next(lay for lay in trial if lay.name == layer)
+    set_path(target.data, key, value)
+    for i in resolve(trial, sch, load_issues, org).issues:
+        if i.layer == layer and (i.key == key or i.key.startswith(key + ".")):
+            raise ConfigError(f"{i.key}: {i.message}")
     data = read_json(path, {})
     set_path(data, key, value)
     write_json(path, data)
@@ -359,7 +465,3 @@ def unset_value(root: Path | None, key: str, layer: str) -> tuple[Path, bool]:
     if removed:
         write_json(path, data)
     return path, removed
-
-
-def _rank(layer: str) -> int:
-    return [CORE, PROJECT, PERSON, PERSON_REPO].index(layer)

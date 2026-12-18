@@ -277,14 +277,19 @@ def cmd_config(args: argparse.Namespace) -> int:
         return EXIT_USAGE
     if args.json:
         out = {k: {"value": resolved.entries[k].value, "source": resolved.entries[k].source,
-                   "locked": resolved.entries[k].locked, "fixed": bool(resolved.entries[k].spec.get("fixed"))}
+                   "locked": resolved.entries[k].locked, "fixed": bool(resolved.entries[k].spec.get("fixed")),
+                   "enforced": resolved.entries[k].enforced}
                for k in keys}
-        print(json.dumps({"keys": out, "issues": [vars(i) for i in resolved.issues]}, ensure_ascii=False, indent=2))
+        print(json.dumps({"keys": out, "org": resolved.org, "issues": [vars(i) for i in resolved.issues]},
+                         ensure_ascii=False, indent=2))
     else:
+        if resolved.org:
+            _say(f"# organizacja: {resolved.org['extends']}"
+                 + (f" ({resolved.org['name']})" if resolved.org.get("name") else ""))
         width = max(len(k) for k in keys)
         for k in keys:
             e = resolved.entries[k]
-            flags = [f for f, on in (("locked", e.locked), ("fixed", e.spec.get("fixed")),
+            flags = [f for f, on in (("enforced", e.enforced), ("locked", e.locked), ("fixed", e.spec.get("fixed")),
                                      ("narrow", e.spec.get("narrow"))) if on]
             _say(f"{k:<{width}}  {json.dumps(e.value, ensure_ascii=False):<36} {e.source}"
                  + (f"  [{', '.join(flags)}]" if flags else ""))

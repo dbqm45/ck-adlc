@@ -12,6 +12,6 @@ Warstwy: rdzeń (`defaults.json` pakietu i modułów) → projekt (`adlc.config.
 
 ## Konsekwencje
 
-- Warstwa organizacji dojdzie jako moduł `type: org` między rdzeniem a projektem, bez zmiany formatu.
+- ~~Warstwa organizacji dojdzie jako moduł `type: org`~~: zmienione przez [ADR-0006](0006-warstwa-organizacji.md) (warstwa organizacji w rdzeniu, wskazywana przez `extends`).
 - `ck config` pokazuje wartość końcową i warstwę źródłową; naruszenie blokady to kod `1` w `ck info`.
 - Kod scalania przechodzi z `tf` `packs.py` z testami (`test_config_layers.py`).

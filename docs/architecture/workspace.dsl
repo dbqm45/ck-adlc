@@ -24,7 +24,7 @@ workspace "ck-adlc" "Harness: mały rdzeń, moduły module-*, komendy /ck:*, trz
             group "Rdzeń (instaluje każdy)" {
                 cli = container "ck (rdzeń)" "ck install, update, info, uninstall, config, module; namespace skilli; adaptery; minimum bezpieczeństwa." "Python 3.10+ stdlib" "Rdzeń" {
                     lifecycle = component "Instalacja i cykl życia" "install, update (backup, rollback), info (diagnoza), uninstall. Manifest z sumami, .git/info/exclude." "Python" "Rdzeń"
-                    config = component "Ustawienia (3 warstwy)" "rdzeń → projekt → osoba. deep_merge, locked, listy tylko zwężane. ck config pokazuje wartość i warstwę." "Python" "Rdzeń"
+                    config = component "Ustawienia (4 warstwy)" "rdzeń → organizacja → projekt → osoba. deep_merge, locked, enforced, listy tylko zwężane. ck config pokazuje wartość i warstwę." "Python" "Rdzeń"
                     modules = component "Menedżer modułów" "ck module list, add, remove, update. ck-module.json: name, type, core, requires, provides. Moduły wymagane przez projekt." "Python" "Rdzeń"
                     skills = component "Namespace i widoczność skilli" "Prefiks ck-, tylko skille włączonych modułów, disable-model-invocation, name_only_prefixes, audyt skilli." "Python" "Rdzeń"
                     adapters = component "Adaptery dostawców" "Claude (.claude, plugin /ck:*), Codex (AGENTS.md), Gemini (.gemini/commands/ck). Tiery fast, std, deep." "Python" "Rdzeń"
@@ -32,8 +32,9 @@ workspace "ck-adlc" "Harness: mały rdzeń, moduły module-*, komendy /ck:*, trz
                     init = component "Init" "Fakty o repo bez modelu: stos, skrypty, CI, styl commitów. Propozycja adlc.config.json." "Python" "Rdzeń"
                 }
                 coreSkills = container "Komendy i skille rdzenia" "/ck (rozmowa w harnessie), /ck:init, /ck:module, /ck:help." "Markdown, .agents/skills/ck-*" "Rdzeń,Plik"
-                projectConfig = container "Ustawienia projektu" "Warstwa 2: moduły włączone i wymagane, typy pracy per rodzaj zgłoszenia, wariant sdd, sufity autonomii, locked." "adlc.config.json" "Ustawienia,Plik"
-                personalConfig = container "Ustawienia osoby" "Warstwa 3: adapter, domyślna autonomia, ulubione typy, język, moduły osobiste." "~/.ck-adlc/config.json, .ck-adlc/me.json" "Ustawienia,Plik"
+                orgPolicy = container "Polityka organizacji" "Warstwa 2: defaults (zalecenia) i enforced (dozwolone modele, źródła modułów, minimum guardów, moduły wymagane). Wskazywana przez extends (ADR-0006)." "adlc.org.json albo github:org/repo/plik@wersja" "Ustawienia,Plik"
+                projectConfig = container "Ustawienia projektu" "Warstwa 3: moduły włączone i wymagane, typy pracy per rodzaj zgłoszenia, wariant sdd, sufity autonomii, locked." "adlc.config.json" "Ustawienia,Plik"
+                personalConfig = container "Ustawienia osoby" "Warstwa 4: adapter, domyślna autonomia, ulubione typy, język, moduły osobiste." "~/.ck-adlc/config.json, .ck-adlc/me.json" "Ustawienia,Plik"
             }
 
             group "Moduły/Praca nad zadaniami" {
@@ -67,9 +68,6 @@ workspace "ck-adlc" "Harness: mały rdzeń, moduły module-*, komendy /ck:*, trz
                 practices = container "module-practices" "Grounding, git workflow, conventional commits z tf." "type: knowledge" "Moduł,Wiedza"
             }
 
-            group "Moduły/Później" {
-                org = container "module-org" "Warstwa organizacji między rdzeniem a projektem: blokady, sufity, moduły wymagane." "type: org" "Moduł,Kandydat"
-            }
         }
 
         # Ludzie
@@ -98,8 +96,9 @@ workspace "ck-adlc" "Harness: mały rdzeń, moduły module-*, komendy /ck:*, trz
         harness.cli.skills -> harness.cli.adapters "Skille i komendy do wygenerowania"
         harness.cli.safety -> harness.cli.adapters "Hooki tam, gdzie narzędzie je ma"
         harness.cli.init -> harness.cli.config "Proponuje ustawienia projektu"
-        harness.cli.config -> harness.projectConfig "Warstwa 2"
-        harness.cli.config -> harness.personalConfig "Warstwa 3"
+        harness.cli.config -> harness.orgPolicy "Warstwa 2"
+        harness.cli.config -> harness.projectConfig "Warstwa 3"
+        harness.cli.config -> harness.personalConfig "Warstwa 4"
         harness.cli.adapters -> agentTool "Generuje .claude, AGENTS.md, .gemini"
         agentTool -> harness.cli.safety "Hook przed poleceniem → guard"
 
@@ -114,8 +113,7 @@ workspace "ck-adlc" "Harness: mały rdzeń, moduły module-*, komendy /ck:*, trz
         harness.cli.modules -> harness.mJava "ładuje" "ck-module.json" "Ładuje"
         harness.cli.modules -> harness.productDesign "ładuje" "ck-module.json" "Ładuje"
         harness.cli.modules -> harness.practices "ładuje" "ck-module.json" "Ładuje"
-        harness.cli.modules -> harness.org "ładuje (później)" "ck-module.json" "Ładuje"
-        harness.org -> harness.cli.config "Warstwa organizacji (później)"
+        harness.projectConfig -> harness.orgPolicy "extends"
 
         # Wnętrze module-workflow
         harness.workflow.router -> harness.workflow.types "Wybiera typ"
@@ -202,7 +200,7 @@ workspace "ck-adlc" "Harness: mały rdzeń, moduły module-*, komendy /ck:*, trz
 
         component harness.cli "3-Wnetrze-rdzenia" "Rdzeń: instalacja, ustawienia, moduły, namespace skilli, adaptery, minimum bezpieczeństwa. Nie zna żadnego sposobu pracy." {
             include harness.cli.lifecycle harness.cli.config harness.cli.modules harness.cli.skills harness.cli.adapters harness.cli.safety harness.cli.init
-            include harness.projectConfig harness.personalConfig agentTool harness.workflow harness.review
+            include harness.orgPolicy harness.projectConfig harness.personalConfig agentTool harness.workflow harness.review
             exclude "harness.workflow -> harness.review"
             exclude "harness.review -> harness.workflow"
             exclude "agentTool -> harness.workflow"

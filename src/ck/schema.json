@@ -5,7 +5,10 @@
   },
   "language": {"type": "string", "default": "pl", "help": "język odpowiedzi w komendach /ck*"},
   "modules.enabled": {"type": "list", "default": [], "help": "włączone moduły"},
-  "modules.required": {"type": "list", "default": [], "projectOnly": true, "help": "moduły wymagane przez projekt"},
+  "modules.required": {
+    "type": "list", "default": [], "projectOnly": true, "grow": true,
+    "help": "moduły wymagane (organizacja, projekt); po wymuszeniu organizacji można tylko dopisać"
+  },
   "modules.sources": {
     "type": "list", "default": ["git:github.com/circlek-global/*"], "narrow": true,
     "help": "dozwolone źródła modułów (wzorce); niższa warstwa tylko zawęża"
@@ -18,12 +21,12 @@
   },
   "safety.secretScan": {"type": "bool", "default": true, "fixed": true, "help": "skan sekretów w pre-commit"},
   "safety.guards.bash": {
-    "type": "string", "choices": ["allow", "ask", "deny"], "default": "ask", "personTighten": true,
-    "help": "guard poleceń; osoba może tylko zaostrzyć"
+    "type": "string", "choices": ["allow", "ask", "deny"], "default": "ask", "tighten": true,
+    "help": "guard poleceń; osoba może tylko zaostrzyć, organizacja wyznacza minimum"
   },
   "safety.guards.paths": {
     "type": "string", "choices": ["allow", "deny-outside-repo"], "default": "deny-outside-repo",
-    "personTighten": true, "help": "guard ścieżek; osoba może tylko zaostrzyć"
+    "tighten": true, "help": "guard ścieżek; osoba może tylko zaostrzyć, organizacja wyznacza minimum"
   },
   "locked": {"type": "list", "default": [], "projectOnly": true, "help": "klucze, których osoba nie zmienia"}
 }
