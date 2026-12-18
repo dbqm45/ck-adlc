@@ -154,7 +154,7 @@ ck module update [<nazwa>]
 - `add`: pobiera moduł, sprawdza manifest i zgodność z rdzeniem, pokazuje uprawnienia (sieć, zmienne środowiskowe) i prosi o zgodę, robi audyt skilli, kopiuje do `.ck-adlc/modules/<nazwa>/`, rejestruje skille i komendy, przegenerowuje adaptery, zapisuje w warstwie (`--project` → `adlc.config.json` i `adlc.lock.json`, `--me` → `.ck-adlc/me.json`).
 - `remove` modułu wymaganego przez projekt (`modules.required`) z poziomu osoby: błąd.
 - Źródła: wbudowane w pakiet (na razie żadne), ścieżka lokalna, repo git z tagiem. Lista dozwolonych źródeł w ustawieniach (`modules.sources`).
-- Moduły organizacji są we wspólnym repo `<org>/ck-modules` (katalogi `module-*`, tagi `module-<nazwa>/vX.Y.Z`): `ck module add github:<org>/ck-modules/module-sdd@module-sdd/v1.2.0`. Osobne repo modułu też działa ([ADR-0008](adr/0008-wspolne-repo-modulow.md)).
+- Moduły organizacji są we wspólnym repo `<org>/ck-adlc-modules` (katalogi `module-*`, tagi `module-<nazwa>/vX.Y.Z`): `ck module add github:<org>/ck-adlc-modules/module-sdd@module-sdd/v1.2.0`. Osobne repo modułu też działa ([ADR-0008](adr/0008-wspolne-repo-modulow.md)).
 
 ### 4.7 `ck guard`
 
@@ -389,11 +389,13 @@ Kryterium: `install` → `update` → `uninstall` na trzech przykładowych repo 
 
 ### Faza 2: moduły i namespace (1 do 2 tygodni)
 
-- [ ] `ck module list|add|remove|update`, manifest, zgodność wersji, zależności, `adlc.lock.json`, uprawnienia, audyt skilli.
-- [ ] Moduł z katalogu wspólnego repo i z osobnego repo (ADR-0008): pobieranie tagu i katalogu z `orgsource`, `modules.sources` ze ścieżką, wydanie jednego modułu w `scripts/release.py`.
-- [ ] Namespace `ck-`, widoczność skilli, wykrywanie kolizji nazw komend i agentów.
-- [ ] Neutralny format agentów: parser, walidacja, audyt, mapowanie `capabilities`.
-- [ ] `module-hello` jako moduł testowy.
+- [x] `ck module list|add|remove|update|check`, manifest, zgodność wersji, zależności, `adlc.lock.json` (i `.ck-adlc/me.lock.json` dla `--me`), uprawnienia, audyt skilli ([modules.md](modules.md), `src/ck/modules.py`, `tests/test_modules.py`).
+- [x] Moduł z katalogu wspólnego repo i z osobnego repo (ADR-0008): pobieranie tagu i katalogu, `modules.sources` ze ścieżką, `update` do najnowszego tagu z prefiksem.
+- [ ] Wydanie jednego modułu w `scripts/release.py`; tag na razie tworzy człowiek.
+- [x] Namespace `ck-`, wykrywanie kolizji nazw skilli i komend (także komenda `x` wobec skilla `ck-x`).
+- [ ] Widoczność skilli (`skills.nameOnlyPrefixes`), kolizje nazw agentów.
+- [ ] Neutralny format agentów: parser, walidacja, audyt, mapowanie `capabilities` (po S7).
+- [x] `module-hello` jako moduł testowy w [ck-adlc-modules](https://github.com/dbqm45/ck-adlc-modules) (skill `ck-greeting`, `/ck:hello`; agent `ck-hello-reviewer` dojdzie z formatem agentów).
 
 Kryterium: `ck module add ./module-hello` daje `/ck:hello` w narzędziu, `remove` usuwa go bez śladu; moduł wymagany przez projekt nie da się usunąć u osoby.
 

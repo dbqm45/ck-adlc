@@ -11,7 +11,7 @@ import sys
 from pathlib import Path
 
 from ck import __version__
-from ck import config, info, lifecycle, migrations, repo, system
+from ck import adapters, config, info, lifecycle, migrations, modules, repo, system
 from ck.fsutil import JsonError
 
 EXIT_OK, EXIT_PROBLEM, EXIT_USAGE = 0, 1, 2
@@ -23,13 +23,6 @@ def _utf8_output() -> None:
         reconfigure = getattr(stream, "reconfigure", None)
         if reconfigure is not None:
             reconfigure(encoding="utf-8", errors="replace")
-
-
-def _not_yet(name: str, phase: str):
-    def run(args: argparse.Namespace) -> int:
-        print(f"ck {name}: jeszcze niezaimplementowane ({phase}).", file=sys.stderr)
-        return EXIT_USAGE
-    return run
 
 
 class Out:
@@ -345,6 +338,196 @@ def cmd_config(args: argparse.Namespace) -> int:
     return EXIT_PROBLEM if any(i.problem for i in resolved.issues) else EXIT_OK
 
 
+MODULE_USAGE = ("użycie: ck module list | add <źródło> | remove <nazwa> | update [<nazwa>] | check <katalog> "
+                "[--project | --me] [--yes] [--dry-run] [--json]")
+
+
+def _confirm(out: Out, args: argparse.Namespace, question: str, input_fn=input) -> bool:
+    """Zgoda człowieka: `--yes` albo odpowiedź w terminalu; bez terminala i bez `--yes` odmowa."""
+    if args.yes:
+        return True
+    if args.json or not (sys.stdin.isatty() and sys.stdout.isatty()):
+        out.err(f"{question} Potwierdź flagą --yes po przeczytaniu powyższego.")
+        return False
+    answer = input_fn(f"{question} [t/N] ").strip().lower()
+    return answer in ("t", "tak", "y", "yes")
+
+
+def _review(out: Out, args: argparse.Namespace, mod: modules.Module, old_pin: dict | None = None,
+            input_fn=input) -> bool:
+    """Audyt i uprawnienia przed włączeniem: `high` to odmowa, reszta wymaga zgody."""
+    findings = modules.audit(mod)
+    out.data.setdefault("audit", {})[mod.name] = [vars(f) for f in findings]
+    high = [f for f in findings if f.severity == "high"]
+    if findings:
+        out.say(f"Audyt {mod.name}:", *(f"  {f}" for f in findings))
+    if high:
+        out.err(f"{mod.name}: audyt znalazł zagrożenia (high); moduł nie zostanie włączony")
+        return False
+    perms = mod.permissions
+    asks = []
+    if perms.get("network"):
+        asks.append("łączy się z siecią (permissions.network)")
+    if perms.get("env"):
+        asks.append(f"czyta zmienne środowiskowe: {', '.join(perms['env'])}")
+    if old_pin is not None and not asks and not findings:
+        return True
+    if asks:
+        out.say(f"Uprawnienia {mod.name}:", *(f"  - {a}" for a in asks))
+    if asks or any(f.severity == "medium" for f in findings):
+        return _confirm(out, args, f"Włączyć {mod.name} {mod.version}?", input_fn)
+    return True
+
+
+def _module_summary(out: Out, root: Path, names: list[str]) -> None:
+    man = lifecycle.read_manifest(root) or {}
+    tools = man.get("adapters") or []
+    for n in names:
+        state = (man.get("modules") or {}).get(n)
+        if not state:
+            continue
+        mod = modules.cache_get(state["sha256"])
+        if mod is None:
+            continue
+        m = modules.validate(mod, n)
+        cmds = [", ".join(dict.fromkeys(adapters.invocation(t, c) for t in tools)) for c in m.commands]
+        out.say(f"  {n} {m.version}: skille {', '.join(m.skills) or '-'}"
+                + (f"; komendy {'; '.join(cmds)}" if cmds else ""))
+
+
+def cmd_module(args: argparse.Namespace, input_fn=input) -> int:
+    out = Out(args.json)
+    words = list(args.args)
+    action = words[0] if words else "list"
+    rest = words[1:]
+    out.data.update({"command": f"module {action}", "dryRun": args.dry_run})
+    if action not in ("list", "add", "remove", "update", "check") or (action in ("add", "remove", "check")
+                                                                        and len(rest) != 1) \
+            or (action in ("list",) and rest) or (action == "update" and len(rest) > 1):
+        out.err(MODULE_USAGE)
+        return out.done(EXIT_USAGE)
+    if args.project and args.me:
+        out.err("--project i --me razem nie mają sensu")
+        return out.done(EXIT_USAGE)
+    scope = "me" if args.me else "project"
+    try:
+        if action == "check":
+            return _module_check(out, Path(rest[0]))
+        root = _repo(out)
+        if root is None:
+            return out.done(EXIT_PROBLEM)
+        if action == "list":
+            data = info.module_status(root)
+            out.data.update(data)
+            if not data["modules"]:
+                out.say("Brak modułów. Dodanie: ck module add github:<właściciel>/<repo>/<katalog>@<wersja>")
+            for r in data["modules"]:
+                out.say(f"{r['name']:<24} {r['version'] or '-':<10} {r['scope'] or '-':<8} {r['state']}"
+                        + ("  [wymagany]" if r["required"] else "") + f"\n{'':<24} {r['source'] or ''}")
+            bad = [r for r in data["modules"] if r["state"] != "zainstalowany"]
+            return out.done(EXIT_PROBLEM if bad else EXIT_OK)
+        if lifecycle.read_manifest(root) is None:
+            out.err("ck-adlc nie jest zainstalowany w tym repo; najpierw ck install")
+            return out.done(EXIT_PROBLEM)
+        if action == "add":
+            return _module_add(out, args, root, rest[0], scope, input_fn)
+        if action == "remove":
+            return _module_apply(out, args, root, [(scope, rest[0], None)], f"Plan usunięcia {rest[0]}:",
+                                 f"✓ Usunięto {rest[0]}.")
+        return _module_update(out, args, root, rest[0] if rest else None, input_fn)
+    except modules.ModuleError as e:
+        out.err(str(e))
+        return out.done(EXIT_PROBLEM)
+    except lifecycle.LifecycleError as e:
+        out.err(str(e))
+        return out.done(e.code)
+    except (config.ConfigError, JsonError) as e:
+        out.err(str(e))
+        return out.done(EXIT_PROBLEM)
+
+
+def _module_check(out: Out, path: Path) -> int:
+    """Sprawdzenie katalogu modułu bez instalacji (CI repo modułów): manifest, struktura, audyt."""
+    mod = modules.validate(modules.read_dir(path), str(path))
+    findings = modules.audit(mod)
+    errors = modules.collisions([mod], {"ck-harness"})
+    out.data.update({"module": mod.name, "version": mod.version, "skills": list(mod.skills),
+                     "commands": list(mod.commands), "audit": [vars(f) for f in findings], "errors": errors,
+                     "digest": mod.digest})
+    out.say(f"{mod.name} {mod.version} ({mod.type}): skille {', '.join(mod.skills) or '-'}; "
+            f"komendy {', '.join('/ck:' + c for c in mod.commands) or '-'}", *(f"  {f}" for f in findings),
+            *(f"  ✗ {e}" for e in errors), *(f"  ⚠ {n}" for n in mod.notes))
+    bad = errors or any(f.severity == "high" for f in findings)
+    out.say("✗ moduł nie przejdzie ck module add" if bad else "✓ moduł poprawny")
+    return out.done(EXIT_PROBLEM if bad else EXIT_OK)
+
+
+def _module_add(out: Out, args: argparse.Namespace, root: Path, spec: str, scope: str, input_fn) -> int:
+    src = modules.parse_source(spec, root)
+    if scope == "project" and src.local and not modules.inside_repo(src):
+        out.err(f"{src.spec} jest poza repo: zespół go nie zobaczy. Projekt przyjmuje moduł z repo albo z github:…; "
+                "do pracy nad modułem u siebie użyj --me")
+        return out.done(EXIT_PROBLEM)
+    resolved = config.load(root)
+    entry = resolved.entries.get("modules.sources")
+    if not modules.allowed(src, entry):
+        out.err(f"źródło {src.pattern_key()} jest poza modules.sources ({', '.join(entry.value)})")
+        return out.done(EXIT_PROBLEM)
+    rev, mod = modules.fetch_source(src)
+    out.data.update({"module": mod.name, "version": mod.version, "scope": scope})
+    if not _review(out, args, mod, input_fn=input_fn):
+        return out.done(EXIT_PROBLEM)
+    pin = modules.pin_for(src, mod, rev)
+    return _module_apply(out, args, root, [(scope, mod.name, pin)], f"Plan dodania {mod.name} {mod.version}:",
+                         f"✓ Dodano {mod.name} {mod.version} ({'projekt' if scope == 'project' else 'tylko Ty'}).")
+
+
+def _module_update(out: Out, args: argparse.Namespace, root: Path, name: str | None, input_fn) -> int:
+    resolved = config.load(root)
+    pins, _missing = modules.wanted(root, resolved, info.repo_json(root / lifecycle.LOCK))
+    if name and name not in pins:
+        out.err(f"{name}: moduł nie jest włączony albo nie ma przypięcia (ck module list)")
+        return out.done(EXIT_PROBLEM)
+    changes, lines = [], []
+    for n, pin in sorted(pins.items()):
+        if name and n != name:
+            continue
+        src = modules.source_of_pin(pin, root)
+        if src.remote:
+            ref = modules.newer_ref(src)
+            spec = pin["source"].rpartition("@")[0] + f"@{ref}" if ref and "@" in pin["source"] else pin["source"]
+            src = modules.parse_source(spec, root)
+        rev, mod = modules.fetch_source(src)
+        if mod.digest == pin.get("sha256"):
+            lines.append(f"  {n} {pin.get('version')}: bez zmian")
+            continue
+        lines.append(f"  {n} {pin.get('version')} → {mod.version}")
+        if not _review(out, args, mod, old_pin=pin, input_fn=input_fn):
+            return out.done(EXIT_PROBLEM)
+        changes.append((pin.get("scope", "project"), n, modules.pin_for(src, mod, rev)))
+    out.say("Moduły:", *(lines or ["  brak przypiętych modułów"]))
+    if not changes:
+        return out.done(EXIT_OK)
+    return _module_apply(out, args, root, changes, "Plan aktualizacji modułów:", "✓ Zaktualizowano moduły.")
+
+
+def _module_apply(out: Out, args: argparse.Namespace, root: Path, changes: list, title: str, done: str) -> int:
+    result = lifecycle.run_modules(root, changes, dry=args.dry_run, sysinfo=system.detect())
+    out.plan(title, result)
+    if args.dry_run:
+        out.say("--dry-run: nic nie zapisano.")
+        return out.done(EXIT_OK)
+    out.say(done)
+    _module_summary(out, root, [n for _s, n, p in changes if p is not None])
+    man = lifecycle.read_manifest(root) or {}
+    if man.get("mode") == "shared" and any(s == "project" for s, _n, _p in changes):
+        out.say(f"Tryb zespołowy: dodaj do commita {lifecycle.CONFIG} i {lifecycle.LOCK} (ck nie commituje sam).")
+    if result.plan.conflicts:
+        out.err("pliki w konflikcie z istniejącymi zostały pominięte (wyżej); ck update --force nadpisze je po kopii")
+        return out.done(EXIT_PROBLEM)
+    return out.done(EXIT_OK)
+
+
 def build_parser() -> argparse.ArgumentParser:
     # allow_abbrev=False: skróty flag (`--s` zamiast `--self`) są wieloznaczne i utrudniają bezpieczne
     # przekazywanie argumentów dalej.
@@ -397,12 +580,17 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("--json", action="store_true")
     s.set_defaults(run=cmd_config)
 
-    s = sub.add_parser("module", allow_abbrev=False, help="moduły: list, add, remove, update")
-    s.add_argument("args", nargs="*")
-    s.add_argument("--project", action="store_true")
-    s.add_argument("--me", action="store_true")
+    s = sub.add_parser("module", allow_abbrev=False, help="moduły: list, add, remove, update, check",
+                       description="add <źródło>: github:<właściciel>/<repo>/<katalog>@<wersja> albo ścieżka; "
+                                   "remove <nazwa>; update [<nazwa>]: najnowszy tag z tym samym prefiksem; "
+                                   "check <katalog>: sprawdzenie modułu bez instalacji (CI repo modułów).")
+    s.add_argument("args", nargs="*", help="list | add <źródło> | remove <nazwa> | update [<nazwa>] | check <katalog>")
+    s.add_argument("--project", action="store_true", help="w ustawieniach projektu (domyślnie)")
+    s.add_argument("--me", action="store_true", help="tylko dla Ciebie w tym repo (.ck-adlc/me.json)")
+    s.add_argument("--yes", action="store_true", help="zgoda na uprawnienia i ostrzeżenia audytu")
+    s.add_argument("--dry-run", action="store_true")
     s.add_argument("--json", action="store_true")
-    s.set_defaults(run=_not_yet("module", "Faza 2"))
+    s.set_defaults(run=cmd_module)
 
     s = sub.add_parser("guard", allow_abbrev=False, help="sprawdzenia wołane przez hooki: secrets, bash, paths",
                        description="secrets: skan sekretów (--staged w pre-commit, --since REF w CI, albo pliki). "

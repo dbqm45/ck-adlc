@@ -24,7 +24,7 @@ from importlib import resources
 from pathlib import Path
 from typing import Callable
 
-from ck import __version__, adapters as tools, blocks, config, hooks, migrations, orgsource, repo
+from ck import __version__, adapters as tools, blocks, config, hooks, migrations, modules, orgsource, repo
 from ck.blocks import EX_BEGIN, EX_END, MD_BEGIN, MD_END
 from ck.fsutil import (JsonError, Text, TextError, dump_json, file_sha, prune_empty, read_json, read_text,
                        remove_tree, sha256, write_bytes, write_json)
@@ -173,12 +173,12 @@ LABELS = {
     "add": "+ dodany", "update": "~ zaktualizowany", "force": "! nadpisany (--force)", "remove": "- usunięty",
     "keep": "= zostawiony", "conflict": "? konflikt", "block": "~ blok ck-adlc", "unblock": "- blok ck-adlc",
     "create": "+ utworzony", "delete": "- usunięty", "exclude": "~ wpisy", "purge": "- usunięty",
-    "lock": "~ przypięcie", "hook": "~ hook git", "merge": "~ ustawienia narzędzia",
+    "lock": "~ przypięcie", "hook": "~ hook git", "merge": "~ ustawienia narzędzia", "settings": "~ ustawienia",
 }
-WRITES = ("add", "update", "force", "block", "unblock", "create", "exclude", "lock", "hook", "merge")
+WRITES = ("add", "update", "force", "block", "unblock", "create", "exclude", "lock", "hook", "merge", "settings")
 CHANGES = WRITES + ("remove", "delete", "purge")
 # Kroki, które w `install` wymuszają kopię (zmiana pliku człowieka albo pliku z poprzedniej instalacji).
-BACKUP_TRIGGERS = ("update", "force", "remove", "block", "unblock", "delete", "hook", "merge")
+BACKUP_TRIGGERS = ("update", "force", "remove", "block", "unblock", "delete", "hook", "merge", "settings", "lock")
 KEEP_ME = "zostaje me.json (--keep-config)"
 
 
@@ -244,8 +244,12 @@ def _read(path: Path) -> Text:
 
 
 def plan_apply(root: Path, *, mode: str, adapters: list[str], detected: list[str], sysinfo: SystemInfo,
-               old: dict | None, force: bool = False, org_pin: dict | None = None) -> Plan:
-    """Plan doprowadzenia repo do stanu bieżącej wersji `ck` (wspólny dla `install` i `update`)."""
+               old: dict | None, force: bool = False, org_pin: dict | None = None,
+               mods: list[tuple[modules.Module, dict]] | None = None, lock_modules: dict | None = None,
+               me_lock: dict | None = None, settings: dict[str, bytes] | None = None) -> Plan:
+    """Plan doprowadzenia repo do stanu bieżącej wersji `ck` (wspólny dla `install`, `update` i `module`).
+    `mods`: moduły z przypięciami; `lock_modules`/`me_lock`: nowe przypięcia projektu/osoby (None = bez zmian);
+    `settings`: nowa treść plików ustawień (adlc.config.json, .ck-adlc/me.json)."""
     plan = Plan(root)
     old = old or {}
     old_files: dict[str, str] = old.get("files") or {}
@@ -258,8 +262,13 @@ def plan_apply(root: Path, *, mode: str, adapters: list[str], detected: list[str
         plan.notes.append("AGENTS.md jest w gicie, a tryb jest prywatny: blok harnessu trafia do "
                           f"{LOCAL_AGENTS} (adaptery w Fazie 3 podłączą go do narzędzi).")
 
-    skills = generated_files()
-    files = {**skills, **tools.files(adapters, skills, mode)}
+    mods = mods or []
+    module_files = modules.generated([m for m, _pin in mods], CK_DIR)
+    skills = {**generated_files(), **{r: d for r, d in module_files.items() if r.startswith(".agents/")}}
+    commands = {c: spec for m, _pin in mods for c, spec in m.commands.items()}
+    files = {**skills, **module_files, **tools.files(adapters, skills, mode, commands)}
+    for m, _pin in mods:
+        plan.notes += m.notes
     if target == LOCAL_AGENTS:
         files[LOCAL_AGENTS] = blocks.make(MD_BEGIN, MD_END, agents_block()).encode("utf-8")
 
@@ -310,11 +319,23 @@ def plan_apply(root: Path, *, mode: str, adapters: list[str], detected: list[str
         raise LifecycleError(f"{AGENTS}: {e}") from None
 
     # Ustawienia projektu i lock: zapamiętujemy sumę z chwili utworzenia, żeby `uninstall` nie skasował zmian zespołu.
+    settings = settings or {}
     if not (root / CONFIG).exists():
-        data = dump_json(DEFAULT_PROJECT)
+        data = settings.pop(CONFIG, None) or dump_json(DEFAULT_PROJECT)
         plan.add("create", CONFIG, data=data)
         created["config"] = sha256(data)
-    _plan_lock(plan, root, mode, created, org_pin)
+    for rel, data in sorted(settings.items()):
+        if file_sha(root / rel) != sha256(data):
+            plan.add("settings" if (root / rel).exists() else "create", rel, data=data)
+    _plan_lock(plan, root, mode, created, org_pin, lock_modules)
+    if me_lock is not None:
+        cur = root / modules.ME_LOCK
+        if me_lock.get("modules"):
+            data = dump_json(me_lock)
+            if file_sha(cur) != sha256(data):
+                plan.add("lock", modules.ME_LOCK, "moduły osoby", data=data)
+        elif cur.exists():
+            plan.add("delete", modules.ME_LOCK, "brak modułów osoby")
 
     hook_info = _plan_hook(plan, root, mode, old.get("hook") or {})
     merges = _plan_merges(plan, root, mode, adapters, old)
@@ -368,6 +389,8 @@ def plan_apply(root: Path, *, mode: str, adapters: list[str], detected: list[str
         "hook": hook_info,
         "merges": merges,
         "pointers": pointers,
+        "modules": {m.name: {"version": m.version, "sha256": m.digest, "source": pin.get("source"),
+                             "scope": pin.get("scope", "project")} for m, pin in mods},
         "created": created,
         "exclude": entries,
         "files": new_files,
@@ -377,7 +400,8 @@ def plan_apply(root: Path, *, mode: str, adapters: list[str], detected: list[str
     return plan
 
 
-def _plan_lock(plan: Plan, root: Path, mode: str, created: dict, org_pin: dict | None) -> None:
+def _plan_lock(plan: Plan, root: Path, mode: str, created: dict, org_pin: dict | None,
+               lock_modules: dict | None = None) -> None:
     """`adlc.lock.json`: w trybie zespołowym zawsze; w prywatnym, gdy trzeba przypiąć politykę z innego repo.
     Przypięcie polityki (`org`) jest aktualizowane albo usuwane, gdy `extends` nie wskazuje już źródła zdalnego."""
     path = root / LOCK
@@ -391,7 +415,9 @@ def _plan_lock(plan: Plan, root: Path, mode: str, created: dict, org_pin: dict |
         lock["org"] = org_pin
     elif "org" in lock and not orgsource.is_remote(project.get("extends") if isinstance(project, dict) else None):
         del lock["org"]
-    needed = mode == "shared" or "org" in lock
+    if lock_modules is not None:
+        lock["modules"] = {k: {f: v for f, v in pin.items() if f != "scope"} for k, pin in sorted(lock_modules.items())}
+    needed = mode == "shared" or "org" in lock or bool(lock.get("modules"))
     if current is None:
         if needed:
             plan.add("create", LOCK, data=dump_json(lock))
@@ -737,7 +763,7 @@ def _purge(ck_dir: Path, keep: bool) -> None:
     if not ck_dir.is_dir():
         return
     for child in ck_dir.iterdir():
-        if keep and child.name == "me.json":
+        if keep and child.name in ("me.json", "me.lock.json"):
             continue
         if child.is_dir():
             remove_tree(child)
@@ -803,6 +829,37 @@ class Result:
     done: bool = False
 
 
+def load_modules(root: Path, resolved: config.Resolved | None = None, lock: dict | None = None,
+                 me_lock: dict | None = None, fetch: bool = True) -> tuple[list[tuple[modules.Module, dict]], list[str]]:
+    """Moduły włączone w ustawieniach, z treścią według przypięć. Błąd modułu zatrzymuje całą operację
+    (LifecycleError), żeby `update` nie usunął plików modułu, którego akurat nie da się pobrać."""
+    try:
+        resolved = resolved or config.load(root)
+        if lock is None:
+            lock = read_json(root / LOCK, {}) or {}
+    except JsonError as e:
+        raise LifecycleError(str(e)) from None
+    pins, missing = modules.wanted(root, resolved, lock if isinstance(lock, dict) else {}, me_lock)
+    notes = [f"moduł {n} jest włączony w ustawieniach, ale nie ma przypięcia źródła; "
+             f"ck module add <źródło> albo usuń go z modules.enabled" for n in missing]
+    out: list[tuple[modules.Module, dict]] = []
+    entry = resolved.entries.get("modules.sources")
+    for name, pin in sorted(pins.items()):
+        try:
+            src = modules.source_of_pin(pin, root)
+            if not modules.allowed(src, entry):
+                raise modules.ModuleError(f"{name}: źródło {pin.get('source')} jest poza modules.sources "
+                                          f"({', '.join(entry.value)}); usuń moduł albo zmień źródło")
+            out.append((modules.load(root, name, pin, fetch=fetch), pin))
+        except modules.ModuleError as e:
+            raise LifecycleError(str(e)) from None
+    core = {rel.split("/")[2] for rel in generated_files()}
+    errors = modules.collisions([m for m, _ in out], core)
+    if errors:
+        raise LifecycleError("moduły w konflikcie:\n" + "\n".join(f"  - {e}" for e in errors))
+    return out, notes
+
+
 def _guard_org(root: Path, detach: bool) -> None:
     """Odłączenie polityki z repo organizacji tylko jawnie (`--detach-org`); zmiana i tak idzie do review."""
     try:
@@ -822,8 +879,10 @@ def run_install(root: Path, *, mode: str, adapters: list[str], detected: list[st
         old = read_manifest(root)
         _guard_org(root, detach_org)
         org = orgsource.resolve_for(root, refresh=False)
+        mods, mod_notes = load_modules(root)
         plan = plan_apply(root, mode=mode, adapters=adapters, detected=detected, sysinfo=sysinfo, old=old,
-                          force=force, org_pin=org.pin)
+                          force=force, org_pin=org.pin, mods=mods)
+        plan.notes += mod_notes
         if dry:
             return Result(plan, notes=org.notes)
         preflight(plan, command)
@@ -847,16 +906,18 @@ def run_update(root: Path, *, force: bool, dry: bool, sysinfo: SystemInfo, detec
             raise LifecycleError("ck-adlc nie jest zainstalowany w tym repo; najpierw ck install")
         _guard_org(root, detach_org)
         org = orgsource.resolve_for(root, refresh=True)
+        mods, mod_notes = load_modules(root)
         kw = dict(mode=old.get("mode", "private"), adapters=old.get("adapters") or ["claude"],
-                  detected=detected, sysinfo=sysinfo, force=force, org_pin=org.pin)
+                  detected=detected, sysinfo=sysinfo, force=force, org_pin=org.pin, mods=mods)
         plan = plan_apply(root, old=old, **kw)
+        plan.notes += mod_notes
         from_v = old.get("version", "0.0.0")
         if dry:
             notes = [f"migracja {v}: {d} (--dry-run: nie uruchomiona)"
                      for v, d, _fn in migrations.pending(from_v, __version__)]
             return Result(plan, notes=org.notes + notes)
         preflight(plan, command)
-        rels = sorted(set(old.get("files") or {}) | {AGENTS, CONFIG, LOCK, config.ME_FILE}
+        rels = sorted(set(old.get("files") or {}) | {AGENTS, CONFIG, LOCK, config.ME_FILE, modules.ME_LOCK}
                       | {m.rel for m in tools.merges()} | set(tools.POINTER_FILES))
         saved = snapshot(root, rels, from_v)
         notes = migrations.run(root, from_v, __version__, False)
@@ -872,6 +933,95 @@ def run_update(root: Path, *, force: bool, dry: bool, sysinfo: SystemInfo, detec
         else:
             record_added(saved, plan)
         return Result(plan, saved, notes, True)
+
+
+SCOPES = {"project": config.PROJECT, "me": config.PERSON_REPO}
+
+
+def run_modules(root: Path, changes: list[tuple[str, str, dict | None]], *, dry: bool, sysinfo: SystemInfo,
+                command: str = "ck module") -> Result:
+    """Włączenie, zmiana przypięcia albo wyłączenie modułów: `changes` to (zakres `project`|`me`, nazwa,
+    przypięcie albo None = usuń). Ustawienia, przypięcia i pliki zmieniają się jednym planem z kopią."""
+    with exclusive(root):
+        old = read_manifest(root)
+        if old is None:
+            raise LifecycleError("ck-adlc nie jest zainstalowany w tym repo; najpierw ck install")
+        _guard_org(root, False)
+        try:
+            project = read_json(root / CONFIG, {}) or {}
+            lock = read_json(root / LOCK, {}) or {}
+            me = read_json(root / config.ME_FILE, {}) or {}
+        except JsonError as e:
+            raise LifecycleError(str(e)) from None
+        me_lock = modules.read_me_lock(root)
+        lock = dict(lock) if isinstance(lock, dict) else dict(DEFAULT_LOCK)
+        lock_mods = dict(lock.get("modules") or {})
+        me_mods = dict(me_lock.get("modules") or {})
+        data = {"project": project, "me": me}
+        pins = {"project": lock_mods, "me": me_mods}
+        touched: set[str] = set()
+        for scope, name, pin in changes:
+            enabled = config.get_path(data[scope], "modules.enabled")
+            enabled = list(enabled) if isinstance(enabled, list) else []
+            if pin is None:
+                enabled = [x for x in enabled if x != name]
+                pins[scope].pop(name, None)
+            else:
+                if name not in enabled:
+                    enabled.append(name)
+                pins[scope][name] = {k: v for k, v in pin.items() if k != "scope"}
+            config.set_path(data[scope], "modules.enabled", enabled)
+            touched.add(scope)
+        resolved = None
+        try:
+            for scope in sorted(touched):
+                resolved = config.trial(root, SCOPES[scope], "modules.enabled",
+                                        config.get_path(data[scope], "modules.enabled"))
+            if len(touched) > 1:
+                resolved = None          # dwie warstwy naraz: końcowy stan liczymy po zapisie obu (niżej)
+        except config.ConfigError as e:
+            raise LifecycleError(f"ustawienia nie przyjmą tej zmiany: {e}") from None
+        if resolved is None:
+            layers, issues, org_info = config.load_layers(root)
+            for lay in layers:
+                if lay.name == config.PROJECT and "project" in touched:
+                    lay.data = data["project"]
+                if lay.name == config.PERSON_REPO and "me" in touched:
+                    lay.data = data["me"]
+            resolved = config.resolve(layers, issues=issues, org=org_info)
+        removed = [n for _s, n, p in changes if p is None]
+        still, _missing = modules.wanted(root, resolved, {"modules": lock_mods}, {"modules": me_mods})
+        for n in removed:
+            if n in (resolved.value("modules.required") or []):
+                raise LifecycleError(f"{n} jest wymagany (modules.required w ustawieniach projektu albo organizacji); "
+                                     "nie da się go wyłączyć")
+            layer = next((lay for lay, names in modules.enabled_by_layer(resolved).items() if n in names), None)
+            if layer:
+                raise LifecycleError(f"{n} jest nadal włączony w warstwie {layer}; usuń go tam "
+                                     f"(ck module remove {n} {'--me' if layer != config.PROJECT else '--project'})")
+            if n in still:
+                raise LifecycleError(f"{n} nadal ma przypięcie i jest włączony")
+        mods, mod_notes = load_modules(root, resolved, {"modules": lock_mods}, {"modules": me_mods})
+        org = orgsource.resolve_for(root, refresh=False)
+        settings = {}
+        if "project" in touched:
+            settings[CONFIG] = dump_json(data["project"])
+        if "me" in touched:
+            settings[config.ME_FILE] = dump_json(data["me"])
+        plan = plan_apply(root, mode=old.get("mode", "private"), adapters=old.get("adapters") or ["claude"],
+                          detected=old.get("detected") or [], sysinfo=sysinfo, old=old, org_pin=org.pin,
+                          mods=mods, lock_modules=lock_mods if "project" in touched else None,
+                          me_lock={**me_lock, "modules": me_mods} if "me" in touched else None, settings=settings)
+        plan.notes += mod_notes
+        if dry:
+            return Result(plan, notes=org.notes)
+        preflight(plan, command)
+        rels = sorted({s.rel for s in plan.steps if s.op in BACKUP_TRIGGERS and s.path is None}
+                      | {CONFIG, LOCK, config.ME_FILE, modules.ME_LOCK})
+        saved = snapshot(root, rels, old.get("version", __version__))
+        execute(plan)
+        record_added(saved, plan)
+        return Result(plan, saved, org.notes, True)
 
 
 def run_rollback(root: Path) -> list[str]:
@@ -931,8 +1081,10 @@ def plan_uninstall(root: Path, old: dict, keep_config: bool) -> Plan:
             plan.add("delete", rel, "utworzony przez ck" + (", bez zmian" if key == "config" else ""))
         else:
             plan.add("keep", rel, "zmieniony od instalacji (ustawienia projektu); usuń sam, jeśli niepotrzebny")
-    if keep_config and (root / config.ME_FILE).is_file():
-        kept_entries.insert(0, "/" + config.ME_FILE)
+    if keep_config:
+        for rel in (modules.ME_LOCK, config.ME_FILE):
+            if (root / rel).is_file():
+                kept_entries.insert(0, "/" + rel)
     _plan_exclude(plan, root, kept_entries)
     if (root / CK_DIR).exists():
         plan.add("purge", CK_DIR + "/", KEEP_ME if keep_config else "")

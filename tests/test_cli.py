@@ -42,10 +42,10 @@ class CliTest(unittest.TestCase):
             data = json.loads(run_ck("info", "--json", cwd=d).stdout)
             self.assertEqual(Path(data["repo"]).resolve(), Path(d).resolve())
 
-    def test_unimplemented_commands_fail_with_usage_code(self):
-        r = run_ck("module", "list")
+    def test_module_usage_errors(self):
+        r = run_ck("module", "nieznana")
         self.assertEqual(r.returncode, 2)
-        self.assertIn("niezaimplementowane", r.stderr)
+        self.assertIn("użycie: ck module", r.stderr)
 
     def test_guard_without_hook_input_denies(self):
         r = run_ck("guard", "bash")                      # stdin pusty: guard zamyka się, nie przepuszcza

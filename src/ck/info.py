@@ -5,8 +5,8 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from ck import __version__, adapters as tools, blocks, config, hooks, lifecycle, migrations, repo, system
-from ck.fsutil import JsonError, TextError, file_sha, read_text
+from ck import __version__, adapters as tools, blocks, config, hooks, lifecycle, migrations, modules, repo, system
+from ck.fsutil import JsonError, TextError, file_sha, read_json, read_text
 
 
 def diagnose(root: Path | None, sysinfo: system.SystemInfo | None = None) -> dict:
@@ -94,11 +94,19 @@ def diagnose(root: Path | None, sysinfo: system.SystemInfo | None = None) -> dic
     if resolved is not None:
         enabled = resolved.value("modules.enabled")
         required = resolved.value("modules.required")
-        installed = sorted(p.name for p in (root / lifecycle.CK_DIR / "modules").glob("*") if p.is_dir())
-        data["modules"] = {"enabled": enabled, "required": required, "installed": installed}
-        lacking = [m for m in required if m not in installed]
+        installed = sorted(manifest.get("modules") or {})
+        status = module_status(root, resolved)["modules"]
+        data["modules"] = {"enabled": enabled, "required": required, "installed": installed, "status": status}
+        for r in status:
+            if r["state"] == "zainstalowany":
+                continue
+            msg = f"moduł {r['name']}: {r['state']}"
+            if r["state"] == "brak źródła":
+                msg += "; ck module add <źródło>"
+            (problems if r["required"] or r["state"] == "brak źródła" else warnings).append(msg)
+        lacking = [m for m in required if m not in installed and not any(r["name"] == m for r in status)]
         if lacking:
-            problems.append(f"brak modułów wymaganych przez projekt: {', '.join(lacking)} (ck module add, Faza 2)")
+            problems.append(f"brak modułów wymaganych przez projekt: {', '.join(lacking)} (ck module add)")
     checks = tools.trust(root, data["adapters"])
     data["trust"] = {t.adapter: t.state for t in checks}
     for t in checks:
@@ -119,6 +127,35 @@ def diagnose(root: Path | None, sysinfo: system.SystemInfo | None = None) -> dic
         else:
             problems.append(f"brak skanu sekretów w hooku {label} (safety.secretScan); uruchom ck update")
     return data
+
+
+def module_status(root: Path, resolved: config.Resolved | None = None) -> dict:
+    """Stan modułów: włączone, przypięte, zainstalowane (z manifestu) i rozjazdy między nimi."""
+    resolved = resolved or config.load(root)
+    lock = repo_json(root / lifecycle.LOCK)
+    pins, missing = modules.wanted(root, resolved, lock)
+    man = lifecycle.read_manifest(root) or {}
+    installed = man.get("modules") or {}
+    rows = []
+    for name in sorted(set(pins) | set(installed) | set(missing)):
+        pin, inst = pins.get(name), installed.get(name)
+        state = ("brak źródła" if name in missing else "do instalacji (ck update)" if pin and not inst
+                 else "do usunięcia (ck update)" if inst and not pin
+                 else "nieaktualny (ck update)" if pin.get("sha256") != inst.get("sha256") else "zainstalowany")
+        rows.append({"name": name, "version": (pin or inst or {}).get("version"),
+                     "scope": (pin or inst or {}).get("scope"), "source": (pin or inst or {}).get("source"),
+                     "required": name in (resolved.value("modules.required") or []), "state": state})
+    return {"modules": rows}
+
+
+def repo_json(path: Path) -> dict:
+    try:
+        data = read_json(path, {}) or {}
+    except JsonError:
+        return {}
+    return data if isinstance(data, dict) else {}
+
+
 
 
 def render(data: dict) -> list[str]:
@@ -147,7 +184,9 @@ def render(data: dict) -> list[str]:
         out.append(f"pre-commit: {pc.get('path')} " + ("skan sekretów" if pc.get("secretScan") else "BRAK skanu sekretów"))
         m = data.get("modules")
         if m:
-            out.append(f"moduły:   włączone {m['enabled'] or '-'}, wymagane {m['required'] or '-'}")
+            rows = [f"{r['name']} {r['version'] or ''}".strip() + ("" if r["state"] == "zainstalowany" else f" ({r['state']})")
+                    for r in m.get("status") or []]
+            out.append(f"moduły:   {', '.join(rows) or '-'}" + (f"; wymagane {', '.join(m['required'])}" if m["required"] else ""))
     c = data.get("config")
     if c:
         src = ", ".join(f"{k} {v}" for k, v in c["sources"].items())

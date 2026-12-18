@@ -475,23 +475,33 @@ def target_path(root: Path | None, layer: str) -> Path:
     return root / (PROJECT_FILE if layer == PROJECT else ME_FILE)
 
 
+def trial(root: Path | None, layer: str, key: str, value) -> Resolved:
+    """Ustawienia po próbnym zapisie `key = value` w warstwie `layer`; naruszenie reguł tej warstwy to ConfigError."""
+    sch = schema()
+    if key not in sch:
+        raise ConfigError(f"nieznany klucz {key!r}; znane: {', '.join(sch)}")
+    if sch[key].get("fixed"):
+        raise ConfigError(f"{key} to klucz stały rdzenia (minimum bezpieczeństwa); nie ma wyłącznika")
+    layers, load_issues, org = load_layers(root)
+    trial_layers = copy.deepcopy(layers)
+    target = next(lay for lay in trial_layers if lay.name == layer)
+    set_path(target.data, key, value)
+    resolved = resolve(trial_layers, sch, list(load_issues), org)
+    for i in resolved.issues:
+        if i.layer == layer and (i.key == key or i.key.startswith(key + ".")):
+            raise ConfigError(f"{i.key}: {i.message}")
+    return resolved
+
+
 def set_value(root: Path | None, key: str, raw: str, layer: str) -> Path:
     """Zapis do warstwy po próbnym scaleniu: te same reguły co przy odczycie, więc `set` odrzuca dokładnie to,
     co `ck config` i `ck info` zgłosiłyby jako naruszenie albo pominięcie."""
     sch = schema()
     if key not in sch:
         raise ConfigError(f"nieznany klucz {key!r}; znane: {', '.join(sch)}")
-    if sch[key].get("fixed"):
-        raise ConfigError(f"{key} to klucz stały rdzenia (minimum bezpieczeństwa); nie ma wyłącznika")
     path = target_path(root, layer)
     value = parse_value(sch[key], raw)
-    layers, load_issues, org = load_layers(root)
-    trial = copy.deepcopy(layers)
-    target = next(lay for lay in trial if lay.name == layer)
-    set_path(target.data, key, value)
-    for i in resolve(trial, sch, load_issues, org).issues:
-        if i.layer == layer and (i.key == key or i.key.startswith(key + ".")):
-            raise ConfigError(f"{i.key}: {i.message}")
+    trial(root, layer, key, value)
     data = read_json(path, {})
     set_path(data, key, value)
     write_json(path, data)

@@ -10,14 +10,14 @@ odwołanie `github:właściciel/repo/ścieżka@wersja` (ADR-0006) wskazuje już 
 
 ## Decyzja
 
-1. **Moduły organizacji są w jednym repo** `<org>/ck-modules`, każdy w katalogu `module-<nazwa>/`.
+1. **Moduły organizacji są w jednym repo** `<org>/ck-adlc-modules`, każdy w katalogu `module-<nazwa>/`.
 2. **Wersje per moduł**: tagi `module-<nazwa>/vX.Y.Z` i `CHANGELOG.md` w katalogu modułu. Wydanie jednego modułu
    nie zmienia wersji pozostałych; skrypt wydań dostaje tryb dla jednego katalogu.
-3. **Odwołanie**: `ck module add github:<org>/ck-modules/module-sdd@module-sdd/v1.2.0`, a w `adlc.lock.json`
+3. **Odwołanie**: `ck module add github:<org>/ck-adlc-modules/module-sdd@module-sdd/v1.2.0`, a w `adlc.lock.json`
    przypięty commit i suma treści katalogu (jak przy polityce organizacji).
 4. **`ck module add` obsługuje oba układy**: katalog we wspólnym repo i osobne repo (moduły zespołów i zewnętrzne).
 5. **`modules.sources` dopasowuje także ścieżkę w repo**: `git:github.com/<org>/*` obejmuje całą organizację,
-   `git:github.com/<org>/ck-modules/*` tylko wspólne repo.
+   `git:github.com/<org>/ck-adlc-modules/*` tylko wspólne repo.
 6. **Polityka organizacji zostaje w osobnym repo** (`<org>/ck-adlc-policy`): inni właściciele, inny rytm zmian,
    a `ck info --require-org` sprawdza dokładnie repo i plik.
 

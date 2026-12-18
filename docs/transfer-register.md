@@ -13,8 +13,8 @@ Status: `zaplanowane` → `w toku` (PR) → `przeniesione` (data, PR) albo `odrz
 | T3 | odinstalowanie | `core/factory/uninstall.py` | `ck uninstall` | 1 | | przeniesione 18 gru 2026 (`plan_uninstall`; od Fazy 3 także scalone ustawienia narzędzi, przywracane co do bajtu) | |
 | T4 | diagnoza | `core/factory/check.py`, `hooks_status.py` | `ck info` | 1 | hooki tylko Claude | w toku: `src/ck/info.py` (dryf, tryb, system, ustawienia, moduły wymagane); stan hooka `pre-commit` i zaufanie folderu w narzędziach od Fazy 3 | |
 | T5 | warstwy ustawień | `core/factory/packs.py`, `test_config_layers.py` | `ck config` | 1 | YAML → JSON; 6 warstw → 3 | przeniesione 18 gru 2026 (`src/ck/config.py`, `schema.json`, `tests/test_config.py`) | |
-| T6 | format paczki | `pack.yaml`, `PUBLIC_API.md` | `ck-module.json` (wzór) | 2 | | zaplanowane | |
-| T7 | audyt skilli | `core/factory/skill_audit.py`, `SKILL_SECURITY.md` | `ck module add` | 2 | nazwy narzędzi Claude w regułach | zaplanowane | |
+| T6 | format paczki | `pack.yaml`, `PUBLIC_API.md` | `ck-module.json` (wzór) | 2 | | przeniesione 18 gru 2026 (`src/ck/modules.py` `validate`, `docs/modules.md`; bez `PUBLIC_API.md`) | |
+| T7 | audyt skilli | `core/factory/skill_audit.py`, `SKILL_SECURITY.md` | `ck module add` | 2 | nazwy narzędzi Claude w regułach | przeniesione 18 gru 2026 (`modules.audit`: wzorce high/medium bez poziomu provenance, rejestru werdyktów i `audit-ok`) | |
 | T8 | widoczność skilli | `docs/inactive-skills.md`, `skill_visibility` | namespace | 2 | `disable-model-invocation` tylko tam, gdzie narzędzie wspiera | zaplanowane | |
 | T9 | skan sekretów, guardy | `core/hooks/scan_secrets.py`, `guard_bash.py`, `guard_paths.py` | `ck guard` | 3 | format wejścia hooka Claude → cztery formaty (plan 10.1) | przeniesione 18 gru 2026 (`src/ck/secrets.py`, `guard.py`, `hooks.py`; skan linii dodanych w `pre-commit` zamiast PostToolUse; bez TDD, serwerów deweloperskich, izolacji i wyroczni zadań `tf`; podpięcie w narzędziach przez adaptery, `docs/adapters.md`) | |
 | T10 | fakty o repo | `core/factory/facts.py`, `profile.py`, `repo_init.py` | `ck init --facts`, `/ck:init` | 4 | | zaplanowane | |

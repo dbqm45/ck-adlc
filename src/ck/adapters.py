@@ -67,9 +67,10 @@ def _toml_str(text: str) -> str:
     return '"""\n' + text.replace("\\", "\\\\").replace('"""', '\\"""') + '"""'
 
 
-def command_files(adapter: str) -> dict[str, bytes]:
+def command_files(adapter: str, extra: dict[str, tuple[dict, str]] | None = None) -> dict[str, bytes]:
+    """Komendy rdzenia i modułów (`extra`: nazwa → (frontmatter, treść)) w formacie narzędzia."""
     out: dict[str, str] = {}
-    tpl = command_templates()
+    tpl = {**command_templates(), **(extra or {})}
     names = list(tpl)
     for name, (meta, body) in tpl.items():
         text = render(adapter, body, names)
@@ -92,11 +93,12 @@ def command_files(adapter: str) -> dict[str, bytes]:
     return {k: v.encode("utf-8") for k, v in out.items()}
 
 
-def files(adapters: list[str], skills: dict[str, bytes], mode: str) -> dict[str, bytes]:
-    """Zwykłe pliki generowane dla adapterów (ścieżki względne)."""
+def files(adapters: list[str], skills: dict[str, bytes], mode: str,
+          commands: dict[str, tuple[dict, str]] | None = None) -> dict[str, bytes]:
+    """Zwykłe pliki generowane dla adapterów (ścieżki względne); `commands` to komendy modułów."""
     out: dict[str, bytes] = {}
     for a in adapters:
-        out.update(command_files(a))
+        out.update(command_files(a, commands))
     if "claude" in adapters:                         # Claude Code nie czyta .agents/skills (S1, plan 10.1 zasada 1)
         for rel, data in skills.items():
             out[".claude/" + rel[len(".agents/"):]] = data

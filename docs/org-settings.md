@@ -236,9 +236,9 @@ Poświadczenia gita w CI muszą mieć dostęp do repo polityki, jeśli jest pryw
 | --- | --- | --- | --- | --- | --- | --- |
 | `adapters` | lista: `claude`, `codex`, `gemini`, `copilot` | `["claude"]` | | wszyscy | narzędzia agentowe, dla których `ck` generuje pliki | zapis w manifeście teraz; pliki narzędzi w Fazie 3 |
 | `language` | tekst | `"pl"` | | wszyscy | język odpowiedzi w komendach `/ck*` | Faza 4 |
-| `modules.enabled` | lista nazw modułów | `[]` | | wszyscy | włączone moduły | Faza 2 |
-| `modules.required` | lista nazw modułów | `[]` | `projectOnly`, `grow` | organizacja, projekt | moduły, których osoba nie wyłączy; `ck info` zgłasza brakujące | sprawdzanie w `ck info` teraz; instalacja modułów w Fazie 2 |
-| `modules.sources` | lista wzorców źródeł | `["git:github.com/circlek-global/*"]` | `narrow` | wszyscy | skąd wolno instalować moduły; wzorzec obejmuje też ścieżkę w repo, np. `git:github.com/<org>/ck-modules/*` tylko dla wspólnego repo modułów ([ADR-0008](adr/0008-wspolne-repo-modulow.md)) | Faza 2 |
+| `modules.enabled` | lista nazw modułów | `[]` | | wszyscy | włączone moduły (`ck module add` dopisuje) | działa ([modules.md](modules.md)) |
+| `modules.required` | lista nazw modułów | `[]` | `projectOnly`, `grow` | organizacja, projekt | moduły, których osoba nie wyłączy; `ck info` zgłasza brakujące | działa |
+| `modules.sources` | lista wzorców źródeł | `["git:github.com/circlek-global/*"]` | `narrow` | wszyscy | skąd wolno instalować moduły; wzorzec obejmuje też ścieżkę w repo, np. `git:github.com/<org>/ck-adlc-modules/*` tylko dla wspólnego repo modułów ([ADR-0008](adr/0008-wspolne-repo-modulow.md)); ścieżka lokalna to `path:…` | działa |
 | `skills.nameOnlyPrefixes` | lista prefiksów | `[]` | | wszyscy | skille widoczne dla modelu tylko z nazwy (bez opisu w katalogu) | Faza 2 |
 | `models.tiers` | obiekt `{adapter: {fast, std, deep}}` | `{}` | części można zablokować | wszyscy | które modele odpowiadają poziomom `fast`, `std`, `deep` w każdym narzędziu | Faza 3 |
 | `models.allowed` | lista wzorców nazw modeli | `["*"]` | `narrow` | wszyscy | dozwolone modele (np. tylko zatwierdzeni dostawcy) | Faza 3 |
@@ -250,7 +250,7 @@ Poświadczenia gita w CI muszą mieć dostęp do repo polityki, jeśli jest pryw
 
 "Działa od" mówi, kiedy klucz zaczyna sterować zachowaniem. Wszystkie klucze już dziś są sprawdzane (typ, reguły, blokady) i widoczne w `ck config`, więc politykę można przygotować wcześniej.
 
-Klucz spoza tej tabeli to ostrzeżenie `nieznany klucz (pomijam)`. Moduły (Faza 2) dołożą własne klucze przez swój schemat.
+Klucz spoza tej tabeli to ostrzeżenie `nieznany klucz (pomijam)`. Moduły dołożą własne klucze przez swój schemat (`provides.config`, jeszcze nieczytane).
 
 ## 6. Diagnoza
 

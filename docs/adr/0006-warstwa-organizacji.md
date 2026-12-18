@@ -35,7 +35,7 @@ minimum guardów), a które nie spowalniają codziennej pracy.
    commita, istniejące poświadczenia; adres z `CK_GIT_BASE`, domyślnie GitHub), kopia w `~/.ck-adlc/cache/org/`,
    przypięcie `{extends, commit, sha256}` w `adlc.lock.json`. `ck install` honoruje przypięcie (pobiera przypięty
    commit, gdy brak kopii), `ck update` sprawdza wersję ponownie i pokazuje różnice. Błąd sieci nie przerywa komendy. Komendy i guardy czytają tylko kopię lokalną: działają offline i nie zwalniają pracy.
-   Pobieranie z gita, cache i lock są wspólne z modułami (Faza 2).
+   Moduły (Faza 2) używają tego samego zapisu źródła, `CK_GIT_BASE` i locka; katalog pobierają przez `src/ck/modules.py`.
 7. **Ochrona polityki zdalnej.** Plik w repo zostaje edytowalny (tryb przygotowania). Polityka `github:` jest
    jednokierunkowa: gdy lock ją przypina, a `extends` jej nie wskazuje (plik w repo, inne repo, brak), obowiązuje
    dalej przypięta polityka, `ck info` zgłasza problem `org-detached`, a `install`/`update` odmawiają bez
