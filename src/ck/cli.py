@@ -113,7 +113,7 @@ def cmd_install(args: argparse.Namespace, input_fn=input, interactive: bool | No
         out.data.update({"command": "install", "version": __version__, "mode": mode, "os": sysinfo.os,
                          "adapters": adapters, "dryRun": args.dry_run})
         result = lifecycle.run_install(root, mode=mode, adapters=adapters, detected=detected, sysinfo=sysinfo,
-                                       force=args.force, dry=args.dry_run)
+                                       force=args.force, dry=args.dry_run, detach_org=getattr(args, "detach_org", False))
     except lifecycle.LifecycleError as e:
         out.err(str(e))
         return out.done(e.code)
@@ -173,7 +173,8 @@ def cmd_update(args: argparse.Namespace) -> int:
         if ck and not args.dry_run:
             # Pliki w repo odświeża już nowa wersja (ten proces to jeszcze stara). Strażnik w środowisku
             # gwarantuje, że proces potomny nie zaktualizuje pakietu drugi raz.
-            child = ["update"] + (["--force"] if args.force else []) + (["--json"] if args.json else [])
+            child = ["update"] + (["--force"] if args.force else []) + (["--json"] if args.json else []) \
+                + (["--detach-org"] if getattr(args, "detach_org", False) else [])
             return subprocess.run([ck, *child], check=False, env={**os.environ, SELF_GUARD: "1"}).returncode
     root = _repo(out)
     if root is None:
@@ -190,7 +191,7 @@ def cmd_update(args: argparse.Namespace) -> int:
             return out.done(EXIT_OK)
         old = lifecycle.read_manifest(root)
         result = lifecycle.run_update(root, force=args.force, dry=args.dry_run, sysinfo=system.detect(),
-                                      detected=lifecycle.detect_tools(root))
+                                      detected=lifecycle.detect_tools(root), detach_org=getattr(args, "detach_org", False))
     except lifecycle.LifecycleError as e:
         out.err(str(e))
         return out.done(e.code)
@@ -229,7 +230,16 @@ def cmd_uninstall(args: argparse.Namespace) -> int:
 
 
 def cmd_info(args: argparse.Namespace) -> int:
-    data = info.diagnose(repo.git_root())
+    root = repo.git_root()
+    data = info.diagnose(root)
+    if (args.verify_org or args.require_org) and root is not None:
+        from ck import orgsource
+        check = orgsource.verify(root, args.require_org)
+        data["problems"] += check.problems
+        data["warnings"] += check.warnings
+        data["orgVerified"] = not check.problems
+    elif args.require_org:
+        data["problems"].append("--require-org: to nie jest repozytorium git")
     if args.json:
         print(json.dumps(data, ensure_ascii=False, indent=2))
     else:
@@ -315,6 +325,8 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("--force", action="store_true", help="nadpisuje pliki w konflikcie (po kopii)")
     s.add_argument("--dry-run", action="store_true")
     s.add_argument("--json", action="store_true", help="wynik jako JSON, bez pytań")
+    s.add_argument("--detach-org", action="store_true",
+                   help="pozwala odłączyć albo przenieść politykę z repo organizacji (zmiana do zatwierdzenia)")
     s.set_defaults(run=cmd_install)
 
     s = sub.add_parser("update", allow_abbrev=False, help="odświeża pliki harnessu (kopia zapasowa, rollback)")
@@ -323,10 +335,16 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("--force", action="store_true")
     s.add_argument("--dry-run", action="store_true")
     s.add_argument("--json", action="store_true")
+    s.add_argument("--detach-org", action="store_true",
+                   help="pozwala odłączyć albo przenieść politykę z repo organizacji (zmiana do zatwierdzenia)")
     s.set_defaults(run=cmd_update)
 
     s = sub.add_parser("info", allow_abbrev=False, help="diagnoza: wersja, system, instalacja, dryf, ustawienia")
     s.add_argument("--json", action="store_true")
+    s.add_argument("--verify-org", action="store_true",
+                   help="(CI, sieć) sprawdza przypięcie polityki organizacji z jej repo")
+    s.add_argument("--require-org", metavar="github:WŁAŚCICIEL/REPO/PLIK[@WERSJA]",
+                   help="(CI organizacji, sieć) projekt musi dziedziczyć tę politykę; zawiera --verify-org")
     s.set_defaults(run=cmd_info)
 
     s = sub.add_parser("uninstall", allow_abbrev=False, help="usuwa harness z bieżącego repo")

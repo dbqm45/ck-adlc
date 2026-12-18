@@ -616,10 +616,24 @@ class Result:
     done: bool = False
 
 
+def _guard_org(root: Path, detach: bool) -> None:
+    """Odłączenie polityki z repo organizacji tylko jawnie (`--detach-org`); zmiana i tak idzie do review."""
+    try:
+        project = read_json(root / CONFIG, {}) or {}
+        lock = read_json(root / LOCK, {}) or {}
+    except JsonError:
+        return                               # uszkodzony plik zgłosi plan
+    why = orgsource.detached(project.get("extends") if isinstance(project, dict) else None,
+                             lock if isinstance(lock, dict) else {})
+    if why and not detach:
+        raise LifecycleError(why)
+
+
 def run_install(root: Path, *, mode: str, adapters: list[str], detected: list[str], sysinfo: SystemInfo,
-                force: bool, dry: bool, command: str = "ck install") -> Result:
+                force: bool, dry: bool, command: str = "ck install", detach_org: bool = False) -> Result:
     with exclusive(root):
         old = read_manifest(root)
+        _guard_org(root, detach_org)
         org = orgsource.resolve_for(root, refresh=False)
         plan = plan_apply(root, mode=mode, adapters=adapters, detected=detected, sysinfo=sysinfo, old=old,
                           force=force, org_pin=org.pin)
@@ -637,13 +651,14 @@ def run_install(root: Path, *, mode: str, adapters: list[str], detected: list[st
 
 
 def run_update(root: Path, *, force: bool, dry: bool, sysinfo: SystemInfo, detected: list[str],
-               command: str = "ck update") -> Result:
+               command: str = "ck update", detach_org: bool = False) -> Result:
     """Kolejność: plan (sprawdza repo, nic nie zmienia) → sprawdzenie zapisu → kopia → migracje → plan po
     migracjach → wykonanie. Dzięki temu błąd w repo zatrzymuje wszystko, a rollback cofa też migracje."""
     with exclusive(root):
         old = read_manifest(root)
         if old is None:
             raise LifecycleError("ck-adlc nie jest zainstalowany w tym repo; najpierw ck install")
+        _guard_org(root, detach_org)
         org = orgsource.resolve_for(root, refresh=True)
         kw = dict(mode=old.get("mode", "private"), adapters=old.get("adapters") or ["claude"],
                   detected=detected, sysinfo=sysinfo, force=force, org_pin=org.pin)

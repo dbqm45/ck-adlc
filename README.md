@@ -30,7 +30,7 @@ ck install
 
 | Komenda | Co robi |
 | --- | --- |
-| `ck info` | stan instalacji, dryf plików, naruszenia ustawień; kod `1`, gdy jest coś do naprawy |
+| `ck info` | stan instalacji, dryf plików, naruszenia ustawień; kod `1`, gdy jest coś do naprawy; w CI `--verify-org` i `--require-org` sprawdzają politykę organizacji w jej repo |
 | `ck update` | odświeża pliki harnessu; ręcznie zmienione zostawia (`--force` nadpisuje po kopii), `--rollback` cofa |
 | `ck config` | ustawienia z warstwą, z której pochodzą (rdzeń, organizacja, projekt, osoba); `ck config set <klucz> <wartość> [--project \| --me]`; opis: [docs/org-settings.md](docs/org-settings.md) |
 | `ck uninstall` | usuwa harness; po nim `git status` jest taki jak przed instalacją (`--keep-config` zostawia ustawienia) |

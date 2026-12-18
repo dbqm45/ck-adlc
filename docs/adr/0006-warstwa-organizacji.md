@@ -1,6 +1,6 @@
 # ADR-0006: Warstwa organizacji w rdzeniu, wskazywana przez `extends`
 
-Stan: przyjęte, 18 gru 2026; krok 1 i krok 2 zrealizowane 18 gru 2026. Zmienia ADR-0004 (warstwy ustawień) i ADR-0003 (`type: org` w formacie modułu).
+Stan: przyjęte, 18 gru 2026; krok 1, krok 2 i ochrona polityki zrealizowane 18 gru 2026. Zmienia ADR-0004 (warstwy ustawień) i ADR-0003 (`type: org` w formacie modułu).
 
 ## Kontekst
 
@@ -36,6 +36,14 @@ minimum guardów), a które nie spowalniają codziennej pracy.
    przypięcie `{extends, commit, sha256}` w `adlc.lock.json`. `ck install` honoruje przypięcie (pobiera przypięty
    commit, gdy brak kopii), `ck update` sprawdza wersję ponownie i pokazuje różnice. Błąd sieci nie przerywa komendy. Komendy i guardy czytają tylko kopię lokalną: działają offline i nie zwalniają pracy.
    Pobieranie z gita, cache i lock są wspólne z modułami (Faza 2).
+7. **Ochrona polityki zdalnej.** Plik w repo zostaje edytowalny (tryb przygotowania). Polityka `github:` jest
+   jednokierunkowa: gdy lock ją przypina, a `extends` jej nie wskazuje (plik w repo, inne repo, brak), obowiązuje
+   dalej przypięta polityka, `ck info` zgłasza problem `org-detached`, a `install`/`update` odmawiają bez
+   `--detach-org`. Zmiana wersji albo ścieżki w tym samym repo organizacji przechodzi zwykłym `ck update`.
+   Ręczne zmiany locka i kopii wykrywa w CI `ck info --verify-org` (sieć: suma, commit zgodny z wersją, dla
+   gałęzi przynależność do historii). Usunięcie polityki razem z przypięciem wykrywa `ck info --require-org`
+   uruchamiane z workflow organizacji, którego projekt nie edytuje. Maszyna developera nie jest granicą
+   zaufania; jest nią repo (review, wymagane checki).
 
 ## Konsekwencje
 

@@ -122,7 +122,8 @@ def fetch(remote: Remote, commit: str | None = None, timeout: float = 60) -> tup
             tail = (r.stderr.strip().splitlines() or ["(brak komunikatu)"])[-1]
             raise OrgSourceError(f"nie pobrałem {remote.url} @ {want}: {tail}. Sprawdź dostęp do repo "
                                  "(git ls-remote) i wersję w extends")
-        rev = _git(["rev-parse", "FETCH_HEAD"], work, timeout).stdout.strip()
+        # ^{commit}: tag z adnotacją wskazuje obiekt tagu, a przypinamy zawsze commit.
+        rev = _git(["rev-parse", "FETCH_HEAD^{commit}"], work, timeout).stdout.strip()
         show = subprocess.run(["git", "show", f"FETCH_HEAD:{remote.path}"], cwd=work, capture_output=True,
                               timeout=timeout, env={**os.environ, "GIT_TERMINAL_PROMPT": "0"}, check=False)
         if show.returncode != 0:
@@ -145,6 +146,108 @@ def pin_of(lock: dict | None, extends: str) -> dict | None:
     if isinstance(pin, dict) and pin.get("extends") == extends and isinstance(pin.get("sha256"), str):
         return pin
     return None
+
+
+def same_source(a, b) -> bool:
+    """Ta sama polityka zdalna: to samo repo organizacji (ścieżka i wersja mogą się zmienić przez ck update)."""
+    try:
+        ra, rb = parse(a), parse(b)
+    except (ValueError, TypeError, AttributeError):
+        return False
+    return (ra.owner.lower(), ra.repo.lower()) == (rb.owner.lower(), rb.repo.lower())
+
+
+def detached(extends, lock: dict | None) -> str | None:
+    """Polityka z innego repo jest jednokierunkowa: gdy lock przypina `github:`, `extends` nie może jej
+    usunąć ani zastąpić plikiem w repo czy innym repo. Zwraca opis naruszenia albo None."""
+    pin = (lock or {}).get("org")
+    old = pin.get("extends") if isinstance(pin, dict) else None
+    if not is_remote(old) or same_source(old, extends):
+        return None
+    now = "usunięte" if extends is None else f"zmienione na {extends}"
+    return (f"extends: polityka organizacji {old} jest przypięta w adlc.lock.json, a odwołanie zostało {now}; "
+            "polityki z repo organizacji nie można odłączyć ani podmienić lokalnie. Przywróć extends albo, jeśli "
+            "organizacja przenosi politykę, uruchom ck update --detach-org i przekaż zmianę do zatwierdzenia")
+
+
+@dataclass
+class Check:
+    problems: list[str]
+    warnings: list[str]
+
+
+def verify(root: Path, require: str | None = None, timeout: float = 60) -> Check:
+    """Sprawdzenie dla CI (`ck info --verify-org`, `--require-org`): porównuje przypięcie z locka z tym, co
+    naprawdę jest w repo organizacji. Wykrywa podmienioną kopię, sumę albo commit spoza wskazanej wersji."""
+    c = Check([], [])
+    try:
+        project = read_json(root / config.PROJECT_FILE, {}) or {}
+        lock = read_json(root / LOCK_FILE, {}) or {}
+    except JsonError as e:
+        c.problems.append(f"organizacja: {e}")
+        return c
+    ref = project.get("extends") if isinstance(project, dict) else None
+    if require is not None:
+        try:
+            want = parse(require)
+        except ValueError as e:
+            c.problems.append(f"--require-org: {e}")
+            return c
+        ok = is_remote(ref) and same_source(ref, require) and parse(ref).path == want.path
+        if not ok:
+            c.problems.append(f"organizacja: projekt musi dziedziczyć {PREFIX}{want.owner}/{want.repo}/{want.path}"
+                              f" (extends w {config.PROJECT_FILE}: {ref or 'brak'})")
+            return c
+        if want.ref and parse(ref).ref != want.ref:
+            c.problems.append(f"organizacja: wymagana wersja {want.ref}, projekt ma {parse(ref).ref or 'brak'}")
+    if not is_remote(ref):
+        if require is None:
+            c.warnings.append("organizacja: polityka nie pochodzi z repo organizacji (brak extends github:); "
+                              "nie ma czego sprawdzać w sieci")
+        return c
+    try:
+        remote = parse(ref)
+    except ValueError as e:
+        c.problems.append(str(e))
+        return c
+    pin = pin_of(lock, ref)
+    if pin is None:
+        c.problems.append(f"organizacja: brak przypięcia {ref} w {LOCK_FILE}; uruchom ck update i dodaj lock do commita")
+        return c
+    commit = pin.get("commit")
+    try:
+        tip, data = fetch(remote, None, timeout)
+        if commit != tip:
+            if not remote.floating:
+                c.problems.append(f"organizacja: {LOCK_FILE} przypina commit {str(commit)[:12]}, a {ref} wskazuje "
+                                  f"{tip[:12]}; przypięcie nie pochodzi z tej wersji (uruchom ck update)")
+                return c
+            if not isinstance(commit, str) or not _SHA.match(commit) or not _ancestor(remote, commit, tip, timeout):
+                c.problems.append(f"organizacja: przypięty commit {str(commit)[:12]} nie należy do historii {ref}")
+                return c
+            c.warnings.append(f"organizacja: jest nowsza wersja polityki {ref} ({tip[:12]}); uruchom ck update")
+            _commit, data = fetch(remote, commit, timeout)
+    except OrgSourceError as e:
+        c.problems.append(f"organizacja: nie mogę sprawdzić polityki: {e}")
+        return c
+    if sha256(data) != pin["sha256"]:
+        c.problems.append(f"organizacja: suma w {LOCK_FILE} nie zgadza się z treścią {remote.path} @ "
+                          f"{str(commit)[:12]} w repo organizacji; przypięcie zostało zmienione ręcznie")
+    return c
+
+
+def _ancestor(remote: Remote, commit: str, tip: str, timeout: float) -> bool:
+    """Czy `commit` jest w historii gałęzi (sama historia commitów, bez plików)."""
+    with tempfile.TemporaryDirectory(prefix="ck-org-") as tmp:
+        work = Path(tmp)
+        _git(["init", "-q"], work, timeout)
+        want = remote.ref or "HEAD"
+        r = _git(["fetch", "-q", "--no-tags", "--filter=tree:0", remote.url, want], work, timeout)
+        if r.returncode != 0:
+            r = _git(["fetch", "-q", "--no-tags", remote.url, want], work, timeout)
+        if r.returncode != 0:
+            raise OrgSourceError(f"nie pobrałem historii {remote.url} @ {want}")
+        return _git(["merge-base", "--is-ancestor", commit, tip], work, timeout).returncode == 0
 
 
 def diff(old: bytes | None, new: bytes, label: str) -> list[str]:

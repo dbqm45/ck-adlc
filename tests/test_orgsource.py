@@ -137,8 +137,100 @@ class OrgSourceTest(TempDirMixin, unittest.TestCase):
         self.assertIn("adlc.lock.json", status(self.root))
         self.extends("./local.json")
         (self.root / "local.json").write_text(json.dumps(V2), encoding="utf-8")
-        self.ok("update")
+        self.ok("update", "--detach-org")                               # tylko jawnie
         self.assertNotIn("org", self.lock())                            # przypięcie zdalne usunięte
+
+    # ---- polityka z repo organizacji jest jednokierunkowa (nie da się jej zmienić lokalnie)
+
+    def pinned(self):
+        self.extends("github:acme/policy/org/policy.json@v1")
+        self.ok("install", "--shared")
+
+    def test_local_replacement_is_refused_and_pinned_policy_still_applies(self):
+        self.pinned()
+        for ref in ("./local.json", "github:evil/policy/org/policy.json@v1", None):
+            with self.subTest(ref=ref):
+                if ref is None:
+                    (self.root / "adlc.config.json").write_text("{}", encoding="utf-8")
+                else:
+                    self.extends(ref)
+                (self.root / "local.json").write_text(json.dumps({"enforced": {}}), encoding="utf-8")
+                r = config.load(self.root)
+                self.assertEqual(r.value("models.allowed"), ["claude-*"])      # nadal polityka z lockiem
+                self.assertIn("org-detached", [i.kind for i in r.issues if i.problem])
+                self.assertEqual(self.ck(self.root, "info").returncode, 1)
+                for cmd in (("update",), ("install", "--yes")):
+                    res = self.ck(self.root, *cmd)
+                    self.assertEqual(res.returncode, 1, cmd)
+                    self.assertIn("--detach-org", res.stdout + res.stderr)
+                self.assertIn("org", self.lock())
+
+    def test_path_and_version_change_in_same_repo_is_allowed(self):
+        self.pinned()
+        self.release_v2()
+        self.extends("github:acme/policy/org/policy.json@v2")
+        self.assertNotIn("org-detached", [i.kind for i in config.load(self.root).issues])
+        self.ok("update")
+        self.assertEqual(config.load(self.root).value("models.allowed"), ["claude-*", "gemini-*"])
+
+    def test_local_file_policy_stays_editable(self):
+        (self.root / "org.json").write_text(json.dumps(V1), encoding="utf-8")
+        self.extends("./org.json")
+        self.ok("install", "--shared")
+        (self.root / "org.json").write_text(json.dumps(V2), encoding="utf-8")
+        self.assertEqual(config.load(self.root).value("models.allowed"), ["claude-*", "gemini-*"])
+        self.assertIn("edytowalny", self.ok("info").stdout)
+        self.extends("./other.json")                                     # lokalną można też odłączyć
+        self.assertNotIn("org-detached", [i.kind for i in config.load(self.root).issues])
+
+    # ---- sprawdzenie w CI: ck info --verify-org / --require-org (sieć)
+
+    def test_verify_org_passes_for_honest_pin(self):
+        self.pinned()
+        self.ok("info", "--verify-org")
+        self.ok("info", "--require-org", "github:acme/policy/org/policy.json")
+        self.ok("info", "--require-org", "github:acme/policy/org/policy.json@v1")
+
+    def test_verify_org_detects_hand_edited_lock(self):
+        self.pinned()
+        lock = self.lock()
+        # podmiana kopii i sumy w locku: lokalnie spójne, ale niezgodne z repo organizacji
+        fake = json.dumps({"enforced": {}}).encode()
+        lock["org"]["sha256"] = orgsource.store(fake)
+        (self.root / "adlc.lock.json").write_text(json.dumps(lock), encoding="utf-8")
+        self.assertEqual(config.load(self.root).value("models.allowed"), ["*"])   # lokalnie da się oszukać…
+        r = self.ck(self.root, "info", "--verify-org")
+        self.assertEqual(r.returncode, 1)                                          # …ale CI to wykrywa
+        self.assertIn("suma w adlc.lock.json", r.stdout)
+
+    def test_verify_org_detects_commit_outside_version(self):
+        self.pinned()
+        self.release_v2(tag=None)                       # commit w repo organizacji, ale nie wersja v1
+        lock = self.lock()
+        lock["org"]["commit"] = git(self.policy_repo, "rev-parse", "HEAD").stdout.strip()
+        (self.root / "adlc.lock.json").write_text(json.dumps(lock), encoding="utf-8")
+        r = self.ck(self.root, "info", "--verify-org")
+        self.assertEqual(r.returncode, 1)
+        self.assertIn("nie pochodzi z tej wersji", r.stdout)
+
+    def test_verify_org_floating_ref_older_commit_is_warning(self):
+        self.extends("github:acme/policy/org/policy.json@main")
+        self.ok("install", "--shared")
+        self.release_v2(tag=None)
+        r = self.ok("info", "--verify-org")
+        self.assertIn("nowsza wersja polityki", r.stdout)
+
+    def test_require_org_fails_without_or_with_other_policy(self):
+        r = self.ck(self.root, "info", "--require-org", "github:acme/policy/org/policy.json")
+        self.assertEqual(r.returncode, 1)
+        self.assertIn("musi dziedziczyć", r.stdout)
+        (self.root / "org.json").write_text(json.dumps(V1), encoding="utf-8")
+        self.extends("./org.json")
+        self.assertEqual(self.ck(self.root, "info", "--require-org", "github:acme/policy/org/policy.json").returncode, 1)
+        self.pinned()
+        r = self.ck(self.root, "info", "--require-org", "github:acme/policy/org/policy.json@v2")
+        self.assertEqual(r.returncode, 1)
+        self.assertIn("wymagana wersja v2", r.stdout)
 
     def test_uninstall_removes_lock_created_for_pin(self):
         self.extends("github:acme/policy/org/policy.json@v1")

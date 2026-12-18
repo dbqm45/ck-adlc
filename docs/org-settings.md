@@ -9,6 +9,7 @@ Ten dokument opisuje, jak ustawić ck-adlc na poziomie organizacji, projektu i o
 - Polityka ma dwie sekcje: **`defaults`** (zalecenia, które projekt i osoba mogą zmienić) i **`enforced`** (granice, których projekt ani osoba nie obejdą).
 - `ck config` pokazuje każdą wartość i warstwę, z której pochodzi; `ck info` zgłasza naruszenia (kod `1`, nadaje się na check w CI).
 - Polityka z GitHuba jest pobierana tylko w `ck install` i `ck update`, przypinana w `adlc.lock.json` i czytana z kopii lokalnej. Codzienna praca nie czeka na sieć.
+- Plik polityki w repo projektu można edytować (na czas przygotowania). Polityki z repo organizacji nie da się lokalnie zmienić ani odłączyć; ręczne obejścia wykrywa `ck info --verify-org` / `--require-org` w CI.
 
 ## 1. Warstwy i pliki
 
@@ -186,9 +187,27 @@ Pobieranie używa `git` (płytkie pobranie jednego commita) i Twoich zwykłych p
 | `CK_GIT_BASE` | adres, do którego dokleja się `<właściciel>/<repo>.git` (domyślnie `https://github.com/`) | SSH: `git@github.com:`; GitHub Enterprise: `https://github.acme.com/` |
 | `CK_HOME` | katalog osoby (domyślnie `~/.ck-adlc`): ustawienia osoby i kopia polityki | `/tmp/ck-test` |
 
-### Jak wymusić, że projekt używa polityki
+### Ochrona polityki: co da się zmienić lokalnie
 
-Odwołanie `extends` jest w repo projektu, więc projekt technicznie może je usunąć. Zamiast blokować maszyny developerów, wymuszaj to zasadami repo:
+Dwa źródła polityki działają różnie, celowo:
+
+- **Plik w repo (`./adlc.org.json`) jest edytowalny.** To tryb na czas przygotowania: dopóki projekt nie trafi do docelowego repo, a organizacja nie ma repo polityki, zmieniasz plik jak każdy inny. `ck info` oznacza go jako `[plik w repo, edytowalny]`. Można go też odłączyć albo zamienić na `github:…`.
+- **Polityka z repo organizacji (`github:…`) jest jednokierunkowa.** Po przypięciu w `adlc.lock.json` nie da się jej zmienić z poziomu projektu ani maszyny developera:
+
+| Próba | Co się dzieje |
+| --- | --- |
+| zmiana treści kopii w `~/.ck-adlc/cache/org/` | kopia o niezgodnej sumie jest ignorowana; `ck install` pobiera przypiętą wersję ponownie |
+| obejście `enforced` w projekcie albo u osoby | wartość pomijana, obowiązuje organizacja; `ck info` kod `1`, `ck config set` odmawia |
+| `extends` zmienione na plik w repo, na inne repo albo usunięte | nadal obowiązuje przypięta polityka; `ck info` zgłasza problem `org-detached`, `ck install` i `ck update` odmawiają |
+| inna wersja albo ścieżka w **tym samym** repo organizacji (`@v1` → `@v2`) | dozwolone: `ck update` pobiera ją, pokazuje różnice i przypina; zmiana locka idzie do review |
+| ręczna zmiana commita albo sumy w `adlc.lock.json` (razem z kopią) | lokalnie bez sieci nie do odróżnienia; wykrywa to `ck info --verify-org` w CI |
+| usunięcie `extends` **i** przypięcia z locka | projekt wygląda jak projekt bez polityki; wykrywa to `ck info --require-org` w workflow organizacji |
+
+Odłączenie albo przeniesienie polityki (np. organizacja zmienia repo polityki) jest możliwe tylko jawnie: `ck update --detach-org`. Zmiana `adlc.config.json` i `adlc.lock.json` i tak przechodzi przez review.
+
+Nic, co działa na maszynie developera, nie jest twardą blokadą: ma on dostęp do plików i może je zmienić. `ck` sprawia, że lokalne obejście nie działa po cichu. Gwarancję daje dopiero repo: review i wymagane checki poniżej.
+
+### Jak wymusić politykę w repo
 
 1. **CODEOWNERS:** zmiany `extends` i przypięcia zatwierdza zespół platformy.
 
@@ -197,17 +216,19 @@ Odwołanie `extends` jest w repo projektu, więc projekt technicznie może je us
    /adlc.lock.json    @<organizacja>/<zespół-platformy>
    ```
 
-2. **Wymagany check w CI:** `ck info` kończy się kodem `1`, gdy polityki brakuje, nie jest pobrana albo projekt ją narusza. Przykład kroku GitHub Actions:
+2. **Check w CI projektu:** `ck info --verify-org` kończy się kodem `1`, gdy polityki brakuje, projekt ją narusza albo przypięcie w locku nie zgadza się z repo organizacji: inna suma, commit spoza wskazanej wersji (dla tagu i SHA commit musi być dokładnie tym, na który wskazuje wersja; dla gałęzi musi należeć do jej historii, a nowszy commit to ostrzeżenie). Tylko `--verify-org` i `--require-org` łączą się z siecią; zwykłe `ck info` działa offline.
 
    ```yaml
    - name: ck-adlc
      run: |
        curl -LsSf https://raw.githubusercontent.com/dbqm45/ck-adlc/main/install.sh | sh
        ck install --yes
-       ck info
+       ck info --verify-org
    ```
 
-   Poświadczenia gita w CI muszą mieć dostęp do repo polityki, jeśli jest prywatne.
+3. **Workflow organizacji:** `ck info --require-org github:<organizacja>/<repo>/<plik>[@<wersja>]` dodatkowo wymaga, żeby projekt dziedziczył dokładnie tę politykę (to samo repo i plik; z `@wersja` także tę wersję). Ten krok powinien żyć w repo organizacji, nie w repo projektu, żeby projekt nie mógł go zmienić. W GitHub służy do tego ruleset organizacji z regułą wymaganego workflow (dostępność zależy od planu GitHub).
+
+Poświadczenia gita w CI muszą mieć dostęp do repo polityki, jeśli jest prywatne. W CI nie ustawiaj `CK_GIT_BASE` z repo projektu: adres repo organizacji powinien pochodzić z konfiguracji organizacji.
 
 ## 5. Klucze ustawień
 
@@ -237,6 +258,11 @@ Klucz spoza tej tabeli to ostrzeżenie `nieznany klucz (pomijam)`. Moduły (Faza
 | `extends: polityka … nie jest jeszcze pobrana; uruchom ck update` | nowe albo zmienione odwołanie | `ck update` |
 | `extends: brak lokalnej kopii polityki … uruchom ck install` | lock jest, kopii nie ma (nowa maszyna, CI) | `ck install --yes` |
 | `nie pobrałem …` | brak dostępu albo zła wersja | `git ls-remote <adres>`; sprawdź `@wersja` i `CK_GIT_BASE` |
+| `polityka organizacji … jest przypięta …, a odwołanie zostało …` (`org-detached`) | `extends` odłączone od repo organizacji; nadal obowiązuje przypięta polityka | przywróć `extends`; przeniesienie polityki: `ck update --detach-org` i review |
+| `suma w adlc.lock.json nie zgadza się …` (`--verify-org`) | przypięcie zmienione ręcznie | `ck update` i commit locka |
+| `… przypina commit …, a … wskazuje …` / `nie należy do historii` (`--verify-org`) | commit spoza wskazanej wersji | `ck update` i commit locka |
+| `jest nowsza wersja polityki` (ostrzeżenie, `--verify-org`) | gałąź polityki poszła do przodu | `ck update` |
+| `projekt musi dziedziczyć …` / `wymagana wersja …` (`--require-org`) | projekt bez wymaganej polityki | ustaw `extends` i `ck update` |
 | `wersja polityki nieprzypięta` (ostrzeżenie) | `@main` albo brak wersji | użyj tagu albo SHA |
 | `… ustawione przez organizację (enforced w pliku polityki)` | projekt albo osoba obchodzi `enforced` | usuń wartość albo uzgodnij zmianę polityki |
 | `lista może się tylko zwężać; poza listą wyższej warstwy (…)` | wartość spoza listy wyższej warstwy | zawęź listę |

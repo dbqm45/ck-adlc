@@ -45,7 +45,7 @@ LAYER_ORDER = (CORE, ORG, ORG_ENFORCED, PROJECT, PERSON, PERSON_REPO)
 PERSON_LAYERS = (PERSON, PERSON_REPO)
 ORG_KEYS = ("name", "description", "$schema", "defaults", "enforced")
 # Naruszenia, które `ck info` traktuje jako problem (kod 1); pozostałe to ostrzeżenia.
-PROBLEM_KINDS = {"locked", "fixed", "projectOnly", "type", "enforced", "org"}
+PROBLEM_KINDS = {"locked", "fixed", "projectOnly", "type", "enforced", "org", "org-detached"}
 
 
 def schema() -> dict[str, dict]:
@@ -303,6 +303,17 @@ def load_layers(root: Path | None) -> tuple[list[Layer], list[Issue], dict | Non
     org = None
     files = [(n, p, _object(p) if p else {}) for n, p in layer_files(root)]
     project = next((d for n, _p, d in files if n == PROJECT), {})
+    if root is not None:
+        from ck import orgsource
+        try:
+            lock = read_json(root / orgsource.LOCK_FILE, {})
+        except JsonError:
+            lock = {}
+        why = orgsource.detached(project.get("extends"), lock if isinstance(lock, dict) else {})
+        if why:
+            issues.append(Issue("extends", PROJECT, "org-detached", why))
+            # Obowiązuje nadal przypięta polityka: lokalna zmiana extends niczego nie luzuje.
+            project = {**project, "extends": lock["org"]["extends"]}
     if root is not None and "extends" in project:
         ref = project["extends"]
         policy, org, why = org_source(root, ref)

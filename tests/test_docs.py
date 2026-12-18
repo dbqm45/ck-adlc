@@ -22,6 +22,11 @@ class SettingsDocTest(unittest.TestCase):
                  if spec.get(r)}
         self.assertEqual([r for r in sorted(rules) if f"| `{r}` |" not in text], [])
 
+    def test_cli_flags_and_problem_kinds_are_documented(self):
+        text = DOC.read_text(encoding="utf-8")
+        for needle in ("--verify-org", "--require-org", "--detach-org", "org-detached"):
+            self.assertIn(needle, text)
+
 
 if __name__ == "__main__":
     unittest.main()

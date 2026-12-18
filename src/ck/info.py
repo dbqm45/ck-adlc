@@ -133,6 +133,7 @@ def render(data: dict) -> list[str]:
             o = c["org"]
             out.append(f"organizacja: {o['extends']}" + (f" ({o['name']})" if o.get("name") else "")
                        + (f" @ {o['commit'][:12]}" if o.get("commit") else "")
+                       + (" [plik w repo, edytowalny]" if o.get("source") == "repo" else "")
                        + (f"; wymuszone: {', '.join(c['enforced'])}" if c["enforced"] else ""))
     for p in data["problems"]:
         out.append(f"✗ {p}")
