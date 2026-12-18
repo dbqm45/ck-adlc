@@ -53,7 +53,8 @@ def ck_bin(base: Path) -> Path:
     d.mkdir(exist_ok=True)
     sh = d / "ck"
     py = Path(sys.executable).as_posix()            # Git na Windows uruchamia hook swoim sh: ścieżki z `/`
-    sh.write_text(f'#!/bin/sh\nPYTHONPATH="{SRC.as_posix()}" exec "{py}" -m ck "$@"\n', encoding="utf-8")
+    sh.write_text(f'#!/bin/sh\nPYTHONPATH="{SRC.as_posix()}" exec "{py}" -m ck "$@"\n', encoding="utf-8",
+                  newline="\n")
     sh.chmod(0o755)
     return d
 
@@ -66,7 +67,7 @@ class PreCommitTest(TempDirMixin, unittest.TestCase):
 
     def commit(self, rel, text):
         (self.root / rel).parent.mkdir(parents=True, exist_ok=True)
-        (self.root / rel).write_text(text, encoding="utf-8")
+        (self.root / rel).write_bytes(text.encode("utf-8"))     # bez \r\n na Windows: zmienia się tylko to, co dopisane
         git(self.root, "add", rel)
         import subprocess
         return subprocess.run(["git", "-C", str(self.root), "commit", "-qm", f"c {rel}"], capture_output=True,
@@ -75,7 +76,8 @@ class PreCommitTest(TempDirMixin, unittest.TestCase):
     def test_commit_with_secret_is_stopped(self):
         self.ck(self.root, "install", "--yes")
         hp = hooks.path(self.root)
-        self.assertTrue(hp.stat().st_mode & stat.S_IXUSR)
+        if os.name != "nt":                             # Windows nie ma bitu wykonywania; Git i tak uruchamia hook
+            self.assertTrue(hp.stat().st_mode & stat.S_IXUSR)
         r = self.commit("src/app.py", f"x = 1\nKEY = '{AWS}'\n")
         self.assertNotEqual(r.returncode, 0)
         self.assertIn("src/app.py:2: klucz AWS", r.stderr)
