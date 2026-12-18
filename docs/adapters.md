@@ -119,6 +119,8 @@ Przechodzi w Claude Code, Gemini CLI i Codex (27 sprawdzeń); Copilot wymaga tok
 - Codex uruchamia hooki projektu dopiero po zaufaniu im (`/hooks` w Codex); test używa
   `--dangerously-bypass-hook-trust`. Codex sam odmawia też części poleceń (`rm -f`).
 - Gemini sam odmawia zapisu poza katalogiem roboczym, zanim zapyta guard.
+- Gemini na GitHub Actions czyści środowisko poleceń i hooków (zostaje m.in. `PATH`), więc hook widzi `ck`
+  tylko jako zainstalowaną komendę (`pipx`, `uv tool`); ustawienia przez zmienne środowiska tam nie dotrą.
 
 ```bash
 python scripts/behavior.py --only claude,gemini,codex

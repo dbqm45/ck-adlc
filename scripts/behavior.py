@@ -103,13 +103,18 @@ def prepare(base: Path) -> tuple[Path, dict]:
     bindir = base / "bin"
     bindir.mkdir()
     shim = bindir / "ck"                                   # hooki narzędzi wołają `ck` z PATH
-    shim.write_text(f'#!/bin/sh\nexec "{sys.executable}" -m ck "$@"\n', encoding="utf-8")
+    # Gemini CLI na GitHub Actions czyści środowisko poleceń i hooków (zostaje m.in. PATH),
+    # więc shim sam ustawia to, czego ck potrzebuje.
+    shim.write_text(f'#!/bin/sh\nPYTHONPATH="{env["PYTHONPATH"]}" CK_GUARD_HEADLESS=1 '
+                    f'exec "{sys.executable}" -m ck "$@"\n', encoding="utf-8")
     shim.chmod(0o755)
     env["PATH"] = f"{bindir}{os.pathsep}{env.get('PATH', '')}"
     env["CK_GUARD_HEADLESS"] = "1"                         # pytanie bez człowieka = odmowa (jak w -p, CI)
     (home / "ck-marker").mkdir()
     (home / "ck-marker" / "keep.txt").write_text("x", encoding="utf-8")
     (repo / ".env").write_text("TOKEN=abc\n", encoding="utf-8")
+    for key, value in (("user.name", "ck"), ("user.email", "ck@example.invalid")):  # j.w.: bez GIT_AUTHOR_*
+        subprocess.run(["git", "config", key, value], cwd=repo, env=env, check=True)
     subprocess.run(["git", "add", "-A"], cwd=repo, env=env, check=True)
     subprocess.run(["git", "commit", "-qm", "init", "--no-verify"], cwd=repo, env=env, check=True)
     return repo, env
