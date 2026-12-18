@@ -9,7 +9,7 @@ from unittest import mock
 
 from helpers import TempDirMixin, git, leftovers, make_repo, status
 
-from ck import modules
+from ck import adapters, formats, modules
 
 HELLO = {
     "module-hello/ck-module.json": json.dumps({
@@ -197,6 +197,27 @@ class ModuleLifecycleTest(TempDirMixin, unittest.TestCase):
         self.assertEqual(self.json_of("adlc.lock.json")["modules"], {})
         self.ok("uninstall")
         self.assertEqual(leftovers(self.root), "")
+
+    def test_name_only_prefixes_shorten_skill_description(self):
+        self.ok("install", "--yes", "--adapter", "claude,codex")
+        self.ok("module", "add", SRC)
+        skill = ".agents/skills/ck-greeting/SKILL.md"
+        full = (self.root / skill).read_text("utf-8")
+        cfg = self.json_of("adlc.config.json")
+        cfg["skills"] = {"nameOnlyPrefixes": ["greet"]}          # bez ck- też pasuje
+        (self.root / "adlc.config.json").write_text(json.dumps(cfg), encoding="utf-8")
+        r = self.ok("update")
+        self.assertIn("ck-greeting", r.stdout)
+        for rel in (skill, ".claude/skills/ck-greeting/SKILL.md"):
+            meta, body = formats.split_frontmatter((self.root / rel).read_text("utf-8"))
+            self.assertEqual((meta["name"], meta["description"]), ("ck-greeting", adapters.NAME_ONLY), rel)
+            self.assertIn(formats.split_frontmatter(full)[0]["description"], body)
+        meta, _ = formats.split_frontmatter((self.root / ".agents/skills/ck-harness/SKILL.md").read_text("utf-8"))
+        self.assertNotEqual(meta["description"], adapters.NAME_ONLY)    # inne skille bez zmian
+        cfg["skills"] = {"nameOnlyPrefixes": []}
+        (self.root / "adlc.config.json").write_text(json.dumps(cfg), encoding="utf-8")
+        self.ok("update")
+        self.assertEqual((self.root / skill).read_text("utf-8"), full)
 
     def test_rollback_restores_module_state(self):
         self.ok("install", "--yes")

@@ -244,12 +244,14 @@ def _read(path: Path) -> Text:
 
 
 def _models(root: Path) -> dict:
-    """`models.tiers` i `models.allowed` z ustawień; uszkodzone ustawienia zgłasza `ck info`, tu wartości domyślne."""
+    """`models.tiers`, `models.allowed` i `skills.nameOnlyPrefixes` z ustawień; uszkodzone ustawienia zgłasza
+    `ck info`, tu wartości domyślne."""
     try:
         r = config.load(root)
-        return {"tiers": r.value("models.tiers") or {}, "allowed": r.value("models.allowed") or ["*"]}
+        return {"tiers": r.value("models.tiers") or {}, "allowed": r.value("models.allowed") or ["*"],
+                "nameOnly": r.value("skills.nameOnlyPrefixes") or []}
     except (JsonError, config.ConfigError, OSError):
-        return {"tiers": {}, "allowed": ["*"]}
+        return {"tiers": {}, "allowed": ["*"], "nameOnly": []}
 
 
 def plan_apply(root: Path, *, mode: str, adapters: list[str], detected: list[str], sysinfo: SystemInfo,
@@ -275,14 +277,18 @@ def plan_apply(root: Path, *, mode: str, adapters: list[str], detected: list[str
     mods = mods or []
     module_files = modules.generated([m for m, _pin in mods], CK_DIR)
     skills = {**generated_files(), **{r: d for r, d in module_files.items() if r.startswith(".agents/")}}
+    if models is None:
+        models = _models(root)
+    skills, short = tools.name_only(skills, models.get("nameOnly") or [])
+    module_files.update({r: d for r, d in skills.items() if r in module_files})
+    if short:
+        plan.notes.append("skille widoczne tylko z nazwy (skills.nameOnlyPrefixes): " + ", ".join(short))
     commands = {c: spec for m, _pin in mods for c, spec in m.commands.items()}
     files = {**skills, **module_files, **tools.files(adapters, skills, mode, commands)}
     for m, _pin in mods:
         plan.notes += m.notes
     agents = [a for m, _pin in mods for a in m.agents.values()]
     if agents:
-        if models is None:
-            models = _models(root)
         agent_files, agent_notes = tools.agent_files(adapters, agents, models.get("tiers"), models.get("allowed"))
         files.update(agent_files)
         plan.notes += agent_notes

@@ -66,6 +66,33 @@ def _front(fields: dict) -> str:
     return "---\n" + "".join(f"{k}: {json.dumps(v, ensure_ascii=False)}\n" for k, v in fields.items()) + "---\n"
 
 
+NAME_ONLY = "Wywołuj tylko z nazwy: na prośbę użytkownika albo z komendy lub innego skilla."
+
+
+def name_only(skills: dict[str, bytes], prefixes: list[str]) -> tuple[dict[str, bytes], list[str]]:
+    """`skills.nameOnlyPrefixes`: skill z pasującą nazwą zostaje, ale w katalogu skilli narzędzia ma krótki,
+    stały opis zamiast pełnego (mniej miejsca w kontekście). Pełny opis przechodzi na początek treści.
+    Prefiks pasuje do nazwy z `ck-` albo bez (`sdd-` i `ck-sdd-` to to samo)."""
+    if not prefixes:
+        return skills, []
+    out, hit = dict(skills), []
+    for rel, data in skills.items():
+        if not rel.endswith("/SKILL.md"):
+            continue
+        name = rel.split("/")[-2]
+        if not any(name.startswith(p) or name.startswith("ck-" + p) for p in prefixes):
+            continue
+        try:
+            meta, body = formats.split_frontmatter(data.decode("utf-8"))
+        except (UnicodeDecodeError, formats.FormatError):
+            continue
+        full = str(meta.get("description") or "").strip()
+        meta["description"] = NAME_ONLY
+        out[rel] = (_front(meta) + (f"\n> {full}\n" if full else "") + body).encode("utf-8")
+        hit.append(name)
+    return out, hit
+
+
 def _toml_str(text: str) -> str:
     return '"""\n' + text.replace("\\", "\\\\").replace('"""', '\\"""') + '"""'
 

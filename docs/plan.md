@@ -394,7 +394,7 @@ Kryterium: `install` → `update` → `uninstall` na trzech przykładowych repo 
 - [x] Moduł z katalogu wspólnego repo i z osobnego repo (ADR-0008): pobieranie tagu i katalogu, `modules.sources` ze ścieżką, `update` do najnowszego tagu z prefiksem.
 - [x] Wydanie jednego modułu: `scripts/release.py` w ck-adlc-modules, tag i GitHub Release tworzy workflow `release` po merge'u do `main`.
 - [x] Namespace `ck-`, wykrywanie kolizji nazw skilli i komend (także komenda `x` wobec skilla `ck-x`).
-- [ ] Widoczność skilli (`skills.nameOnlyPrefixes`), kolizje nazw agentów.
+- [x] Widoczność skilli (`skills.nameOnlyPrefixes`: krótki stały opis), kolizje nazw agentów.
 - [x] Neutralny format agentów: parser, walidacja, audyt, mapowanie `capabilities` i tierów na cztery narzędzia ([adapters.md](adapters.md#agenci-modułów)).
 - [x] `module-hello` jako moduł testowy w [ck-adlc-modules](https://github.com/dbqm45/ck-adlc-modules) (skill `ck-greeting`, `/ck:hello`, agent `ck-hello-reviewer` od 0.2.0).
 

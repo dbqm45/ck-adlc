@@ -70,8 +70,19 @@ Flagi: `--project` (domyślnie: `adlc.config.json` i `adlc.lock.json`), `--me` (
    i siecią) wymaga zgody.
 6. **Uprawnienia**: `permissions.network` i `permissions.env` człowiek zatwierdza (`--yes` albo pytanie).
 
+## Skille widoczne tylko z nazwy
+
+Narzędzia wczytują opisy wszystkich skilli do kontekstu modelu. Gdy moduł ma dużo skilli wywoływanych tylko
+z komend albo z innych skilli, `skills.nameOnlyPrefixes` skraca ich opisy:
+
+```json
+{ "skills": { "nameOnlyPrefixes": ["sdd-"] } }
+```
+
+Skill `ck-sdd-plan` (prefiks pasuje z `ck-` albo bez) dostaje wtedy krótki, stały opis ("wywołuj tylko z
+nazwy"), a pełny opis przechodzi na początek treści skilla. Model nie sięgnie po taki skill sam z siebie, ale
+użyje go, gdy wskaże go użytkownik, komenda albo inny skill. Zmiana działa po `ck update`.
+
 ## Jeszcze nie
 
 - Ustawienia modułu (`provides.config`): moduł z nimi się instaluje, a `ck` mówi, że ta część jest pomijana.
-- `skills.nameOnlyPrefixes` (skille widoczne tylko z nazwy).
-- Wydanie jednego modułu skryptem (`scripts/release.py`); na razie tag `module-<nazwa>/vX.Y.Z` tworzy człowiek.
