@@ -75,7 +75,7 @@ Hook można pominąć (`git commit --no-verify`), więc CI powinno skanować to 
 
 | Kategoria | Przykłady | Decyzja |
 | --- | --- | --- |
-| niebezpieczne | `rm -rf /`, `~`, `.`, `.git`; `git push --force`; `curl … \| sh`, `irm … \| iex`, `base64 -d \| sh`; odczyt `.env`, kluczy, `~/.ssh`, `~/.aws`; `printenv`; metadane chmury; `--no-verify`, `core.hooksPath`, zmiana `.git/hooks`; `git config --global`; `chmod 777`; czyszczenie historii | zawsze odmowa |
+| niebezpieczne | `rm -rf /`, `~`, `.`, `.git`; `git push --force`; `curl … \| sh`, `irm … \| iex`, `base64 -d \| sh`; odczyt `.env`, kluczy, `~/.ssh`, `~/.aws`; `printenv`; metadane chmury; `--no-verify`, zmiana `core.hooksPath` (sam odczyt, np. `git config --get core.hooksPath`, przechodzi), zmiana `.git/hooks`; `git config --global`; `chmod 777`; czyszczenie historii | zawsze odmowa |
 | `git commit` | przed wykonaniem guard skanuje to, co commit może objąć (zmiany w indeksie, zmienione i nowe pliki); znaleziony sekret = odmowa. Potrzebne, bo Gemini CLI wyłącza hooki gita w poleceniach agenta (`core.hooksPath` pusty), więc `pre-commit` tam nie działa | odmowa |
 | ryzykowne | `sudo`, `git push`, `git reset --hard`, `git clean -f`, usuwanie gałęzi, publikacja pakietu, `terraform apply`, `kubectl apply/delete`, niszczący SQL, wysyłanie plików (`curl -d @plik`), cron/systemd/LaunchAgent, polecenia z `prod` | według `safety.guards.bash`: `allow` przepuszcza, `ask` pyta człowieka (domyślnie), `deny` odmawia |
 | zapis przez powłokę | `>`, `>>`, `tee`, `sed -i`, `cp`, `mv`, `rm`, `touch`, `mkdir`, `chmod`/`chown`, `ln`, `dd of=`, zapis w kodzie (`open(…, "w")`) | te same reguły co zapis pliku (niżej) |

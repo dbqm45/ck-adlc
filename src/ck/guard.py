@@ -352,9 +352,17 @@ def check_content(raw: str, text: str, ctx: Context) -> tuple[str, str] | None:
     return None
 
 
+# Sam odczyt katalogu hooków (`git config --get core.hooksPath`, `git config core.hooksPath` bez wartości)
+# niczego nie zmienia, więc nie podpada pod regułę o hooksPath. Zapis, `--unset` i `-c` dalej tak.
+GIT_CONFIG_READ = re.compile(
+    r"\bgit\s+config\s+(?:(?:--(?:local|global|system|worktree|show-origin|show-scope|null|includes|no-includes)"
+    r"|-z)\s+)*(?:--get(?:-all|-regexp)?\s+|get\s+(?:--all\s+|--regexp\s+)*)?[\w.-]*hooksPath\s*(?=$|[;&|)])",
+    re.I)
+
+
 def check_bash(cmd: str, ctx: Context) -> tuple[str, str] | None:
     n = normalize(cmd)
-    variants = (cmd, n, normalize(dequote(cmd)))
+    variants = tuple(GIT_CONFIG_READ.sub("git config-read", v) for v in (cmd, n, normalize(dequote(cmd))))
     for rx, reason in _DANGEROUS:
         if any(rx.search(v) for v in variants):
             return DENY, f"{reason}. Jeśli to konieczne, niech człowiek uruchomi to sam"

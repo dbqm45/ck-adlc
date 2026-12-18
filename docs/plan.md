@@ -364,7 +364,7 @@ Czego się nie da: `/ck:*` jako komend w Codex (tylko `$ck:*`); `/ck:init` w Cop
 - [x] Decyzje z sekcji 14 (R1–R7 przyjęte).
 - [x] Sprawdzenia S1–S3 i Copilot (sekcja 13).
 - [x] Sprawdzenia S4–S5 (zamknięte decyzją: każda platforma, dowolne źródło).
-- [ ] Sprawdzenia S6–S9 (przy adapterach).
+- [ ] Sprawdzenia S6–S9 (przy adapterach): S7 i S8 sprawdzone; S6 i S9 wymagają Copilota.
 - [x] Skrypty startowe `install.sh` (Linux, macOS) i `install.ps1` (Windows): instalują `uv`, jeśli go nie ma, potem `uv tool install ck-adlc` ze wskazanego źródła.
 - [x] Wykrywanie systemu w `ck install` (zapis w manifeście, `ck info` wykrywa zmianę systemu, `ck update` przegenerowuje); pliki per system dojdą z adapterami (Faza 3).
 - [x] Szkielet repo: `src/ck/`, `tests/`, `pyproject.toml` (bez zależności), komenda `ck` (`--version`, `info`, pozostałe komendy zadeklarowane).
@@ -392,7 +392,7 @@ Kryterium: `install` → `update` → `uninstall` na trzech przykładowych repo 
 
 - [x] `ck module list|add|remove|update|check`, manifest, zgodność wersji, zależności, `adlc.lock.json` (i `.ck-adlc/me.lock.json` dla `--me`), uprawnienia, audyt skilli ([modules.md](modules.md), `src/ck/modules.py`, `tests/test_modules.py`).
 - [x] Moduł z katalogu wspólnego repo i z osobnego repo (ADR-0008): pobieranie tagu i katalogu, `modules.sources` ze ścieżką, `update` do najnowszego tagu z prefiksem.
-- [ ] Wydanie jednego modułu w `scripts/release.py`; tag na razie tworzy człowiek.
+- [x] Wydanie jednego modułu: `scripts/release.py` w ck-adlc-modules, tag i GitHub Release tworzy workflow `release` po merge'u do `main`.
 - [x] Namespace `ck-`, wykrywanie kolizji nazw skilli i komend (także komenda `x` wobec skilla `ck-x`).
 - [ ] Widoczność skilli (`skills.nameOnlyPrefixes`), kolizje nazw agentów.
 - [x] Neutralny format agentów: parser, walidacja, audyt, mapowanie `capabilities` i tierów na cztery narzędzia ([adapters.md](adapters.md#agenci-modułów)).
@@ -434,7 +434,7 @@ Razem ok. 7–9 tygodni. Po pilotażu rdzenia wracamy do modułów ([moduly-szki
 | S5 | Gdzie trzymać pakiet i moduły w organizacji | **zamknięte:** bez znaczenia dla rdzenia; źródło jest konfigurowalne (repo git z tagiem, indeks pakietów, ścieżka lokalna; `modules.sources`) |
 | S6 | Jak Copilot pokazuje `.claude/commands/ck/*.md` (czyta ten katalog) i czy nie dubluje komend z pluginu | do sprawdzenia przy adapterze Copilot |
 | S7 | Subagenci w Codex i Gemini (format, katalog) | **sprawdzone (2026-12-18):** Codex `.codex/agents/*.toml` (`name`, `description`, `developer_instructions`, `sandbox_mode`, `model`; uruchamia tylko na prośbę), Gemini `.gemini/agents/*.md` (frontmatter `name`, `description`, `kind`, `tools`, `model`; domyślnie włączone, `@nazwa`) |
-| S8 | Czy Claude Code czyta `.agents/skills` (wtedy kopia w `.claude/skills` jest zbędna) | do sprawdzenia |
+| S8 | Czy Claude Code czyta `.agents/skills` (wtedy kopia w `.claude/skills` jest zbędna) | **sprawdzone (2026-12-18, 2.1.352):** nie czyta, kopia w `.claude/skills` zostaje; nocny test zgodności pilnuje zmiany |
 | S9 | Pluginy w cloud agencie Copilota | nieudokumentowane; na razie hooki w `.github/hooks/` i `copilot-setup-steps.yml` instalujący `ck` |
 
 ## 14. Decyzje dla rdzenia

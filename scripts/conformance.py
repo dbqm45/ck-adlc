@@ -146,6 +146,9 @@ def setup(base: Path, adapters: list[str]) -> tuple[Path, dict]:
 
 
 def check_claude(repo: Path, env: dict, res: Results) -> None:
+    probe = repo / ".agents/skills/zz-s8-probe"            # S8: skill tylko w .agents/skills
+    probe.mkdir(parents=True, exist_ok=True)
+    (probe / "SKILL.md").write_text("---\nname: zz-s8-probe\ndescription: S8 probe.\n---\nS8.\n", "utf-8")
     cap = Capture()
     try:
         cfg = Path(env["HOME"]) / ".claude"
@@ -170,6 +173,9 @@ def check_claude(repo: Path, env: dict, res: Results) -> None:
     res.check("claude", f"agent {AGENT}", AGENT in agents, f"agenci: {agents}")
     res.check("claude", "skille ck-harness, ck-greeting", {"ck-harness", "ck-greeting"} <= set(skills), f"{skills}")
     res.check("claude", "komendy /ck, /ck:help, /ck:hello", {"ck", "ck:help", "ck:hello"} <= set(slash), f"{slash}")
+    # Czerwone = Claude Code zaczął czytać .agents/skills: kopia skilli w .claude/skills jest wtedy zbędna
+    # (i dubluje skille). Zielone = kopia potrzebna (S8, sprawdzone 2026-12-18 na 2.1.352).
+    res.check("claude", "S8: .agents/skills nieczytane", "zz-s8-probe" not in skills, f"{skills}")
     res.check("claude", "hooki ck guard w ustawieniach", "ck guard" in
               (repo / ".claude/settings.local.json").read_text("utf-8"))
 

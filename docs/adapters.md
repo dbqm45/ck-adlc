@@ -83,7 +83,7 @@ wersjach narzędzi, więc zmiana formatu po ich stronie wychodzi, zanim trafi do
 
 | Narzędzie | Jak | Co sprawdza |
 | --- | --- | --- |
-| Claude Code | zdarzenie `init` z `claude -p --output-format stream-json`; żądanie do API idzie do lokalnego serwera (`ANTHROPIC_BASE_URL`) | agent, skille, komendy `/ck*`, hooki `ck guard` |
+| Claude Code | zdarzenie `init` z `claude -p --output-format stream-json`; żądanie do API idzie do lokalnego serwera (`ANTHROPIC_BASE_URL`) | agent, skille, komendy `/ck*`, hooki `ck guard`; S8: skill tylko w `.agents/skills` nie jest wczytywany |
 | Codex | `codex debug prompt-input` | agent, skille, komendy `$ck:*` |
 | Gemini CLI | żądanie przechwycone lokalnie (`GOOGLE_GEMINI_BASE_URL`) | skille; agent bez zgody nieobecny, ze zgodą obecny; `ck info` liczy tę samą sumę co Gemini |
 | Copilot CLI | pominięty | bez tokenu z Copilotem nie wczytuje niczego; sprawdzany ręcznie |
