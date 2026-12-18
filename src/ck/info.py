@@ -5,7 +5,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from ck import __version__, blocks, config, hooks, lifecycle, migrations, repo, system
+from ck import __version__, adapters as tools, blocks, config, hooks, lifecycle, migrations, repo, system
 from ck.fsutil import JsonError, TextError, file_sha, read_text
 
 
@@ -99,6 +99,11 @@ def diagnose(root: Path | None, sysinfo: system.SystemInfo | None = None) -> dic
         lacking = [m for m in required if m not in installed]
         if lacking:
             problems.append(f"brak modułów wymaganych przez projekt: {', '.join(lacking)} (ck module add, Faza 2)")
+    checks = tools.trust(root, data["adapters"])
+    data["trust"] = {t.adapter: t.state for t in checks}
+    for t in checks:
+        if t.state == "untrusted":
+            warnings.append(f"{t.adapter} nie ufa temu repo: {t.hint}")
     hp = hooks.path(root)
     label = hooks.label(root, hp)
     try:
@@ -129,7 +134,10 @@ def render(data: dict) -> list[str]:
     else:
         mode = lifecycle.MODE_TEXT.get(data.get("mode"), (data.get("mode"),))[0]
         out.append(f"harness:  {data.get('installedVersion')}, tryb {mode}, system {data.get('os')}")
-        out.append(f"adaptery: {', '.join(data.get('adapters') or []) or '-'} (pliki narzędzi: Faza 3)")
+        words = {"trusted": "zaufane", "untrusted": "BEZ zaufania", "unknown": "zaufanie nieznane"}
+        trust = data.get("trust") or {}
+        out.append("adaptery: " + (", ".join(f"{a} ({words[trust[a]]})" if a in trust else a
+                                             for a in data.get("adapters") or []) or "-"))
         f = data.get("files") or {}
         out.append(f"pliki:    {f.get('total', 0)}, zmienione ręcznie {len(f.get('modified', []))}, "
                    f"brakujące {len(f.get('missing', []))}")

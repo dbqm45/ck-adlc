@@ -49,7 +49,8 @@ def leftovers(root: Path) -> str:
 
 
 def run_ck(*args, cwd, home):
-    env = dict(os.environ, PYTHONPATH=str(SRC), PYTHONIOENCODING="utf-8", CK_HOME=str(home))
+    env = dict(os.environ, PYTHONPATH=str(SRC), PYTHONIOENCODING="utf-8", CK_HOME=str(home),
+               CK_TOOLS_HOME=str(Path(home) / "user"))
     return subprocess.run([sys.executable, "-m", "ck", *args], cwd=cwd, env=env, capture_output=True,
                           text=True, encoding="utf-8", stdin=subprocess.DEVNULL)
 

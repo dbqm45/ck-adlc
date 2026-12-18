@@ -1,0 +1,389 @@
+"""Adaptery narzędzi (plan, sekcja 10): z neutralnych źródeł do plików, które czyta każde narzędzie.
+
+Neutralne źródła: blok w `AGENTS.md`, skille `.agents/skills/ck-*`, szablony komend `assets/commands/*.md`,
+`ck guard`. Adapter tylko tłumaczy je na format narzędzia; logika zostaje w `ck`.
+
+| Co        | Claude Code                         | Codex                          | Gemini CLI                         | Copilot                         |
+| instrukcje| `CLAUDE.md` z `@AGENTS.md`          | `AGENTS.md`                    | `.gemini/settings.json` context    | `AGENTS.md`                     |
+| skille    | kopia w `.claude/skills/`           | `.agents/skills`               | `.agents/skills`                   | `.agents/skills`                |
+| komendy   | `.claude/commands/ck.md`, `ck/*.md` | `.codex/skills/ck*` → `$ck:x`  | `.gemini/commands/ck.toml`, `ck/*` | `.github/skills/ck*` → `/ck-x`  |
+| guardy    | `.claude/settings.local.json`       | `.codex/hooks.json`            | `.gemini/settings.json`            | `.github/hooks/ck.json`         |
+
+Pliki narzędzi są lokalne w obu trybach (exclude). Plik ustawień śledzony w gicie jest łączony tylko w trybie
+zespołowym; w prywatnym zostaje bez zmian, a plan mówi, czego brakuje. Wyjątek: `.github/hooks/ck.json`
+w trybie zespołowym idzie do commita, bo cloud agent Copilota czyta hooki tylko z gałęzi domyślnej.
+"""
+
+from __future__ import annotations
+
+import json
+import os
+from dataclasses import dataclass
+from importlib import resources
+from pathlib import Path
+from typing import Callable
+
+from ck import formats
+
+ADAPTERS = ("claude", "codex", "gemini", "copilot")
+GUARD = "ck guard"                  # po tym prefiksie rozpoznajemy nasze wpisy w ustawieniach narzędzi
+
+
+# ---------------------------------------------------------------- komendy
+
+def command_templates() -> dict[str, tuple[dict, str]]:
+    """Szablony komend: nazwa (`ck` to komenda główna) → (frontmatter, treść)."""
+    out = {}
+    base = resources.files("ck").joinpath("assets", "commands")
+    for f in sorted(base.iterdir(), key=lambda p: p.name):
+        if f.name.endswith(".md"):
+            meta, body = formats.split_frontmatter(f.read_text(encoding="utf-8"))
+            out[f.name[:-3]] = (meta, body.strip("\n") + "\n")
+    return out
+
+
+def invocation(adapter: str, name: str) -> str:
+    """Jak użytkownik wywołuje komendę w danym narzędziu (plan 10.1, zasady 3 i 5)."""
+    if name == "ck":
+        return "$ck" if adapter == "codex" else "/ck"
+    return {"codex": f"$ck:{name}", "copilot": f"/ck-{name}"}.get(adapter, f"/ck:{name}")
+
+
+ARGS = {"claude": "$ARGUMENTS", "copilot": "$ARGUMENTS", "gemini": "{{args}}",
+        "codex": "(tekst, który użytkownik napisał po nazwie komendy)"}
+
+
+def render(adapter: str, body: str, names: list[str]) -> str:
+    cmds = ", ".join(f"`{invocation(adapter, n)}`" for n in names)
+    return body.replace("{{commands}}", cmds).replace("{{args}}", ARGS[adapter])
+
+
+def _front(fields: dict) -> str:
+    # json.dumps daje poprawne skalary YAML (cudzysłowy przy dwukropkach)
+    return "---\n" + "".join(f"{k}: {json.dumps(v, ensure_ascii=False)}\n" for k, v in fields.items()) + "---\n"
+
+
+def _toml_str(text: str) -> str:
+    return '"""\n' + text.replace("\\", "\\\\").replace('"""', '\\"""') + '"""'
+
+
+def command_files(adapter: str) -> dict[str, bytes]:
+    out: dict[str, str] = {}
+    tpl = command_templates()
+    names = list(tpl)
+    for name, (meta, body) in tpl.items():
+        text = render(adapter, body, names)
+        desc = str(meta.get("description", ""))
+        root = name == "ck"
+        if adapter == "claude":
+            rel = ".claude/commands/ck.md" if root else f".claude/commands/ck/{name}.md"
+            out[rel] = _front({"description": desc, "disable-model-invocation": True}) + "\n" + text
+        elif adapter == "codex":
+            d = "ck" if root else f"ck-{name}"
+            out[f".codex/skills/{d}/SKILL.md"] = _front({"name": "ck" if root else f"ck:{name}",
+                                                          "description": desc}) + "\n" + text
+        elif adapter == "gemini":
+            rel = ".gemini/commands/ck.toml" if root else f".gemini/commands/ck/{name}.toml"
+            out[rel] = f"description = {json.dumps(desc, ensure_ascii=False)}\nprompt = {_toml_str(text)}\n"
+        elif adapter == "copilot":
+            d = "ck" if root else f"ck-{name}"
+            out[f".github/skills/{d}/SKILL.md"] = _front({"name": d, "description": desc,
+                                                           "disable-model-invocation": True}) + "\n" + text
+    return {k: v.encode("utf-8") for k, v in out.items()}
+
+
+def files(adapters: list[str], skills: dict[str, bytes], mode: str) -> dict[str, bytes]:
+    """Zwykłe pliki generowane dla adapterów (ścieżki względne)."""
+    out: dict[str, bytes] = {}
+    for a in adapters:
+        out.update(command_files(a))
+    if "claude" in adapters:                         # Claude Code nie czyta .agents/skills (S1, plan 10.1 zasada 1)
+        for rel, data in skills.items():
+            out[".claude/" + rel[len(".agents/"):]] = data
+    if "copilot" in adapters and (mode == "shared" or "claude" not in adapters):
+        out[COPILOT_HOOKS] = (json.dumps(copilot_hooks(), ensure_ascii=False, indent=2) + "\n").encode("utf-8")
+    return out
+
+
+COPILOT_HOOKS = ".github/hooks/ck.json"
+
+
+def shared_files(adapters: list[str], mode: str) -> set[str]:
+    """Pliki adapterów, które w trybie zespołowym idą do commita (nie do exclude)."""
+    return {COPILOT_HOOKS} if mode == "shared" and "copilot" in adapters else set()
+
+
+def copilot_hooks() -> dict:
+    return {"version": 1, "hooks": {"preToolUse": [
+        {"type": "command", "command": f"{GUARD} bash --host copilot", "matcher": "bash|powershell", "timeoutSec": 10},
+        {"type": "command", "command": f"{GUARD} paths --host copilot",
+         "matcher": "create|edit|view|apply_patch|str_replace_editor", "timeoutSec": 10},
+    ]}}
+
+
+# ---------------------------------------------------------------- łączenie ustawień JSON
+
+
+def _ours(handler) -> bool:
+    return isinstance(handler, dict) and str(handler.get("command", "")).startswith(GUARD)
+
+
+def _strip_event(groups: list) -> list:
+    out = []
+    for g in groups:
+        if not isinstance(g, dict) or not isinstance(g.get("hooks"), list):
+            out.append(g)
+            continue
+        kept = [h for h in g["hooks"] if not _ours(h)]
+        if kept:
+            out.append({**g, "hooks": kept})
+        elif not g["hooks"]:
+            out.append(g)
+    return out
+
+
+def strip_hooks(data: dict, event: str) -> dict:
+    hooks = data.get("hooks")
+    if not isinstance(hooks, dict) or not isinstance(hooks.get(event), list):
+        return data
+    groups = _strip_event(hooks[event])
+    hooks = {**hooks, event: groups} if groups else {k: v for k, v in hooks.items() if k != event}
+    return {**data, "hooks": hooks} if hooks else {k: v for k, v in data.items() if k != "hooks"}
+
+
+def add_hooks(data: dict, event: str, groups: list) -> dict:
+    data = strip_hooks(data, event)
+    hooks = dict(data.get("hooks") or {}) if isinstance(data.get("hooks"), dict) else {}
+    hooks[event] = list(hooks.get(event) or []) + groups
+    return {**data, "hooks": hooks}
+
+
+def _claude_groups() -> list:
+    return [
+        {"matcher": "Bash", "hooks": [{"type": "command", "command": f"{GUARD} bash", "timeout": 10}]},
+        {"matcher": "Read|Write|Edit|MultiEdit|NotebookEdit",
+         "hooks": [{"type": "command", "command": f"{GUARD} paths", "timeout": 10}]},
+    ]
+
+
+def _codex_groups() -> list:
+    return [
+        {"matcher": "Bash", "hooks": [{"type": "command", "command": f"{GUARD} bash --host codex", "timeout": 10}]},
+        {"matcher": "apply_patch|Edit|Write",
+         "hooks": [{"type": "command", "command": f"{GUARD} paths --host codex", "timeout": 10}]},
+    ]
+
+
+def _gemini_groups() -> list:
+    return [
+        {"matcher": "^run_shell_command$", "hooks": [
+            {"name": "ck-guard-bash", "type": "command", "command": f"{GUARD} bash --host gemini", "timeout": 10000}]},
+        {"matcher": "^(write_file|replace|read_file|read_many_files)$", "hooks": [
+            {"name": "ck-guard-paths", "type": "command", "command": f"{GUARD} paths --host gemini", "timeout": 10000}]},
+    ]
+
+
+GEMINI_CONTEXT = ["AGENTS.md", "GEMINI.md"]
+
+
+def _gemini_context(data: dict, added: list[str]) -> dict:
+    ctx = dict(data.get("context") or {}) if isinstance(data.get("context"), dict) else {}
+    cur = ctx.get("fileName")
+    names = [cur] if isinstance(cur, str) else list(cur or [])
+    for n in GEMINI_CONTEXT:
+        if n not in names:
+            names.append(n)
+            added.append(n)
+    ctx["fileName"] = names
+    return {**data, "context": ctx}
+
+
+def _gemini_uncontext(data: dict, added: list[str], was_str: bool = False) -> dict:
+    ctx = data.get("context")
+    if not isinstance(ctx, dict) or not added:
+        return data
+    cur = ctx.get("fileName")
+    names = [cur] if isinstance(cur, str) else list(cur or [])
+    names = [n for n in names if n not in added]
+    ctx = {k: v for k, v in ctx.items() if k != "fileName"}
+    if names:
+        ctx["fileName"] = names[0] if was_str and len(names) == 1 else names
+    return {**data, "context": ctx} if ctx else {k: v for k, v in data.items() if k != "context"}
+
+
+@dataclass
+class Merge:
+    adapter: str
+    rel: str
+    apply: Callable[[dict, dict], dict]       # (dane, stan) → dane z naszymi wpisami; stan trafia do manifestu
+    strip: Callable[[dict, dict], dict]       # (dane, stan z manifestu) → dane bez naszych wpisów
+
+
+def _hooks_merge(adapter: str, rel: str, event: str, groups: Callable[[], list]) -> Merge:
+    return Merge(adapter, rel, lambda d, st: add_hooks(d, event, groups()), lambda d, st: strip_hooks(d, event))
+
+
+MERGES = [
+    _hooks_merge("claude", ".claude/settings.local.json", "PreToolUse", _claude_groups),
+    _hooks_merge("codex", ".codex/hooks.json", "PreToolUse", _codex_groups),
+]
+
+
+def gemini_merge() -> Merge:
+    def apply(d: dict, st: dict) -> dict:
+        prev = list(st.get("context") or [])
+        d = _gemini_uncontext(d, prev, bool(st.get("fileNameWasStr")))
+        cur = (d.get("context") or {}).get("fileName") if isinstance(d.get("context"), dict) else None
+        added: list[str] = []
+        d = _gemini_context(d, added)
+        st["context"] = added
+        st["fileNameWasStr"] = isinstance(cur, str)
+        return add_hooks(d, "BeforeTool", _gemini_groups())
+
+    def strip(d: dict, st: dict) -> dict:
+        d = _gemini_uncontext(d, list(st.get("context") or []), bool(st.get("fileNameWasStr")))
+        return strip_hooks(d, "BeforeTool")
+    return Merge("gemini", ".gemini/settings.json", apply, strip)
+
+
+def merges() -> list[Merge]:
+    return MERGES + [gemini_merge()]
+
+
+# ---------------------------------------------------------------- wskaźniki do instrukcji
+
+POINTER_FILES = ("CLAUDE.md", "CLAUDE.local.md", "GEMINI.md")
+
+
+def pointers(adapters: list[str], agents_path: str, tracked: Callable[[str], bool], mode: str
+             ) -> tuple[dict[str, str], list[str]]:
+    """Pliki instrukcji narzędzi, które mają wskazywać blok ck (rel → treść bloku), i uwagi o tym, czego się nie da."""
+    out: dict[str, str] = {}
+    notes: list[str] = []
+    local = agents_path != "AGENTS.md"
+    if "claude" in adapters:
+        rel = "CLAUDE.local.md" if tracked("CLAUDE.md") and mode != "shared" else "CLAUDE.md"
+        out[rel] = f"Instrukcje projektu i harnessu ck-adlc: @{agents_path}"
+    if "gemini" in adapters and local:
+        if tracked("GEMINI.md") and mode != "shared":
+            notes.append(f"Gemini: GEMINI.md jest w gicie, a blok harnessu jest w {agents_path}; Gemini go nie "
+                         "zobaczy w trybie prywatnym (tryb zespołowy dopisze blok do AGENTS.md).")
+        else:
+            out["GEMINI.md"] = f"Instrukcje harnessu ck-adlc: @./{agents_path}"
+    if local:
+        for a in ("codex", "copilot"):
+            if a in adapters:
+                notes.append(f"{a}: czyta tylko AGENTS.md z repo, a blok harnessu jest w {agents_path} (AGENTS.md "
+                             "jest w gicie, tryb prywatny). Zasady harnessu zobaczy po instalacji w trybie zespołowym.")
+    return out, notes
+
+
+# ---------------------------------------------------------------- zaufanie narzędzia do repo (plan 10.1, reguła 10)
+
+def tool_home() -> Path:
+    """Katalog domowy, w którym narzędzia trzymają swoje ustawienia; `CK_TOOLS_HOME` zmienia go w testach."""
+    env = os.environ.get("CK_TOOLS_HOME")
+    return Path(env) if env else Path.home()
+
+
+def _same(a: str, root: Path) -> bool:
+    try:
+        return os.path.normcase(os.path.realpath(a)) == os.path.normcase(os.path.realpath(root))
+    except (OSError, ValueError):
+        return False
+
+
+def _inside(a: str, root: Path) -> bool:
+    try:
+        parent = Path(os.path.normcase(os.path.realpath(a)))
+        here = Path(os.path.normcase(os.path.realpath(root)))
+    except (OSError, ValueError):
+        return False
+    return parent == here or parent in here.parents
+
+
+def _read(path: Path) -> str | None:
+    try:
+        return path.read_text(encoding="utf-8")
+    except (OSError, UnicodeDecodeError):
+        return None
+
+
+def _json(path: Path):
+    text = _read(path)
+    try:
+        return json.loads(text) if text is not None else None
+    except ValueError:
+        return None
+
+
+@dataclass
+class Trust:
+    adapter: str
+    state: str          # "trusted" | "untrusted" | "unknown"
+    hint: str = ""
+
+
+def _claude(root: Path, home: Path) -> Trust:
+    data = _json(home / ".claude.json")
+    if not isinstance(data, dict):
+        return Trust("claude", "unknown")
+    for key, entry in (data.get("projects") or {}).items():
+        if _same(key, root) and isinstance(entry, dict):
+            if entry.get("hasTrustDialogAccepted"):
+                return Trust("claude", "trusted")
+            break
+    return Trust("claude", "untrusted", "otwórz repo w Claude Code i zaakceptuj okno zaufania; bez tego "
+                                        "ustawienia projektu (hooki ck guard) nie działają")
+
+
+def _codex(root: Path, home: Path) -> Trust:
+    base = Path(os.environ["CODEX_HOME"]) if os.environ.get("CODEX_HOME") else home / ".codex"
+    text = _read(base / "config.toml")
+    if text is None:
+        return Trust("codex", "unknown")
+    try:
+        data = formats.load_toml(text)
+    except formats.FormatError:
+        return Trust("codex", "unknown")
+    for key, entry in (data.get("projects") or {}).items():
+        if _inside(key, root) and isinstance(entry, dict) and entry.get("trust_level") == "trusted":
+            return Trust("codex", "trusted", "hooki z .codex/hooks.json zatwierdź raz w Codex komendą /hooks")
+    return Trust("codex", "untrusted", "zaufaj repo w Codex (pytanie przy pierwszym uruchomieniu); bez tego "
+                                       "Codex pomija .codex/ i hooki ck guard")
+
+
+def _gemini(root: Path, home: Path) -> Trust:
+    data = _json(home / ".gemini" / "trustedFolders.json")
+    if not isinstance(data, dict):
+        return Trust("gemini", "unknown")
+    best, state = -1, "unknown"
+    for key, rule in data.items():
+        target = os.path.dirname(os.path.realpath(key)) if rule == "TRUST_PARENT" else key
+        if _inside(target, root):
+            depth = len(Path(os.path.realpath(target)).parts)
+            if depth > best:
+                best, state = depth, "untrusted" if rule == "DO_NOT_TRUST" else "trusted"
+    if state == "trusted":
+        return Trust("gemini", "trusted")
+    return Trust("gemini", "untrusted" if state == "untrusted" else "unknown",
+                 "zaufaj folderowi w Gemini CLI (/permissions); w niezaufanym folderze .gemini/settings.json "
+                 "z hookami ck guard jest pomijany")
+
+
+def _copilot(root: Path, home: Path) -> Trust:
+    data = _json(home / ".copilot" / "config.json")
+    if not isinstance(data, dict):
+        return Trust("copilot", "unknown")
+    if any(isinstance(k, str) and _inside(k, root) for k in data.get("trusted_folders") or []):
+        return Trust("copilot", "trusted")
+    return Trust("copilot", "untrusted", "zaufaj folderowi przy starcie Copilot CLI")
+
+
+TRUST = {"claude": _claude, "codex": _codex, "gemini": _gemini, "copilot": _copilot}
+
+
+def trust(root: Path, adapters: list[str]) -> list[Trust]:
+    """Czy każde narzędzie ufa repo. Tylko czyta pliki w katalogu domowym; brak pliku = nie wiadomo."""
+    home = tool_home()
+    return [TRUST[a](root, home) for a in adapters if a in TRUST]

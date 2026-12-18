@@ -126,9 +126,9 @@ def cmd_install(args: argparse.Namespace, input_fn=input, interactive: bool | No
     if result.backup:
         out.say(f"Kopia: {result.backup.relative_to(root).as_posix()}")
     out.say("✓ Zainstalowano." if not old else "✓ Instalacja odświeżona.")
-    if mode == "shared":
-        out.say(f"Tryb zespołowy: dodaj do commita {lifecycle.CONFIG}, {lifecycle.LOCK} i {lifecycle.AGENTS} "
-                "(ck nie commituje sam).")
+    if mode == "shared" and result.plan.commit:
+        out.say(f"Tryb zespołowy: dodaj do commita {', '.join(result.plan.commit)} (ck nie commituje sam).")
+        out.data["commit"] = result.plan.commit
     if result.plan.conflicts:
         out.err("pliki w konflikcie zostały bez zmian (wyżej); --force nadpisze je po kopii")
         return out.done(EXIT_PROBLEM)

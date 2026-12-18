@@ -12,6 +12,7 @@ są zapisywalne, więc błąd uprawnień nie zostawia instalacji w połowie.
 from __future__ import annotations
 
 import contextlib
+import json
 import datetime
 import os
 import shutil
@@ -23,7 +24,7 @@ from importlib import resources
 from pathlib import Path
 from typing import Callable
 
-from ck import __version__, blocks, config, hooks, migrations, orgsource, repo
+from ck import __version__, adapters as tools, blocks, config, hooks, migrations, orgsource, repo
 from ck.blocks import EX_BEGIN, EX_END, MD_BEGIN, MD_END
 from ck.fsutil import (JsonError, Text, TextError, dump_json, file_sha, prune_empty, read_json, read_text,
                        remove_tree, sha256, write_bytes, write_json)
@@ -37,7 +38,7 @@ AGENTS = "AGENTS.md"
 LOCAL_AGENTS = ".ck-adlc/AGENTS.md"
 CONFIG = config.PROJECT_FILE
 LOCK = "adlc.lock.json"
-ADAPTERS = ("claude", "codex", "gemini", "copilot")
+ADAPTERS = tools.ADAPTERS
 TOOL_MARKS = {
     "claude": (".claude",),
     "codex": (".codex",),
@@ -172,12 +173,12 @@ LABELS = {
     "add": "+ dodany", "update": "~ zaktualizowany", "force": "! nadpisany (--force)", "remove": "- usunięty",
     "keep": "= zostawiony", "conflict": "? konflikt", "block": "~ blok ck-adlc", "unblock": "- blok ck-adlc",
     "create": "+ utworzony", "delete": "- usunięty", "exclude": "~ wpisy", "purge": "- usunięty",
-    "lock": "~ przypięcie", "hook": "~ hook git",
+    "lock": "~ przypięcie", "hook": "~ hook git", "merge": "~ ustawienia narzędzia",
 }
-WRITES = ("add", "update", "force", "block", "unblock", "create", "exclude", "lock", "hook")
+WRITES = ("add", "update", "force", "block", "unblock", "create", "exclude", "lock", "hook", "merge")
 CHANGES = WRITES + ("remove", "delete", "purge")
 # Kroki, które w `install` wymuszają kopię (zmiana pliku człowieka albo pliku z poprzedniej instalacji).
-BACKUP_TRIGGERS = ("update", "force", "remove", "block", "unblock", "delete", "hook")
+BACKUP_TRIGGERS = ("update", "force", "remove", "block", "unblock", "delete", "hook", "merge")
 KEEP_ME = "zostaje me.json (--keep-config)"
 
 
@@ -187,6 +188,7 @@ class Plan:
     steps: list[Step] = field(default_factory=list)
     notes: list[str] = field(default_factory=list)
     manifest: dict | None = None
+    commit: list[str] = field(default_factory=list)      # tryb zespołowy: pliki, które człowiek dodaje do commita
 
     def add(self, op: str, rel: str, note: str = "", data: bytes | None = None, path: Path | None = None) -> None:
         self.steps.append(Step(op, rel, note, data, path))
@@ -225,10 +227,13 @@ def _now() -> str:
     return datetime.datetime.now(datetime.timezone.utc).replace(microsecond=0).isoformat()
 
 
+SKILL_ROOTS = (".agents/skills/", ".claude/skills/", ".codex/skills/", ".github/skills/")
+
+
 def _top_dir(rel: str) -> str:
     """Wpis exclude dla pliku: katalog skilla (`.agents/skills/ck-x/`) albo sam plik."""
     parts = rel.split("/")
-    return "/" + "/".join(parts[:3]) + "/" if rel.startswith(".agents/skills/") and len(parts) > 3 else "/" + rel
+    return "/" + "/".join(parts[:3]) + "/" if rel.startswith(SKILL_ROOTS) and len(parts) > 3 else "/" + rel
 
 
 def _read(path: Path) -> Text:
@@ -253,7 +258,8 @@ def plan_apply(root: Path, *, mode: str, adapters: list[str], detected: list[str
         plan.notes.append("AGENTS.md jest w gicie, a tryb jest prywatny: blok harnessu trafia do "
                           f"{LOCAL_AGENTS} (adaptery w Fazie 3 podłączą go do narzędzi).")
 
-    files = generated_files()
+    skills = generated_files()
+    files = {**skills, **tools.files(adapters, skills, mode)}
     if target == LOCAL_AGENTS:
         files[LOCAL_AGENTS] = blocks.make(MD_BEGIN, MD_END, agents_block()).encode("utf-8")
 
@@ -299,7 +305,7 @@ def plan_apply(root: Path, *, mode: str, adapters: list[str], detected: list[str
             if new_text != t.text:
                 plan.add("block" if t.exists else "create", AGENTS, data=t.encode(new_text))
         elif prev_agents.get("path") == AGENTS and blocks.span(t.text, MD_BEGIN, MD_END):
-            _plan_unblock(plan, root, prev_agents)
+            _plan_unblock(plan, root, prev_agents, AGENTS)
     except blocks.BlockError as e:
         raise LifecycleError(f"{AGENTS}: {e}") from None
 
@@ -311,11 +317,16 @@ def plan_apply(root: Path, *, mode: str, adapters: list[str], detected: list[str
     _plan_lock(plan, root, mode, created, org_pin)
 
     hook_info = _plan_hook(plan, root, mode, old.get("hook") or {})
+    merges = _plan_merges(plan, root, mode, adapters, old)
+    pointers = _plan_pointers(plan, root, mode, adapters, target, old)
 
     # Wpisy w .git/info/exclude. W trybie prywatnym ukrywamy każdy nieśledzony plik ustawień projektu, także
     # zostawiony przez `uninstall --keep-config` (wtedy nie jest "nasz" i `uninstall` go nie usunie).
+    shared = tools.shared_files(adapters, mode)
     entries = ["/" + CK_DIR + "/"]
-    entries += sorted({_top_dir(rel) for rel in new_files if not rel.startswith(CK_DIR + "/")})
+    entries += sorted({_top_dir(rel) for rel in new_files if not rel.startswith(CK_DIR + "/") and rel not in shared})
+    entries += sorted("/" + rel for rel, st in merges.items() if st.get("created") and not repo.tracked(root, rel))
+    entries += sorted("/" + rel for rel, st in pointers.items() if st.get("created") and not repo.tracked(root, rel))
     if mode == "private":
         hp = hook_info["path"]
         if hook_info["created"] and not Path(hp).is_absolute() and not hp.startswith(".git/") \
@@ -337,6 +348,13 @@ def plan_apply(root: Path, *, mode: str, adapters: list[str], detected: list[str
     if old.get("mode") and old["mode"] != mode:
         plan.notes.append(f"Tryb zmieniony: {MODE_TEXT[old['mode']][0]} → {MODE_TEXT[mode][0]}.")
 
+    if mode == "shared":
+        team = [CONFIG, LOCK] + ([AGENTS] if target == AGENTS else []) + sorted(shared)
+        team += [rel for rel in [*merges, *pointers] if repo.tracked(root, rel)]
+        if not Path(hook_info["path"]).is_absolute() and repo.tracked(root, hook_info["path"]):
+            team.append(hook_info["path"])
+        plan.commit = list(dict.fromkeys(team))
+
     now = _now()
     plan.manifest = {
         "schema": MANIFEST_SCHEMA,
@@ -348,6 +366,8 @@ def plan_apply(root: Path, *, mode: str, adapters: list[str], detected: list[str
         "detected": detected,
         "agents": agents_info,
         "hook": hook_info,
+        "merges": merges,
+        "pointers": pointers,
         "created": created,
         "exclude": entries,
         "files": new_files,
@@ -443,19 +463,107 @@ def _plan_exclude(plan: Plan, root: Path, entries: list[str]) -> None:
         plan.add("exclude", EXCLUDE_LABEL, data=t.encode(new), path=path)
 
 
-def _plan_unblock(plan: Plan, root: Path, info: dict) -> None:
-    t = _read(root / AGENTS)
+def _plan_unblock(plan: Plan, root: Path, info: dict, rel: str) -> None:
+    t = _read(root / rel)
     if blocks.span(t.text, MD_BEGIN, MD_END) is None:
         return
-    committed = repo.head_text(root, AGENTS)
+    committed = repo.head_text(root, rel)
     if committed is not None and MD_BEGIN in committed:
-        plan.add("keep", AGENTS, "blok jest w commicie zespołu; usuwa go commit, gdy zespół rezygnuje")
+        plan.add("keep", rel, "blok jest w commicie zespołu; usuwa go commit, gdy zespół rezygnuje")
         return
     new = blocks.drop(t.text, MD_BEGIN, MD_END, info.get("addedNewline", False), t.eol)
-    if info.get("created") and not new.strip() and not repo.tracked(root, AGENTS):
-        plan.add("delete", AGENTS, "utworzony przez ck")
+    if info.get("created") and not new.strip() and not repo.tracked(root, rel):
+        plan.add("delete", rel, "utworzony przez ck")
     else:
-        plan.add("unblock", AGENTS, data=t.encode(new))
+        plan.add("unblock", rel, data=t.encode(new))
+
+
+def _plan_block(plan: Plan, root: Path, rel: str, body: str, prev: dict | None) -> dict:
+    """Blok ck w pliku człowieka (wskaźnik do instrukcji). Zwraca opis do manifestu."""
+    t = _read(root / rel)
+    try:
+        same = prev is not None and blocks.span(t.text, MD_BEGIN, MD_END) is not None
+        new_text, added = blocks.put(t.text, MD_BEGIN, MD_END, body, t.eol)
+    except blocks.BlockError as e:
+        raise LifecycleError(f"{rel}: {e}") from None
+    info = {"created": prev.get("created", False) if same else not t.exists,
+            "addedNewline": prev.get("addedNewline", False) if same else added}
+    if new_text != t.text:
+        plan.add("block" if t.exists else "create", rel, data=t.encode(new_text))
+    return info
+
+
+def _plan_pointers(plan: Plan, root: Path, mode: str, adapters: list[str], target: str, old: dict) -> dict:
+    prev: dict = old.get("pointers") or {}
+    want, notes = tools.pointers(adapters, target, lambda r: repo.tracked(root, r), mode)
+    plan.notes.extend(notes)
+    out = {}
+    for rel, body in want.items():
+        text = _read(root / rel).text
+        outside = blocks.drop(text, MD_BEGIN, MD_END) if MD_BEGIN in text else text
+        if f"@{target}" in outside or f"@./{target}" in outside:
+            continue                         # człowiek już wskazał instrukcje; nie dublujemy
+        out[rel] = _plan_block(plan, root, rel, body, prev.get(rel))
+    for rel, info in prev.items():
+        if rel not in out and (root / rel).is_file():
+            try:
+                _plan_unblock(plan, root, info, rel)
+            except blocks.BlockError as e:
+                raise LifecycleError(f"{rel}: {e}") from None
+    return out
+
+
+def _plan_merges(plan: Plan, root: Path, mode: str, adapters: list[str], old: dict) -> dict:
+    """Wpisy ck w plikach ustawień narzędzi (hooki guardów, kontekst Gemini): tylko nasze, reszta pliku zostaje."""
+    prev: dict = old.get("merges") or {}
+    out = {}
+    for m in tools.merges():
+        enabled = m.adapter in adapters
+        state = dict(prev.get(m.rel) or {})
+        if not enabled and not state:
+            continue
+        path = root / m.rel
+        tracked = repo.tracked(root, m.rel)
+        if enabled and tracked and mode != "shared" and not state:
+            plan.notes.append(f"{m.rel} jest w gicie, a tryb jest prywatny: nie zmieniam go, więc guardy w {m.adapter} "
+                              "nie są podpięte. Tryb zespołowy dopisze je do tego pliku (zmiana do commita).")
+            continue
+        try:
+            current = read_json(path)
+        except JsonError as e:
+            plan.notes.append(f"{m.rel}: {e}; nie łączę ustawień {m.adapter} (popraw plik i uruchom ck update)")
+            if state:
+                out[m.rel] = state
+            continue
+        if current is not None and not isinstance(current, dict):
+            plan.notes.append(f"{m.rel}: oczekiwany obiekt JSON; pomijam")
+            continue
+        base = m.strip(current or {}, state)
+        before = state.get("before")              # bajty pliku sprzed pierwszego łączenia (latin-1)
+        if enabled:
+            if current is not None and not state:
+                state["before"] = path.read_bytes().decode("latin-1")
+            state["created"] = bool(state.get("created")) or current is None
+            new = m.apply(base, state)
+            out[m.rel] = state
+            data = dump_json(new)
+        else:
+            new = base
+            data = dump_json(new)
+            if isinstance(before, str):
+                try:
+                    if json.loads(before.encode("latin-1").decode("utf-8-sig")) == new:
+                        data = before.encode("latin-1")   # format człowieka wraca bajt w bajt
+                except ValueError:
+                    pass
+        if current is None:
+            plan.add("create", m.rel, f"guardy {m.adapter}", data=data)
+        elif new != current or (not enabled and path.read_bytes() != data):
+            if not enabled and state.get("created") and not new and not tracked:
+                plan.add("delete", m.rel, "utworzony przez ck")
+            else:
+                plan.add("merge", m.rel, m.adapter if enabled else f"- {m.adapter}", data=data)
+    return out
 
 
 # ---------------------------------------------------------------- blokada i sprawdzenie zapisu
@@ -748,7 +856,8 @@ def run_update(root: Path, *, force: bool, dry: bool, sysinfo: SystemInfo, detec
                      for v, d, _fn in migrations.pending(from_v, __version__)]
             return Result(plan, notes=org.notes + notes)
         preflight(plan, command)
-        rels = sorted(set(old.get("files") or {}) | {AGENTS, CONFIG, LOCK, config.ME_FILE})
+        rels = sorted(set(old.get("files") or {}) | {AGENTS, CONFIG, LOCK, config.ME_FILE}
+                      | {m.rel for m in tools.merges()} | set(tools.POINTER_FILES))
         saved = snapshot(root, rels, from_v)
         notes = migrations.run(root, from_v, __version__, False)
         mig = bool(notes)
@@ -799,10 +908,12 @@ def plan_uninstall(root: Path, old: dict, keep_config: bool) -> Plan:
         else:
             plan.add("keep", rel, "zmieniony ręcznie; usuń sam, jeśli niepotrzebny")
     _plan_unhook(plan, root, old.get("hook") or {})
+    _plan_merges(plan, root, old.get("mode", "private"), [], old)
+    _plan_pointers(plan, root, old.get("mode", "private"), [], AGENTS, old)
     agents = old.get("agents") or {}
     if agents.get("path") == AGENTS and (root / AGENTS).is_file():
         try:
-            _plan_unblock(plan, root, agents)
+            _plan_unblock(plan, root, agents, AGENTS)
         except blocks.BlockError as e:
             raise LifecycleError(f"{AGENTS}: {e}") from None
     created = old.get("created") or {}

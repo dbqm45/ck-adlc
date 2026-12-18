@@ -100,22 +100,13 @@ Bez człowieka (`--headless`, zmienna `CK_GUARD_HEADLESS=1` albo `CI`) pytanie s
 
 ### Podpięcie do narzędzi
 
-Adaptery (Faza 3, w toku) wygenerują te wpisy same. Do tego czasu można je dodać ręcznie, np. w Claude Code (`.claude/settings.json` albo `.claude/settings.local.json`):
+`ck install` z adapterami dopisuje te wpisy sam ([adapters.md](adapters.md)): Claude Code w
+`.claude/settings.local.json` (`Bash` → `ck guard bash`, `Read|Write|Edit|MultiEdit|NotebookEdit` → `ck guard paths`),
+Codex w `.codex/hooks.json` (`Bash`, `apply_patch|Edit|Write`), Gemini w `.gemini/settings.json` (`BeforeTool`:
+`^run_shell_command$`, `^(write_file|replace|read_file|read_many_files)$`), Copilot w `.github/hooks/ck.json`.
+Wpisy człowieka zostają; `ck uninstall` usuwa tylko nasze. Szczegóły formatów: [research/adaptery](research/adaptery/README.md).
 
-```json
-{
-  "hooks": {
-    "PreToolUse": [
-      {"matcher": "Bash", "hooks": [{"type": "command", "command": "ck guard bash"}]},
-      {"matcher": "Read|Write|Edit|MultiEdit|NotebookEdit", "hooks": [{"type": "command", "command": "ck guard paths"}]}
-    ]
-  }
-}
-```
-
-Codex (`.codex/hooks.json`): `Bash` → `ck guard bash`, `apply_patch|Edit|Write` → `ck guard paths`. Gemini (`.gemini/settings.json`, `BeforeTool`): `^run_shell_command$` → `ck guard bash`, `^(write_file|replace|read_file)$` → `ck guard paths`. Copilot czyta hooki z `.claude/settings.json`; dla cloud agenta `.github/hooks/ck.json` z `ck guard bash --headless`. Szczegóły formatów: [research/adaptery](research/adaptery/README.md).
-
-Hooki działają dopiero w zaufanym folderze narzędzia; Codex wymaga też zgody na każdy hook (`/hooks`).
+Hooki działają dopiero w zaufanym folderze narzędzia (`ck info` pokazuje stan); Codex wymaga też zgody na każdy hook (`/hooks`).
 
 ## 3. Czego rdzeń nie zabezpiecza
 

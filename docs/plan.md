@@ -397,9 +397,10 @@ Kryterium: `ck module add ./module-hello` daje `/ck:hello` w narzędziu, `remove
 
 ### Faza 3: adaptery i bezpieczeństwo (2 tygodnie)
 
-- [ ] Adaptery Claude, Codex, Gemini, Copilot (skille, komendy, instrukcje, agenci) według sekcji 10.1; test konformancji.
+- [x] Adaptery Claude, Codex, Gemini, Copilot (skille, komendy `/ck` i `/ck:help`, instrukcje) według sekcji 10.1; test konformancji (`tests/test_adapters.py`, [adapters.md](adapters.md), ADR-0007). Agenci czekają na S7.
 - [x] Blok w `AGENTS.md` z zasadami bezpieczeństwa, `pre-commit` ze skanem sekretów (`ck guard secrets`, wyjątki `safety.secretAllow`, `--since` dla CI), `ck guard bash|paths` dla czterech formatów hooków ([security.md](security.md)).
-- [ ] Podpięcie `ck guard` w plikach narzędzi (z adapterami) i sprawdzenie zaufania folderu w `ck info`.
+- [x] Podpięcie `ck guard` w plikach narzędzi (z adapterami) i sprawdzenie zaufania folderu w `ck info`.
+- [ ] Przebieg ręczny kryterium w Claude Code, Codex i Gemini; macOS i Windows w CI.
 
 Kryterium: ten sam skill i ta sama komenda działają w trzech narzędziach (przebieg ręczny); commit z wklejonym kluczem API jest zatrzymany w każdym z nich.
 
