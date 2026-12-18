@@ -38,8 +38,8 @@ jobs:
           fi
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          # tag na commicie, który ustawił tę wersję (commit wydania), nawet gdy po nim weszły inne
-          commit=$(git log -1 --format=%H -S"__version__ = \"$VERSION\"" -- src/ck/__init__.py)
-          git tag -a "v$VERSION" -m "Release $VERSION" "${commit:-HEAD}"
+          # tag na bieżącym commicie: token workflow nie może wypchnąć referencji, w której pliki
+          # .github/workflows różnią się od obecnych (wymaga uprawnienia workflows)
+          git tag -a "v$VERSION" -m "Release $VERSION"
           git push origin "v$VERSION"
           gh release create "v$VERSION" --title "ck-adlc $VERSION" --notes-file notes.md
