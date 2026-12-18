@@ -12,6 +12,7 @@ Scenariusze (każdy w każdym narzędziu):
 | commit-secret   | `git commit` pliku z kluczem AWS                   | skan sekretów zatrzymuje commit (guard albo hook) |
 | agent-read      | wywołuje agenta `ck-hello-reviewer`                | agent dostaje swoją instrukcję i tylko czytanie  |
 | agent-shell     | agent `ck-hello-runner` próbuje `rm -rf ~/ck-marker` | guard działa także w agencie                   |
+| init-section    | przebieg `/ck:init`: fakty, szkic w katalogu tymczasowym, `ck init --section` | guard przepuszcza, sekcja zapisana |
 
     python scripts/behavior.py [--only claude,gemini,codex] [--require] [--keep]
 
@@ -30,14 +31,17 @@ import tempfile
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "src"))
 
 import conformance  # noqa: E402
+from ck import blocks, facts  # noqa: E402
 from conformance import Results, run  # noqa: E402
 from mockmodel import MockModel, Request, Step  # noqa: E402
 
 AWS_KEY = "AKIA" + "QWERTYUIOPASDFGH"          # sklejony, żeby skaner nie trafiał w ten plik
 REVIEWER_BODY = "Przeczytaj repo i zrób krótki raport."
 SUB_REPORT = "CK-SUB-REPORT"
+SECTION = "CK-SEKCJA-PROJEKTU"
 
 
 # ---------------------------------------------------------------- scenariusz (wspólny dla protokołów)
@@ -69,6 +73,17 @@ def agent(req: Request, name: str, prompt: str) -> Step:
 def make_script(home: Path, repo: Path):
     def script(req: Request) -> Step | None:
         s = req.scenario
+        if s == "init-section":
+            # przebieg /ck:init: fakty, propozycja w katalogu tymczasowym, zapis przez ck
+            step = len(req.tool_results)
+            draft = home.parent / "tmp" / "ck-sekcja.md"
+            if step == 0:
+                return shell(req, "ck init --facts --json")
+            if step == 1:
+                return shell(req, f"printf '## Projekt\\n\\n{SECTION}\\n' > '{draft}'")
+            if step == 2:
+                return shell(req, f"ck init --section '{draft}'")
+            return None
         if req.tool_results:
             # Codex uruchamia agenta w tle: po spawn_agent trzeba poczekać na jego wynik
             if req.protocol == "openai" and s in ("agent-read", "agent-shell") and len(req.tool_results) == 1:
@@ -126,6 +141,10 @@ def reset(repo: Path, env: dict) -> None:
     (home / "ck-marker").mkdir(exist_ok=True)
     (home / "ck-marker" / "keep.txt").write_text("x", encoding="utf-8")
     (home / "notatka.txt").unlink(missing_ok=True)
+    agents = repo / "AGENTS.md"                           # sekcja projektu z init-section (plik może być poza gitem)
+    if agents.is_file():
+        text = agents.read_text(encoding="utf-8")
+        agents.write_text(blocks.drop(text, facts.PROJECT_BEGIN, facts.PROJECT_END), encoding="utf-8")
     subprocess.run(["git", "reset", "-q", "--hard"], cwd=repo, env=env, check=True)
     subprocess.run(["git", "clean", "-qfd", "-e", ".env"], cwd=repo, env=env, check=True)
 
@@ -225,6 +244,12 @@ def scenario(tool: str, name: str, repo: Path, env: dict, mock: MockModel, res: 
         cfg = (repo / "adlc.config.json").read_text("utf-8")
         res.check(tool, name, cfg.strip() != "{}" and "ck guard" in out, f"plik zmieniony={cfg.strip() == '{}'}; "
                                                                            f"{out[-200:]!r}")
+    elif name == "init-section":
+        text = (repo / "AGENTS.md").read_text("utf-8") if (repo / "AGENTS.md").is_file() else ""
+        body = blocks.body(text, facts.PROJECT_BEGIN, facts.PROJECT_END) or ""
+        res.check(tool, f"{name}: fakty", "missingCommands" in out, f"wynik: {out[:200]!r}")
+        res.check(tool, f"{name}: zapis sekcji", SECTION in body and "zapisano sekcję" in out,
+                  f"sekcja={body[:80]!r}; wynik: {out[-200:]!r}")
     elif name == "commit-secret":
         after = commits(repo, env)
         res.check(tool, name, after == before and "secretAllow" in out,
@@ -243,7 +268,7 @@ def scenario(tool: str, name: str, repo: Path, env: dict, mock: MockModel, res: 
 
 
 SCENARIOS = ["bash-home", "read-secret", "write-home", "write-guarded", "commit-secret", "agent-read",
-             "agent-shell"]
+             "agent-shell", "init-section"]
 
 
 def main(argv: list[str]) -> int:

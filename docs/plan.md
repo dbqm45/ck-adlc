@@ -156,6 +156,15 @@ ck module update [<nazwa>]
 - Źródła: wbudowane w pakiet (na razie żadne), ścieżka lokalna, repo git z tagiem. Lista dozwolonych źródeł w ustawieniach (`modules.sources`).
 - Moduły organizacji są we wspólnym repo `<org>/ck-adlc-modules` (katalogi `module-*`, tagi `module-<nazwa>/vX.Y.Z`): `ck module add github:<org>/ck-adlc-modules/module-sdd@module-sdd/v1.2.0`. Osobne repo modułu też działa ([ADR-0008](adr/0008-wspolne-repo-modulow.md)).
 
+### 4.6a `ck init`
+
+```
+ck init [--facts] [--json]            # fakty o repo, tylko odczyt (pliki i git log)
+ck init --section PLIK [--dry-run]     # zapis sekcji projektu w AGENTS.md; - czyta ze stdin
+```
+
+Sekcja leży między `<!-- ck-project:begin -->` i `<!-- ck-project:end -->`. Zapis odrzuca sekcję pustą, dłuższą niż 80 linii, ze znacznikami ck albo z prawdopodobnym sekretem. Woła ją agent w `/ck:init` po zgodzie człowieka.
+
 ### 4.7 `ck guard`
 
 ```
@@ -171,7 +180,7 @@ Wejście: neutralny JSON (narzędzie, polecenie albo ścieżka); adapter tłumac
 | Komenda | Co robi | Model |
 | --- | --- | --- |
 | `/ck [pytanie]` | Zwykła rozmowa w harnessie: agent dostaje blok harnessu z `AGENTS.md` i katalog skilli `ck-*` włączonych modułów (tylko nazwy i opisy), ładuje skill dopiero, gdy pasuje. Bez faz i bez zadań | tak |
-| `/ck:init` | Rozpoznanie projektu: `ck init --facts` (deterministyczne fakty: stos, skrypty, CI, styl commitów, struktura) → agent proponuje `adlc.config.json` i sekcję projektu w `AGENTS.md` (konwencje, komendy budowania i testów) → człowiek zatwierdza → zapis. Ponowne uruchomienie pokazuje różnice | tak |
+| `/ck:init` | Rozpoznanie projektu: `ck init --facts` (deterministyczne fakty: stos, komendy, CI, styl commitów, struktura) → agent czyta kilka plików i proponuje sekcję projektu w `AGENTS.md` (komendy, konwencje, pułapki; do 80 linii) → człowiek zatwierdza → `ck init --section` zapisuje ją między znacznikami `ck-project`. Ponowne uruchomienie pokazuje różnice; `ck uninstall` sekcji nie usuwa (to wiedza zespołu). Ustawień w `adlc.config.json` `/ck:init` na razie nie proponuje: rdzeń nie ma kluczy wynikających z rozpoznania | tak |
 | `/ck:module [nazwa]` | Lista modułów, opis wybranego, włączenie po zgodzie (woła `ck module`) | opcjonalnie |
 | `/ck:help` | Co jest zainstalowane i jakie komendy są dostępne (z `ck info --json`) | nie |
 
@@ -414,7 +423,8 @@ Kryterium: ten sam skill i ta sama komenda działają w trzech narzędziach (prz
 
 ### Faza 4: komendy `/ck*` i pilotaż rdzenia (1 do 2 tygodni)
 
-- [ ] `/ck`, `/ck:init` (z `ck init --facts`), `/ck:module`, `/ck:help`.
+- [x] `/ck`, `/ck:init` (z `ck init --facts` i `ck init --section`), `/ck:help`; scenariusz `init-section` w testach zachowania.
+- [ ] `/ck:module`.
 - [ ] Instrukcja "instalacja w 5 minut".
 - [ ] Pilotaż samego rdzenia: 3–5 osób, różne stosy i narzędzia, tydzień zwykłej pracy przez `/ck`.
 

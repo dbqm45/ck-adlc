@@ -11,7 +11,7 @@ import sys
 from pathlib import Path
 
 from ck import __version__
-from ck import adapters, config, info, lifecycle, migrations, modules, repo, system
+from ck import adapters, blocks, config, facts, info, lifecycle, migrations, modules, repo, system
 from ck.fsutil import JsonError
 
 EXIT_OK, EXIT_PROBLEM, EXIT_USAGE = 0, 1, 2
@@ -238,6 +238,47 @@ def cmd_info(args: argparse.Namespace) -> int:
     else:
         _say(*info.render(data))
     return EXIT_PROBLEM if data["problems"] else EXIT_OK
+
+
+def cmd_init(args: argparse.Namespace) -> int:
+    """Fakty o repo dla `/ck:init` (tylko odczyt) albo zapis sekcji projektu w AGENTS.md (`--section`)."""
+    root = repo.git_root()
+    if root is None:
+        print("✗ to nie jest repozytorium git", file=sys.stderr)
+        return EXIT_USAGE
+    if args.section is None:
+        data = facts.collect(root)
+        if args.json:
+            print(json.dumps(data, ensure_ascii=False, indent=2))
+        else:
+            _say(*facts.render(data), "",
+                 "Sekcję projektu w AGENTS.md proponuje agent w /ck:init ($ck:init w Codex, /ck-init w Copilocie).")
+        return EXIT_OK
+    try:
+        text = sys.stdin.read() if args.section == "-" else Path(args.section).read_text(encoding="utf-8")
+        old, new, diff = facts.section_change(root, text)
+    except OSError as e:
+        print(f"✗ nie da się przeczytać {args.section}: {e}", file=sys.stderr)
+        return EXIT_USAGE
+    except (facts.SectionError, blocks.BlockError) as e:
+        print(f"✗ {e}", file=sys.stderr)
+        return EXIT_PROBLEM
+    target = root / facts.SECTION_FILE
+    result = {"file": facts.SECTION_FILE, "changed": new != old, "diff": diff,
+              "tracked": repo.tracked(root, facts.SECTION_FILE), "dryRun": args.dry_run}
+    if new != old and not args.dry_run:
+        from ck.fsutil import write_bytes
+        write_bytes(target, new.encode("utf-8"))
+    if args.json:
+        print(json.dumps(result, ensure_ascii=False, indent=2))
+        return EXIT_OK
+    if not result["changed"]:
+        _say(f"Sekcja projektu w {facts.SECTION_FILE} bez zmian.")
+        return EXIT_OK
+    _say(diff.rstrip("\n"), "",
+         ("(--dry-run: nic nie zapisano)" if args.dry_run else f"✓ zapisano sekcję projektu w {facts.SECTION_FILE}")
+         + ("" if args.dry_run or not result["tracked"] else "; plik jest w gicie, więc zmiana trafi do commita zespołu"))
+    return EXIT_OK
 
 
 def cmd_guard(args: argparse.Namespace) -> int:
@@ -594,6 +635,16 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("--dry-run", action="store_true")
     s.add_argument("--json", action="store_true")
     s.set_defaults(run=cmd_module)
+
+    s = sub.add_parser("init", allow_abbrev=False, help="fakty o repo dla /ck:init; zapis sekcji projektu",
+                       description="Bez opcji: fakty o repo (stos, komendy, CI, styl commitów, struktura), tylko "
+                                   "odczyt. --section PLIK: zapisuje treść jako sekcję projektu w AGENTS.md (między "
+                                   "znacznikami ck-project) i pokazuje różnice; - czyta ze stdin.")
+    s.add_argument("--facts", action="store_true", help="fakty o repo (domyślnie)")
+    s.add_argument("--section", metavar="PLIK", help="zapis sekcji projektu z pliku (- = stdin)")
+    s.add_argument("--dry-run", action="store_true", help="--section: tylko różnice, bez zapisu")
+    s.add_argument("--json", action="store_true")
+    s.set_defaults(run=cmd_init)
 
     s = sub.add_parser("guard", allow_abbrev=False, help="sprawdzenia wołane przez hooki: secrets, bash, paths",
                        description="secrets: skan sekretów (--staged w pre-commit, --since REF w CI, albo pliki). "

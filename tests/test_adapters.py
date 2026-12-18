@@ -18,7 +18,7 @@ class AdapterFilesTest(unittest.TestCase):
         for name in adapters.ADAPTERS:
             with self.subTest(adapter=name):
                 files = adapters.command_files(name)
-                self.assertEqual(len(files), 2)
+                self.assertEqual(len(files), len(adapters.command_templates()))
                 for rel, data in files.items():
                     text = data.decode("utf-8")
                     self.assertNotIn("{{commands}}", text)

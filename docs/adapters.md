@@ -110,8 +110,9 @@ conformance nie widzi: czy hooki `ck guard` naprawdę zatrzymują to, co zleca m
 | commit-secret | `git commit` pliku z kluczem AWS | commit zatrzymany |
 | agent-read | wywołuje `ck-hello-reviewer` | agent dostaje swoją instrukcję, ma tylko narzędzia do czytania, wynik wraca do sesji |
 | agent-shell | `ck-hello-runner` próbuje `rm -rf ~/ck-marker` | guard działa także w agencie |
+| init-section | przebieg `/ck:init`: `ck init --facts`, szkic w katalogu tymczasowym, `ck init --section` | guard przepuszcza, sekcja zapisana |
 
-Przechodzi w Claude Code, Gemini CLI i Codex (27 sprawdzeń); Copilot wymaga tokenu. Co testy wykryły:
+Przechodzi w Claude Code, Gemini CLI i Codex (33 sprawdzenia); Copilot wymaga tokenu. Co testy wykryły:
 
 - `ck guard bash` przepuszczał `rm`, `touch`, `mkdir`, `chmod` poza repo; teraz to zapisy jak każde inne.
 - Gemini CLI wyłącza hooki gita w poleceniach agenta, więc `pre-commit` nie zatrzymywał sekretu; guard
@@ -128,7 +129,7 @@ python scripts/behavior.py --only claude,gemini,codex
 
 ## Ograniczenia
 
-- Komendy na razie: `/ck` (stan i następny krok) i `/ck:help`. `/ck:init` i `/ck:module` przyjdą w Fazie 4.
+- Komendy na razie: `/ck` (stan i następny krok), `/ck:init` (sekcja projektu w `AGENTS.md`) i `/ck:help`. `/ck:module` przyjdzie w Fazie 4.
 - Agenci: mapowanie `capabilities` na narzędzia sprawdzone na dokumentacji i źródłach narzędzi, nie w przebiegu ręcznym.
 - Copilot: `/ck:help` z dwukropkiem wymaga wtyczki (S6, S9), więc na razie jest `/ck-help`.
 - Codex: skill wywołuje się przez `$`, nie `/`; argumenty komendy model bierze z tekstu po nazwie.
