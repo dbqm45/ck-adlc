@@ -18,7 +18,7 @@ Windows (PowerShell):
 irm https://raw.githubusercontent.com/dbqm45/ck-adlc/main/install.ps1 | iex
 ```
 
-Skrypt instaluje `uv`, jeśli go nie ma (`uv` sam pobiera Pythona), a potem komendę `ck`. Inne źródło pakietu: zmienna `CK_SOURCE` albo argument skryptu.
+Skrypt instaluje `uv`, jeśli go nie ma (`uv` sam pobiera Pythona), a potem komendę `ck` z najnowszego wydania (tag `vX.Y.Z`; [CHANGELOG](CHANGELOG.md)). Inne źródło pakietu: zmienna `CK_SOURCE` albo argument skryptu, np. `CK_SOURCE=git+https://github.com/dbqm45/ck-adlc@v0.1.0`.
 
 Potem w repozytorium projektu:
 

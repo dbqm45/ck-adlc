@@ -32,4 +32,4 @@ Ręcznie: `python scripts/check_commit_message.py "feat(install): ask for the in
 3. `git commit -am "chore(release): X.Y.Z"` i doprowadź commit do `main`.
 4. Workflow `release` na `main` tworzy tag `vX.Y.Z` i GitHub Release z wpisu w `CHANGELOG.md`.
 
-Instalacja konkretnej wersji: `CK_SOURCE=git+https://github.com/dbqm45/ck-adlc@vX.Y.Z sh install.sh`.
+Skrypty startowe bez `CK_SOURCE` instalują najnowszy tag `vX.Y.Z` (bez wydania: gałąź główna). Instalacja konkretnej wersji: `CK_SOURCE=git+https://github.com/dbqm45/ck-adlc@vX.Y.Z sh install.sh`.

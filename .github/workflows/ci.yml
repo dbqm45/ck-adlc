@@ -36,6 +36,20 @@ jobs:
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
+      - name: domyślne źródło, czyli najnowsze wydanie (Linux, macOS)
+        if: runner.os != 'Windows'
+        run: |
+          src=$(CK_INSTALL_PRINT_SOURCE=1 sh install.sh)
+          echo "$src"
+          echo "$src" | grep -Eq '^git\+https://github\.com/dbqm45/ck-adlc(@v[0-9]+\.[0-9]+\.[0-9]+)?$'
+      - name: domyślne źródło, czyli najnowsze wydanie (Windows PowerShell 5.1)
+        if: runner.os == 'Windows'
+        shell: powershell
+        run: |
+          $env:CK_INSTALL_PRINT_SOURCE = "1"
+          $src = ./install.ps1
+          Write-Output $src
+          if ($src -notmatch '^git\+https://github\.com/dbqm45/ck-adlc(@v\d+\.\d+\.\d+)?$') { exit 1 }
       - name: install.sh (Linux, macOS)
         if: runner.os != 'Windows'
         run: |

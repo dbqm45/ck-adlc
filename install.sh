@@ -1,9 +1,17 @@
 #!/bin/sh
 # ck-adlc: instalacja na Linux i macOS. Na Windows użyj install.ps1.
 # Źródło pakietu: pierwszy argument albo CK_SOURCE (repo git z tagiem, indeks, ścieżka lokalna).
+# Bez nich: najnowsze wydanie vX.Y.Z z repo (bez wydania albo bez gita: gałąź główna).
 set -eu
 
-SOURCE="${1:-${CK_SOURCE:-git+https://github.com/dbqm45/ck-adlc}}"
+REPO="https://github.com/dbqm45/ck-adlc"
+SOURCE="${1:-${CK_SOURCE:-}}"
+if [ -z "$SOURCE" ]; then
+  TAG=$(git ls-remote --tags --refs "$REPO" 'v*' 2>/dev/null | sed 's#.*refs/tags/##' \
+        | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | sed 's/^v//' | sort -t. -k1,1n -k2,2n -k3,3n | tail -n 1 || true)
+  SOURCE="git+$REPO${TAG:+@v$TAG}"
+fi
+if [ "${CK_INSTALL_PRINT_SOURCE:-}" = 1 ]; then echo "$SOURCE"; exit 0; fi   # test CI: samo źródło
 
 case "$(uname -s)" in
   Linux)  OS=linux ;;
