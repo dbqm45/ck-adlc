@@ -8,7 +8,7 @@ on:
     - cron: "17 3 * * *"
   workflow_dispatch:
   push:
-    branches: [main]
+    branches: [main, "claude/**"]
     paths:
       - "src/ck/adapters.py"
       - "src/ck/modules.py"
