@@ -113,7 +113,10 @@ ck uninstall
 git status --porcelain --ignored
 ```
 
-Oczekiwane: pusto.
+Oczekiwane: żadnego wpisu od `ck`, czyli nic z `.ck-adlc/`, `.agents/`, `.claude/`,
+`.codex/`, `.gemini/`, `.github/skills/`, `AGENTS.md`, `CLAUDE.md`, `adlc.config.json`,
+`adlc.lock.json`, a w `.git/hooks/` nie ma `pre-commit` od `ck`. Pliki innych narzędzi
+(np. `.idea/`, `node_modules/`) mogą zostać — nie należą do `ck`.
 
 ## 6. Copilot (opcjonalnie)
 
