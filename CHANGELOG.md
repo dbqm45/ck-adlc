@@ -2,6 +2,12 @@
 
 All notable changes to ck-adlc. Format: Keep a Changelog; versions: SemVer.
 
+## [0.2.0] — 2026-12-19
+### Added
+- **update:** `ck info` pokazuje najnowsze wydanie (raz na dobę; `--offline` bez sieci) i ostrzega, gdy jest nowsze
+### Fixed
+- **update:** `ck update --self` instaluje najnowszy tag; `uv tool upgrade` nie przesuwał instalacji przypiętej do tagu. Z 0.1.0 przejdź na 0.2.0 skryptem instalacyjnym (raz), dalej wystarczy `ck update --self`
+
 ## [0.1.0] — 2026-12-18
 ### Added
 - **install:** skrypty startowe instalują najnowsze wydanie zamiast gałęzi głównej
