@@ -49,7 +49,9 @@ def dump_json(data) -> bytes:
 def write_bytes(path: Path, data: bytes) -> None:
     """Zapis atomowy: plik tymczasowy obok i `os.replace`, więc przerwany zapis nie zostawia połowy pliku.
     Plik tymczasowy powstaje przez `open`, więc dostaje uprawnienia według umask (jak zwykły zapis);
-    istniejący plik zachowuje swoje."""
+    istniejący plik zachowuje swoje. Link symboliczny zostaje: zapis idzie do pliku, na który wskazuje."""
+    if path.is_symlink():
+        path = Path(os.path.realpath(path))
     path.parent.mkdir(parents=True, exist_ok=True)
     tmp = path.with_name(f".{path.name}.ck-tmp")
     try:
@@ -62,6 +64,12 @@ def write_bytes(path: Path, data: bytes) -> None:
     finally:
         if tmp.exists():
             tmp.unlink()
+
+
+def inside(root: Path, path: Path) -> bool:
+    """Czy ścieżka po rozwinięciu linków symbolicznych zostaje w katalogu `root`."""
+    real, base = os.path.realpath(path), os.path.realpath(root)
+    return real == base or real.startswith(base.rstrip(os.sep) + os.sep)
 
 
 def write_json(path: Path, data) -> None:

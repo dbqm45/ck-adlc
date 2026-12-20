@@ -283,6 +283,8 @@ def cache_get(d: str) -> dict[str, bytes] | None:
         files = {rel: base64.b64decode(b) for rel, b in raw["files"].items()}
     except (OSError, ValueError, KeyError, TypeError, AttributeError):
         return None
+    if any(unsafe_path(rel) for rel in files):
+        return None
     return files if digest(files) == d else None
 
 
@@ -400,8 +402,18 @@ def parse_agent(text: str, rel: str, module: str) -> tuple[Agent | None, list[st
                  list(dict.fromkeys(caps)), invocation), [], notes
 
 
+def unsafe_path(rel: str) -> bool:
+    """Ścieżka pliku modułu, która mogłaby wyjść poza swój katalog albo znaczyć co innego na Windows."""
+    if not rel or "\\" in rel or ":" in rel or rel.startswith("/") or "\0" in rel:
+        return True
+    return any(part in ("", ".", "..") for part in rel.split("/"))
+
+
 def validate(files: dict[str, bytes], where: str = "moduł") -> Module:
     """Manifest i struktura (plan, sekcja 8). Każdy błąd to odmowa; uwagi trafiają do `Module.notes`."""
+    bad = sorted(rel for rel in files if unsafe_path(rel))
+    if bad:
+        raise ModuleError(f"{where}: niedozwolone nazwy plików (.., ścieżka bezwzględna, \\ albo :): {', '.join(bad[:5])}")
     errors: list[str] = []
     try:
         m = json.loads(_text(files, MANIFEST)) if MANIFEST in files else None

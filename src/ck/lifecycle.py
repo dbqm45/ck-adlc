@@ -26,11 +26,12 @@ from typing import Callable
 
 from ck import __version__, adapters as tools, blocks, config, hooks, migrations, modules, orgsource, repo
 from ck.blocks import EX_BEGIN, EX_END, MD_BEGIN, MD_END
-from ck.fsutil import (JsonError, Text, TextError, dump_json, file_sha, prune_empty, read_json, read_text,
+from ck.fsutil import (JsonError, Text, TextError, dump_json, file_sha, inside, prune_empty, read_json, read_text,
                        remove_tree, sha256, write_bytes, write_json)
 from ck.system import SystemInfo
 
 CK_DIR = ".ck-adlc"
+ORIGINALS = CK_DIR + "/originals"   # pliki człowieka nadpisane przez install --force; uninstall je przywraca
 MANIFEST = ".ck-adlc/manifest.json"
 BACKUP_DIR = ".ck-adlc/backup"
 BACKUP_KEEP = 3
@@ -296,9 +297,12 @@ def plan_apply(root: Path, *, mode: str, adapters: list[str], detected: list[str
         files[LOCAL_AGENTS] = blocks.make(MD_BEGIN, MD_END, agents_block()).encode("utf-8")
 
     new_files: dict[str, str] = {}
+    adopted: dict[str, str] = dict(old.get("adopted") or {})   # pliki, które były przed ck: uninstall ich nie usuwa
     for rel, data in sorted(files.items()):
         cur, want = file_sha(root / rel), sha256(data)
         if cur == want:
+            if rel not in old_files and cur is not None:
+                adopted.setdefault(rel, "same")
             new_files[rel] = want
         elif cur is None:
             plan.add("add", rel, data=data)
@@ -307,6 +311,10 @@ def plan_apply(root: Path, *, mode: str, adapters: list[str], detected: list[str
             plan.add("update", rel, data=data)
             new_files[rel] = want
         elif force:
+            if rel not in old_files:
+                adopted[rel] = "forced"
+                plan.add("add", f"{ORIGINALS}/{rel}", "oryginał człowieka; ck uninstall go przywróci",
+                         data=(root / rel).read_bytes())
             plan.add("force", rel, "zmieniony ręcznie, kopia w backup", data=data)
             new_files[rel] = want
         elif rel in old_files:
@@ -417,6 +425,7 @@ def plan_apply(root: Path, *, mode: str, adapters: list[str], detected: list[str
         "created": created,
         "exclude": entries,
         "files": new_files,
+        "adopted": {rel: how for rel, how in adopted.items() if rel in new_files},
         "installedAt": old.get("installedAt", now),
         "updatedAt": now,
     }
@@ -548,6 +557,9 @@ def _plan_pointers(plan: Plan, root: Path, mode: str, adapters: list[str], targe
     plan.notes.extend(notes)
     out = {}
     for rel, body in want.items():
+        if (root / rel).is_symlink():
+            plan.notes.append(f"{rel} to link symboliczny ({os.readlink(root / rel)}); zostawiam go bez zmian")
+            continue
         text = _read(root / rel).text
         outside = blocks.drop(text, MD_BEGIN, MD_END) if MD_BEGIN in text else text
         if f"@{target}" in outside or f"@./{target}" in outside:
@@ -670,7 +682,11 @@ def unwritable(plan: Plan) -> list[str]:
     if plan.manifest is not None:
         targets.append((MANIFEST, plan.root / MANIFEST))
     bad, probed = [], {}
+    outside = {s.rel for s in plan.steps if s.op in CHANGES and s.path is None and not inside(plan.root, _target(plan, s))}
     for label, t in targets:
+        if label in outside:
+            bad.append(f"{label} (wychodzi poza repo przez link symboliczny)")
+            continue
         if t.is_file():
             try:
                 open(t, "ab").close()
@@ -1070,16 +1086,23 @@ def run_uninstall(root: Path, *, keep_config: bool, dry: bool, command: str = "c
 
 def plan_uninstall(root: Path, old: dict, keep_config: bool) -> Plan:
     plan = Plan(root)
+    adopted: dict = old.get("adopted") or {}
     for rel, h in sorted((old.get("files") or {}).items()):
         if rel.startswith(CK_DIR + "/"):
             continue                       # znika razem z katalogiem .ck-adlc
         cur = file_sha(root / rel)
         if cur is None:
             continue
-        if cur == h:
-            plan.add("remove", rel)
-        else:
+        how = adopted.get(rel)
+        original = root / ORIGINALS / rel
+        if cur != h:
             plan.add("keep", rel, "zmieniony ręcznie; usuń sam, jeśli niepotrzebny")
+        elif how == "forced" and original.is_file():
+            plan.add("update", rel, "przywrócony oryginał sprzed --force", data=original.read_bytes())
+        elif how:
+            plan.add("keep", rel, "był w repo przed instalacją")
+        else:
+            plan.add("remove", rel)
     _plan_unhook(plan, root, old.get("hook") or {})
     _plan_merges(plan, root, old.get("mode", "private"), [], old)
     _plan_pointers(plan, root, old.get("mode", "private"), [], AGENTS, old)
