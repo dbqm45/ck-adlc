@@ -2,6 +2,7 @@
 
 Stan: wersja 5 (tylko rdzeń), 17 gru 2026; Faza 1 zrealizowana 18 gru 2026.
 Zakres: wyłącznie rdzeń harnessu. Moduły (praca nad zadaniami, review, integracje) są odłożone; ich szkic jest w [moduly-szkic.md](moduly-szkic.md), a raport o trybach pracy w [research/](research/tryby-pracy-agentow.md). Rdzeń ma być gotowy na moduły, ale żadnego nie zakłada.
+Kolejny krok (moduły, ścieżki zadań, wspólny koniec): [plan-dzialania.md](plan-dzialania.md).
 
 ## 1. Cel
 
