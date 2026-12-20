@@ -1,6 +1,17 @@
 # ck-adlc: szkic modułów (odłożone, plan v4 w całości)
 
 Stan: odłożone. Bieżący plan dotyczy tylko rdzenia: [plan.md](plan.md). Ten plik zachowuje pełną wersję 4 (moduły, tryby pracy, review) do późniejszej pracy.
+
+**Stan na 0.4.0 (20 gru 2026).** Rdzeń z tego szkicu jest zrobiony (plan.md, fazy 1–4); listy w sekcji 7 są odhaczone. Otwarte: praca nad zadaniami (`module-workflow`, `module-review`, `/ck:work`), moduły narzędziowe, eval i benchmark. Czeka na decyzję, czy ścieżki zadań przychodzą z fabryką, czy jako moduły. Różnice względem tego szkicu:
+
+| Szkic | Jest |
+| --- | --- |
+| trzy warstwy, organizacja odłożona | cztery warstwy: rdzeń, organizacja (`extends`, ADR-0006), projekt, osoba |
+| `provides.config` ze schematem i `defaults.json` | schemat z wartościami domyślnymi w polu `default`; klucze w przestrzeni `<nazwa bez module->.*` (0.4.0, [modules.md](modules.md#ustawienia-modułu)) |
+| `adapter-claude` w rdzeniu, Codex i Gemini później | cztery adaptery w rdzeniu: Claude Code, Codex, Gemini CLI, Copilot (ADR-0007) |
+| `uv tool install` albo `pipx` | skrypt startowy `install.sh` / `install.ps1` (instaluje przez `uv`, także Pythona) |
+| ADR-004 `module-workflow` i typy | ADR-0004 to warstwy ustawień; ADR o pracy nad zadaniami jeszcze nie powstał |
+| moduły w osobnych repo | wspólne repo modułów `ck-adlc-modules` (ADR-0008) |
 Wejście: archiwum `ck-adlc` (kit `tools/ck-adlc` w TS, skille `adlc-*`, notatki `TODO.md`), fabryka `tf` 25.48.0, raport [Tryby pracy agentów nad zadaniami](research/tryby-pracy-agentow.md).
 Diagramy C4: [`architecture/`](architecture/README.md).
 
@@ -11,7 +22,7 @@ Zmiany względem wersji 3:
 - **Rdzeń zawężony do harnessu**: instalacja, ustawienia, moduły, namespace skilli, adaptery, minimum bezpieczeństwa, cztery komendy. Silnik etapów, zgody, dowody, ryzyko, kotwice i review wychodzą do modułów.
 - **Jeden moduł `module-workflow` z typami** (`sdd`, `bugfix`, `quick`, `research`) zamiast osobnych modułów workflow. `sdd` ma warianty `first`, `anchored`, `as-source`.
 - **Proste komendy w namespace `/ck:*`**, wzorowane na Maistrze i `/tf-task`.
-- **Trzy warstwy ustawień** (rdzeń → projekt → osoba). Warstwa organizacji jest odłożona, ale format jest na nią przygotowany.
+- **Trzy warstwy ustawień** (rdzeń → projekt → osoba). Warstwa organizacji jest odłożona, ale format jest na nią przygotowany. *(Zmienione: organizacja jest w rdzeniu, ADR-0006.)*
 - Nazwy: `ck info`, `ck config`, `ck module`, pole `type` w manifeście, prefiks `module-`.
 
 ## 1. Cel i zasady
@@ -86,7 +97,7 @@ Manifest `ck-module.json`, wspólny dla wszystkich:
     "workflowTypes": ["sdd", "bugfix", "quick", "research"],
     "skills": ["skills/*"],
     "cli": { "ck task": "scripts/task.py", "ck next": "scripts/next.py" },
-    "config": { "schema": "config.schema.json", "defaults": "defaults.json" }
+    "config": { "schema": "config.schema.json" }
   },
   "permissions": { "network": false, "env": [], "timeoutSec": 60 }
 }
@@ -188,7 +199,7 @@ Moduł `module-personas` (albo `module-team`): persony składane z ról, metod, 
 
 | # | Warstwa | Plik | W gicie | Kto |
 | --- | --- | --- | --- | --- |
-| 1 | rdzeń | `defaults.json` w pakiecie + `defaults.json` modułów | nie dotyczy | autorzy harnessu i modułów |
+| 1 | rdzeń | `schema.json` w pakiecie + schematy modułów (`provides.config`, pole `default`) | nie dotyczy | autorzy harnessu i modułów |
 | 2 | projekt | `adlc.config.json` w korzeniu repo | tak (tryb zespołowy) albo nie (tryb prywatny) | zespół projektu |
 | 3 | osoba | `~/.ck-adlc/config.json`, `.ck-adlc/me.json` | nie | programista |
 
@@ -229,7 +240,7 @@ Warstwa organizacji: w rdzeniu, wskazywana przez `extends` w `adlc.config.json` 
 
 - **Python 3.10+, tylko biblioteka standardowa** (jak `tf`). Uzasadnienie: przenoszenie z `tf` jest kopiowaniem z testami, a nie przepisywaniem; skrypty robią mało I/O; więcej osób w organizacji może dopisać moduł.
 - **Rust punktowo**: tylko tam, gdzie pomiar pokaże problem (kandydaci: hooki wołane przy każdym wywołaniu narzędzia). Wtedy mały plik binarny wołany przez Pythona, z wersją w czystym Pythonie jako zapasową.
-- **Dystrybucja**: paczka `ck-adlc` z komendą `ck`, instalowana przez `uv tool install` albo `pipx` z repo git organizacji lub wewnętrznego indeksu. Do sprawdzenia: dostępność Pythona 3.10+ na Windowsach w zespole EVAPL.
+- **Dystrybucja**: paczka `ck-adlc` z komendą `ck`, instalowana skryptem startowym (`install.sh`, `install.ps1`), który używa `uv` i sam dostarcza Pythona 3.10+, także na Windows ([instalacja.md](instalacja.md)).
 - **Kit TS** (ok. 5,6 tys. linii) nie jest przenoszony jako kod. Zostaje źródłem wymagań, kontraktów, testów akceptacyjnych i eval (25 zasianych błędów) oraz wiedzy z pilota EBO-17558.
 
 ## 5. Układ repozytoriów
@@ -280,17 +291,17 @@ Skille: `ck-adlc` → rdzeń `/ck` (driver); `ck-adlc-init` → `/ck:init`; `adl
 
 ### Faza 0: decyzje i szkielet (ok. 1 tydzień)
 
-- [ ] Decyzje z sekcji 11.
-- [ ] Szkielet repo w Pythonie, CI, Conventional Commits, SemVer (wzór `tf` `scripts/release.py`).
-- [ ] ADR-001 architektura (mały rdzeń, moduły), ADR-002 Python stdlib, ADR-003 format `ck-module.json`, ADR-004 `module-workflow` i typy.
-- [ ] Rejestr transferu `docs/transfer-register.md` z decyzjami z sekcji 9.
-- [ ] Testy akceptacyjne i eval z kitu TS spisane jako przypadki niezależne od języka.
+- [x] Decyzje z sekcji 11 (D5 i D8 nadal rekomendacje, przy pracy nad zadaniami).
+- [x] Szkielet repo w Pythonie, CI, Conventional Commits, SemVer (wzór `tf` `scripts/release.py`).
+- [x] ADR-001 architektura (mały rdzeń, moduły), ADR-002 Python stdlib, ADR-003 format `ck-module.json`. ADR o `module-workflow` i typach: jeszcze nie (numer 0004 zajęły warstwy ustawień).
+- [x] Rejestr transferu `docs/transfer-register.md` z decyzjami z sekcji 9.
+- [ ] Testy akceptacyjne i eval z kitu TS spisane jako przypadki niezależne od języka (razem z pracą nad zadaniami).
 
-Kryterium: `uv tool install` i `ck install` instalują pusty rdzeń, `ck uninstall` usuwa go bez śladu.
+Kryterium: `uv tool install` i `ck install` instalują pusty rdzeń, `ck uninstall` usuwa go bez śladu. *(Spełnione, skryptem startowym zamiast `uv tool install`.)*
 
 ### Faza 1: rdzeń i pierwsze moduły (3 do 4 tygodni)
 
-- [ ] Rdzeń: instalacja, `ck info`, `ck config` z trzema warstwami i `locked`, `ck module`, namespace i widoczność skilli, `adapter-claude` w rdzeniu, minimum bezpieczeństwa, `/ck`, `/ck:init`, `/ck:module`, `/ck:help`.
+- [x] Rdzeń: instalacja, `ck info`, `ck config` z trzema warstwami i `locked`, `ck module`, namespace i widoczność skilli, `adapter-claude` w rdzeniu, minimum bezpieczeństwa, `/ck`, `/ck:init`, `/ck:module`, `/ck:help`. *(Z warstwą organizacji i czterema adapterami.)*
 - [ ] `module-workflow` z typami `sdd` (`first`), `bugfix`, `quick`; `/ck:work` z routerem.
 - [ ] `module-review` z `/ck:code-review` i etapem review w workflow.
 - [ ] `module-jira`, `module-nx`, `module-jest`.
@@ -300,9 +311,9 @@ Kryterium: ścieżka EBO-17558 przechodzi w `/ck:dev`; drobna zmiana bez numeru 
 
 ### Faza 2: adaptery Codex i Gemini (2 tygodnie)
 
-- [ ] `adapter-codex`, `adapter-gemini` z komendami `/ck:*` tam, gdzie narzędzie je obsługuje.
-- [ ] Guardy przeniesione z `tf` z testami i korpusem z `tools/stress.py`.
-- [ ] Test konformancji w CI, ręczny przebieg `/ck:dev` i `/ck:quick` na trzech dostawcach.
+- [x] `adapter-codex`, `adapter-gemini` z komendami `/ck:*` tam, gdzie narzędzie je obsługuje (plus Copilot).
+- [x] Guardy przeniesione z `tf` z testami i korpusem z `tools/stress.py`.
+- [ ] Test konformancji w CI (jest, workflow `conformance`), ręczny przebieg `/ck:dev` i `/ck:quick` na trzech dostawcach (czeka na pracę nad zadaniami).
 
 ### Faza 3: `sdd anchored` i `module-anchors` (2 tygodnie)
 
@@ -378,8 +389,8 @@ tryb w tle dla zadań wąskich i sprawdzalnych (wzór: Stripe Minions, raport: �
 | D4 | Workflow | **przyjęte:** jeden `module-workflow` z typami `sdd`, `bugfix`, `quick`, `research` |
 | D5 | Warianty `sdd` | rekomendacja: `first` (domyślny), `anchored` (spec-anchored wg Böckeler, delty speca), `as-source` (eksperyment) |
 | D6 | Nazwy | **przyjęte:** prefiks `module-`, pole `type`, `ck info`, `ck config`, `ck module`, komendy `/ck:*` |
-| D7 | Warstwy ustawień | **przyjęte:** rdzeń, organizacja (`extends`, ADR-0006), projekt, osoba |
+| D7 | Warstwy ustawień | **przyjęte:** rdzeń, organizacja (`extends`, ADR-0006), projekt, osoba; ustawienia modułów w tych samych warstwach (0.4.0) |
 | D8 | Review | rekomendacja: `module-review` wymagany domyślnie (`review.required: true`), soczewki zależne od wagi |
-| D9 | Dystrybucja | rekomendacja: `uv tool install` z repo git organizacji; wewnętrzny indeks, gdy będzie |
-| D10 | Kolejność adapterów | rekomendacja: Claude w Fazie 1, Codex i Gemini w Fazie 2 |
-| D11 | Nazwa pliku projektu | rekomendacja: zostaje `adlc.config.json` (zgodność z kitem) |
+| D9 | Dystrybucja | **zrobione inaczej:** skrypt startowy `install.sh` / `install.ps1` przez `uv`; wewnętrzny indeks, gdy będzie |
+| D10 | Kolejność adapterów | **zrobione:** cztery adaptery w rdzeniu (Claude Code, Codex, Gemini CLI, Copilot), ADR-0007 |
+| D11 | Nazwa pliku projektu | **przyjęte:** `adlc.config.json` |
