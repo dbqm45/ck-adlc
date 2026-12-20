@@ -2,7 +2,8 @@
 
 Stan: plan, nic nie uruchomione. Decyzja o płatnym pomiarze: później (20 gru 2026).
 Podstawa: raport „Skille, persony i subagenci w harnessie” (20 gru 2026) i jego sekcja „Weryfikacja w źródłach
-pierwotnych”. Wzór narzędzia: `tf` `tools/bench.py` i `tools/bench/persona_ab.py` (przeniesienie do rejestru
+pierwotnych”, uzupełnione raportem „Kontekst transformerów a ścieżki i tf” (20 gru 2026): P0, P5, liczba powtórzeń,
+zestaw potwierdzający. Wzór narzędzia: `tf` `tools/bench.py` i `tools/bench/persona_ab.py` (przeniesienie do rejestru
 transferu jako T16, gdy narzędzie powstanie).
 
 ## Po co
@@ -12,26 +13,50 @@ w źródłach albo mają ją tylko dla jednego modelu:
 
 | # | Pytanie | Co rozstrzyga w projekcie |
 | --- | --- | --- |
+| P0 | Czy oceniający model zgadza się z człowiekiem | czy wolno ufać ślepej ocenie w P2–P5 |
 | P1 | Czy model sam sięga po skill przy 20, 60 i 180 widocznych skillach, i ile dają komenda albo hook | czy moduły mogą liczyć na samodzielne wczytanie skilli, czy ścieżki wczytują je jawnie |
 | P2 | Ile błędów znajduje recenzent: bez review, autorecenzja w tym samym kontekście, świeży recenzent tylko do odczytu | kształt stałego review w ścieżkach |
 | P3 | Cecha jako persona czy jako jawny krok („zapytaj, zanim założysz”, TDD) | jak pisać kroki ścieżek |
-| P4 | Jeden agent czy subagenci na ścieżce dev (później, najdroższy) | czy ścieżka dev deleguje |
+| P4 | Jeden agent czy subagent tylko do odczytu na ścieżce dev (później, najdroższy) | czy ścieżka dev deleguje |
+| P5 | Świeża sesja z plikiem przekazania czy kontynuacja tej samej sesji na granicy faz | czy ścieżki zaczynają fazy od nowa |
 
 ## Zadania pomiarowe (wspólne dla obu ścieżek)
 
+- **P0:** ok. 40 diffów (z P2 i z historii `tf`) oceniają człowiek i model według tej samej karty, bez wiedzy
+  o sobie nawzajem. Wynik: zgodność (np. kappa Cohena) i rozrzut ocen tego samego diffu przy kilku ocenach modelu
+  (w `tf` ten sam diff dostawał od 6,5 do 9,0). Gdy zgodność jest słaba, wyniki P2–P5 liczymy tylko ze sprawdzeń
+  deterministycznych.
 - **P1:** katalog sztucznych skilli o rozłącznych tematach (20 / 60 / 180), dla każdego rozmiaru ten sam zestaw
   ok. 30 próśb: „powinien się włączyć” (wskazany skill) i „nie powinien” (bliskie, ale obce). Warianty wczytania:
   samodzielne, przez komendę `/ck:…`, przez hook z podpowiedzią. Wynik: wywołanie narzędzia Skill i jego nazwa
-  (zapis `stream-json`), oraz czy opisy zmieściły się w budżecie listy (`/doctor`, log `--debug`).
+  (zapis `stream-json`), oraz czy opisy zmieściły się w budżecie listy (`/doctor`, log `--debug`). Raportujemy
+  osobno wybór z długiej listy i obcinanie opisów (przy 180 skillach oba efekty się mieszają) oraz precyzję
+  i czułość wywołań, nie tylko trafienia.
 - **P2:** ok. 12 zmian w małym projekcie (fixture jak w `tf` bench) z podłożonym błędem (logika, brzeg, bezpieczeństwo,
-  niezgodność ze specyfikacją) i 3 zmiany czyste. Recenzent dostaje diff i specyfikację. Wynik: trafienia,
+  niezgodność ze specyfikacją, specyfikacja sprzeczna z dokumentem domeny jak w `tf` LOOP-011) i 3 zmiany czyste.
+  Trafienia liczymy deterministycznie (plik i linia podłożonego błędu), sędzia LLM tylko pomocniczo. Recenzent dostaje diff i specyfikację. Wynik: trafienia,
   fałszywe alarmy, koszt.
 - **P3:** zadania celowo niejasne (czy agent pyta przed zmianą) i zadania z testami (czy test powstał przed kodem:
   kolejność commitów i zapis przebiegów testów). Warianty: bez niczego, persona z cechą, jawny krok ścieżki.
+  Liczymy też pytania zadane przy zadaniu jasnym (nadmierne pytanie to udokumentowany błąd części modeli,
+  arXiv 2502.13069).
+- **P5:** ok. 6 zadań dwufazowych (spec, potem implementacja). Wariant A: implementacja w tej samej sesji.
+  Wariant B: nowa sesja z plikiem przekazania (SPEC.md i stan). Wynik: ukryte testy, koszt, szczyt kontekstu.
+  Tani, bo krótkie zadania.
 
 Każdy przebieg: świeże repo z `git init`, `ck install` z tego commita, zadanie bez nadzoru, ukryte sprawdzenie
 wyniku, ślepa ocena (warianty przemieszane, oceniający nie zna wariantu), koszt, tury, czas. Warianty na przemian
 (A, B, C, A, B, C…), żeby wszystkie widziały ten sam stan usługi.
+
+Powtórzenia i zestawy:
+
+- Co najmniej k = 3 przebiegi każdego zadania w każdym wariancie; raportujemy pass@1 i pass^k (wszystkie k udane),
+  bo jedno udane uruchomienie nie jest pomiarem (τ-bench: ok. 61% w jednej próbie, ok. 25% w ośmiu z rzędu).
+- Zadania dzielimy z góry na zestaw roboczy i zestaw potwierdzający. Zestawu potwierdzającego nikt nie ogląda
+  w trakcie projektowania i strojenia; uruchamiamy go raz, na końcu. W `tf` holdout oglądano w trzech pomiarach,
+  a luka strojenie − holdout wynosiła 10–15 pp.
+- Zadania piszemy z myślą o tym, żeby testy nie były nasycone (w `tf` akceptacja 5/5 przy każdym wariancie
+  nie pozwalała zobaczyć różnicy jakości).
 
 ## Ścieżka A: atrapa modelu (darmowa)
 
@@ -61,10 +86,14 @@ Warunek: ścieżka A zielona i zgoda człowieka na koszt (data i limit wpisane w
 
   | Pomiar | Sesje | Szacunek |
   | --- | --- | --- |
+  | P0 | ok. 120 ocen | ok. 5 USD |
   | P1 | ok. 270 krótkich | ok. 15 USD |
   | P2 | ok. 180 | ok. 27 USD |
   | P3 | ok. 90 | ok. 36 USD |
-  | razem | | ok. 80 USD (limit proponowany: 100 USD) |
+  | P5 | ok. 36 | ok. 10 USD |
+  | razem | | ok. 95 USD (limit proponowany: 120 USD) |
+
+  Szacunek P1–P3 jest sprzed podniesienia k do 3; pilot go urealni.
 
 - Bezpieczniki: `--max-budget-usd` na przebieg, limit całości z zatrzymaniem, czysty katalog konfiguracji
   narzędzia na każdą sesję (bez wtyczek i skilli użytkownika).
@@ -73,6 +102,8 @@ Warunek: ścieżka A zielona i zgoda człowieka na koszt (data i limit wpisane w
 
 ## Kolejność
 
-1. Ścieżka A dla P1 (najprostsza mechanika), potem P2 i P3.
+1. Ścieżka A dla P1 (najprostsza mechanika), potem P2, P3 i P5.
 2. Decyzja człowieka o ścieżce B (koszt, modele).
-3. Pilot, potem pełny pomiar P1–P3; P4 osobno, po projekcie ścieżki dev.
+3. P0 (kalibracja oceniającego) przed wszystkim, co używa oceny modelu.
+4. Pilot, potem pełny pomiar P1–P3 i P5 na zestawie roboczym; zestaw potwierdzający raz, na końcu.
+5. P4 osobno, po projekcie ścieżki dev.
