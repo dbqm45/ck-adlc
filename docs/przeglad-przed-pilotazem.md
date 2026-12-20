@@ -4,6 +4,10 @@ Cztery niezależne przeglądy kodu (guard i sekrety; cykl życia; ustawienia, po
 szablony) plus przejście ścieżki uczestnika pilotażu od zera. Każde znalezisko odtworzone; najważniejsze sprawdzone
 drugi raz niezależnie. Stan wersji: 0.2.0.
 
+**Stan: A i B poprawione** (każde z testem regresji w `tests/test_prepilot.py`; wydanie 0.3.0). C zostaje na
+po pilotażu. Commity: `fix(lifecycle)` ×2 (A1–A5, B8), `fix(config)` (A6–A8), `fix(guard)` (A9–A11, B1–B4, B9),
+`fix(init)` (B5–B7).
+
 Ścieżka uczestnika (skrypt startowy → `ck install` → `ck info` → `ck init` → commit z kluczem AWS) działa:
 instalacja 6 s, commit z sekretem zatrzymany.
 

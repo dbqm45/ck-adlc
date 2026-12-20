@@ -21,7 +21,7 @@ Usuń sekret i czytaj wartość ze zmiennej środowiskowej. Prawdziwy sekret, kt
 Fałszywe trafienie: dopisz odcisk albo ścieżkę do safety.secretAllow w adlc.config.json (np. "sha256:3f9a0c1d2e4b5a67") i przekaż zmianę do review.
 ```
 
-Rozpoznawane: klucze AWS, klucze prywatne (PEM, OpenSSH, PGP), tokeny GitHub, Slack, npm, PyPI, klucze API Anthropic, OpenAI, Google, Stripe (live), JWT oraz hasła i sekrety wpisane w kodzie (`password = "…"`). Wartości wyglądające na przykład (`example`, `changeme`, `${VAR}`, `os.environ`, `process.env`) są pomijane.
+Rozpoznawane: klucze AWS, klucze prywatne (PEM, OpenSSH, PGP), tokeny GitHub, GitLab, Slack (także webhooki), npm, PyPI, klucze API Anthropic, OpenAI, Google, Stripe (live), klucze Azure Storage (`AccountKey=`), JWT, hasła w adresach URL (`postgres://u:hasło@host`; poza `localhost`) oraz hasła i sekrety przypisane w kodzie i konfiguracji: `password = "…"`, ale też `DB_PASSWORD=…` i `AWS_SECRET_ACCESS_KEY=…` w `.env`, `password: …` w YAML, `spring.datasource.password=…` (wartość bez cudzysłowu: od 12 znaków, z literą i cyfrą). Sam plik `.env` (i `.env.local` itp.) w commicie to trafienie; wzory `.env.example`, `.env.sample`, `.env.template`, `.env.dist` przechodzą. Wartości wyglądające na przykład (`example`, `changeme`, `${VAR}`, `os.environ`, `process.env`) i klucze, które tylko nazywają sekret (`secretName`, `password_file`), są pomijane.
 
 ### Gdzie jest hook
 
@@ -75,11 +75,11 @@ Hook można pominąć (`git commit --no-verify`), więc CI powinno skanować to 
 
 | Kategoria | Przykłady | Decyzja |
 | --- | --- | --- |
-| niebezpieczne | `rm -rf /`, `~`, `.`, `.git`; `git push --force`; `curl … \| sh`, `irm … \| iex`, `base64 -d \| sh`; odczyt `.env`, kluczy, `~/.ssh`, `~/.aws`; `printenv`; metadane chmury; `--no-verify`, zmiana `core.hooksPath` (sam odczyt, np. `git config --get core.hooksPath`, przechodzi), zmiana `.git/hooks`; `git config --global`; `chmod 777`; czyszczenie historii | zawsze odmowa |
-| `git commit` | przed wykonaniem guard skanuje to, co commit może objąć (zmiany w indeksie, zmienione i nowe pliki); znaleziony sekret = odmowa. Potrzebne, bo Gemini CLI wyłącza hooki gita w poleceniach agenta (`core.hooksPath` pusty), więc `pre-commit` tam nie działa | odmowa |
+| niebezpieczne | `rm -rf /`, `~`, `.`, `.git`; `git push --force`; `curl … \| sh`, `irm … \| iex`, `base64 -d \| sh`; odczyt `.env`, kluczy, `~/.ssh`, `~/.aws` (`cp .env.example .env` i `node --env-file=.env` przechodzą); `printenv`; metadane chmury; `--no-verify` (też `-nm`, skróty `--no-veri`, `HUSKY=0`), zmiana `core.hooksPath` (sam odczyt, np. `git config --get core.hooksPath`, przechodzi), zmiana `.git/hooks`; `git config --global`; `chmod 777`; czyszczenie historii | zawsze odmowa |
+| `git commit` | przed wykonaniem guard skanuje to, co commit obejmie: indeks; z `-a` także zmiany w plikach śledzonych; z `git add` w tym samym poleceniu także nowe pliki; znaleziony sekret = odmowa. Potrzebne, bo Gemini CLI wyłącza hooki gita w poleceniach agenta (`core.hooksPath` pusty), więc `pre-commit` tam nie działa | odmowa |
 | zmiana harnessu przez `ck` | `ck install`, `ck update`, `ck uninstall`, `ck module add/remove/update`, `ck config set/unset` (bez `--dry-run`) | zawsze pytanie człowieka, bez człowieka odmowa; `safety.guards.bash` tego nie zmienia (to ta sama zmiana co zapis `adlc.config.json` albo `.ck-adlc/`) |
-| ryzykowne | `sudo`, `git push`, `git reset --hard`, `git clean -f`, usuwanie gałęzi, publikacja pakietu, `terraform apply`, `kubectl apply/delete`, niszczący SQL, wysyłanie plików (`curl -d @plik`), cron/systemd/LaunchAgent, polecenia z `prod` | według `safety.guards.bash`: `allow` przepuszcza, `ask` pyta człowieka (domyślnie), `deny` odmawia |
-| zapis przez powłokę | `>`, `>>`, `tee`, `sed -i`, `cp`, `mv`, `rm`, `touch`, `mkdir`, `chmod`/`chown`, `ln`, `dd of=`, zapis w kodzie (`open(…, "w")`) | te same reguły co zapis pliku (niżej) |
+| ryzykowne (słowa w treści napisów, np. w komunikacie commita, się nie liczą) | `sudo`, `git push`, `git reset --hard`, `git clean -f`, usuwanie gałęzi, publikacja pakietu, `terraform apply`, `kubectl apply/delete`, niszczący SQL, wysyłanie plików (`curl -d @plik`), cron/systemd/LaunchAgent, polecenia z `prod` | według `safety.guards.bash`: `allow` przepuszcza, `ask` pyta człowieka (domyślnie), `deny` odmawia |
+| zapis przez powłokę | `>`, `>>`, `tee`, `sed -i`, `cp`, `mv`, `rm`, `touch`, `mkdir`, `chmod`/`chown`, `ln`, `dd of=`, `curl -o`, `wget -O`, `tar -C`, `unzip -d`, `rsync`, `find -delete`, PowerShell i cmd (`Remove-Item`, `New-Item`, `Copy-Item`, `del`, `rd`), zapis w kodzie (`open(…, "w")`); ścieżki z `$HOME`, `${HOME}`, `%USERPROFILE%` i po `cd`/`pushd` w tym samym poleceniu | te same reguły co zapis pliku (niżej) |
 
 Polecenia są sprawdzane także po zdjęciu cudzysłowów i ukośników (`r''m -rf /`, `\rm`) i bez globalnych opcji gita (`git -C x push -f`).
 
@@ -87,9 +87,9 @@ Polecenia są sprawdzane także po zdjęciu cudzysłowów i ukośników (`r''m -
 
 | Cel | Decyzja |
 | --- | --- |
-| pliki z sekretami (`.env*` poza `.env.example`, `*.pem`, `*.key`, `id_rsa`, `~/.ssh/`, `~/.aws/`, `credentials.json`, `secrets/`) | odmowa odczytu i zapisu |
+| pliki z sekretami, po całej nazwie pliku (`.env`, `.env.local` poza wzorami `.env.example` itp., `*.pem`, `*.key`, `*.p12`, `*.jks`, `*.tfstate`, `id_rsa`, `credentials`, `credentials.json`, `secrets.json`, `.npmrc`, `.netrc`) i katalogi poświadczeń (`~/.ssh/`, `~/.aws/`, `~/.azure/`, `~/.config/gcloud/`); `credentials.ts` czy `CredentialsProvider.java` to zwykły kod | odmowa odczytu i zapisu |
 | zapisywana treść z sekretem (Write, Edit, `apply_patch`) | odmowa |
-| konfiguracja zabezpieczeń i harnessu: `.git/`, `.ck-adlc/`, `adlc.config.json`, `adlc.lock.json`, plik polityki z `extends`, ustawienia hooków narzędzi (`.claude/settings*.json`, `.codex/`, `.gemini/settings.json`, `.github/hooks/`), `.husky/`, `lefthook.yml`, `.pre-commit-config.yaml`, `CODEOWNERS`; w domu: ustawienia narzędzi i `~/.gitconfig` | pytanie człowieka |
+| konfiguracja zabezpieczeń i harnessu: `.git/`, `.ck-adlc/`, `adlc.config.json`, `adlc.lock.json`, plik polityki z `extends`, ustawienia hooków narzędzi (`.claude/settings*.json`, `.codex/`, `.gemini/settings.json`, `.github/hooks/`), `.husky/`, `lefthook.yml`, `.pre-commit-config.yaml`, `CODEOWNERS`; w domu: ustawienia narzędzi i `~/.gitconfig`. Bez względu na wielkość liter (`.Claude/` na macOS i Windows to ten sam katalog) | pytanie człowieka |
 | zapis poza repo | według `safety.guards.paths`: `deny-outside-repo` (domyślnie) odmawia, `allow` przepuszcza. Zawsze wolno pisać w katalogu tymczasowym systemu i w katalogach narzędzi w domu (`~/.claude`, `~/.codex`, `~/.gemini`, `~/.copilot`), poza ich plikami ustawień |
 
 ### Odpowiedź guarda
@@ -98,14 +98,14 @@ Polecenia są sprawdzane także po zdjęciu cudzysłowów i ukośników (`r''m -
 - **pytanie:** JSON w formacie narzędzia (`permissionDecision: "ask"`, w Gemini `decision: "ask"`);
 - **brak zastrzeżeń:** kod `0` bez wyjścia, czyli zwykłe uprawnienia narzędzia (guard niczego nie zatwierdza za człowieka).
 
-Bez człowieka (`--headless`, zmienna `CK_GUARD_HEADLESS=1` albo `CI`) pytanie staje się odmową, bo w trybie bez okna `ask` wiesza sesję (Gemini) albo i tak jest odrzucane. Każdy błąd guarda (uszkodzone wejście, wyjątek) to odmowa: guard zamyka się przy błędzie. Uszkodzone ustawienia nie luzują guarda: obowiązują wartości domyślne.
+Bez człowieka (`--headless`, zmienna `CK_GUARD_HEADLESS=1` albo `CI`) pytanie staje się odmową, bo w trybie bez okna `ask` wiesza sesję (Gemini) albo i tak jest odrzucane. Każdy błąd guarda (uszkodzone wejście, wyjątek) to odmowa: guard zamyka się przy błędzie. Uszkodzone ustawienia albo polityka organizacji, której nie da się wczytać (brak kopii, uszkodzony `adlc.lock.json`), nie luzują guarda: ryzykowne polecenia są wtedy odrzucane (`deny`), a zapis poza repo zabroniony.
 
 ### Podpięcie do narzędzi
 
 `ck install` z adapterami dopisuje te wpisy sam ([adapters.md](adapters.md)): Claude Code w
-`.claude/settings.local.json` (`Bash` → `ck guard bash`, `Read|Write|Edit|MultiEdit|NotebookEdit` → `ck guard paths`),
+`.claude/settings.local.json` (`Bash` → `ck guard bash`, `Read|Write|Edit|MultiEdit|NotebookEdit|Grep|Glob` → `ck guard paths`),
 Codex w `.codex/hooks.json` (`Bash`, `apply_patch|Edit|Write`), Gemini w `.gemini/settings.json` (`BeforeTool`:
-`^run_shell_command$`, `^(write_file|replace|read_file|read_many_files)$`), Copilot w `.github/hooks/ck.json`.
+`^run_shell_command$`, `^(write_file|replace|read_file|read_many_files|grep_search|search_file_content|glob)$`), Copilot w `.github/hooks/ck.json` (także `grep` i `glob`).
 Wpisy człowieka zostają; `ck uninstall` usuwa tylko nasze. Szczegóły formatów: [research/adaptery](research/adaptery/README.md).
 
 Hooki działają dopiero w zaufanym folderze narzędzia (`ck info` pokazuje stan); Codex wymaga też zgody na każdy hook (`/hooks`).

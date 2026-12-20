@@ -130,6 +130,8 @@ ck uninstall [--keep-config] [--dry-run]
 
 Usuwa wszystko z manifestu, blok z `AGENTS.md`, wpisy z `.git/info/exclude`, swój fragment hooka `pre-commit`. Pliki zmienione ręcznie zostawia i wypisuje; tak samo `adlc.config.json` utworzony przez `ck`, ale zmieniony potem (manifest pamięta jego sumę z chwili utworzenia). `--keep-config` zostawia `adlc.config.json` i `.ck-adlc/me.json`. Kryterium: po `install` + `uninstall` `git status` i `git diff` są puste.
 
+Nie usuwa plików, które były w repo przed instalacją (manifest: `adopted`); plik człowieka nadpisany przez `install --force` wraca z `.ck-adlc/originals/`. Link symboliczny (np. `CLAUDE.md -> AGENTS.md`) zostaje linkiem, a zapis, który przez link wyszedłby poza repo, zatrzymuje całą zmianę. W dodatkowym worktree (`git worktree add`) wpisy w `.git/info/exclude` mają własny blok, a hook `pre-commit` zostaje, dopóki ck jest zainstalowany w innym worktree; katalogu hooków wspólnego dla wielu repo (globalny `core.hooksPath`) ck nie zmienia. Bez działającego gita nic nie zmienia.
+
 ### 4.5 `ck config`
 
 ```
@@ -426,6 +428,7 @@ Kryterium: ten sam skill i ta sama komenda działają w trzech narzędziach (prz
 - [x] `/ck`, `/ck:init` (z `ck init --facts` i `ck init --section`), `/ck:help`; scenariusz `init-section` w testach zachowania.
 - [x] `/ck:module` z katalogiem (`modules.catalog`, `ck module available`); `ck` zmieniające harness wymaga zgody człowieka także z poziomu agenta (scenariusz `ck-config`).
 - [x] Instrukcja "instalacja w 5 minut" ([instalacja.md](instalacja.md)); czas do sprawdzenia w pilotażu.
+- [x] Przegląd przed pilotażem: cztery niezależne przeglądy, 20 poprawek z testami ([przeglad-przed-pilotazem.md](przeglad-przed-pilotazem.md)).
 - [ ] Pilotaż samego rdzenia: 3–5 osób, różne stosy i narzędzia, tydzień zwykłej pracy przez `/ck`.
 
 Kryterium: każdy uczestnik instaluje rdzeń sam w mniej niż 5 minut; `/ck:init` daje `AGENTS.md`, który zespół akceptuje z drobnymi poprawkami; zero kolizji ze skillami użytkowników.

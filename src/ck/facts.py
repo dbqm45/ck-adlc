@@ -17,13 +17,14 @@ import subprocess
 from pathlib import Path
 
 from ck import blocks, secrets
+from ck.fsutil import read_text
 
 PROJECT_BEGIN, PROJECT_END = "<!-- ck-project:begin -->", "<!-- ck-project:end -->"
 SECTION_FILE = "AGENTS.md"
 SECTION_MAX_LINES = 80
 
 KINDS = ("test", "lint", "typecheck", "build")
-NO_TEST = re.compile(r"no test specified|exit 1", re.I)
+NO_TEST = re.compile(r"no test specified|^\s*exit 1\s*$", re.I)
 LOCKFILES = ("package-lock.json", "pnpm-lock.yaml", "yarn.lock", "bun.lock", "bun.lockb", "uv.lock", "poetry.lock",
              "Pipfile.lock", "go.sum", "Cargo.lock", "composer.lock", "Gemfile.lock", "gradle.lockfile",
              "packages.lock.json")
@@ -46,7 +47,7 @@ CONVENTIONAL = re.compile(r"^(feat|fix|docs|style|refactor|perf|test|tests|build
 
 def _read(path: Path) -> str:
     try:
-        return path.read_text(encoding="utf-8", errors="replace")
+        return path.read_text(encoding="utf-8-sig", errors="replace")      # -sig: package.json z BOM (Windows)
     except OSError:
         return ""
 
@@ -60,13 +61,24 @@ def _json(path: Path) -> dict:
 
 
 def _node(root: Path) -> dict:
-    pkg = _json(root / "package.json")
-    scripts = pkg.get("scripts")
-    if not isinstance(scripts, dict):
+    if not (root / "package.json").is_file():
         return {}
-    pm = next((name for lock, name in (("pnpm-lock.yaml", "pnpm"), ("yarn.lock", "yarn"), ("bun.lock", "bun"),
-                                       ("bun.lockb", "bun")) if (root / lock).is_file()), "npm")
+    pkg = _json(root / "package.json")
+    scripts = pkg.get("scripts") if isinstance(pkg.get("scripts"), dict) else {}
+    declared = str(pkg.get("packageManager") or "").split("@")[0]
+    pm = declared if declared in ("npm", "pnpm", "yarn", "bun") else \
+        next((name for lock, name in (("pnpm-lock.yaml", "pnpm"), ("yarn.lock", "yarn"), ("bun.lock", "bun"),
+                                      ("bun.lockb", "bun")) if (root / lock).is_file()), "npm")
     out = {"_source": "package.json"}
+    run = {"npm": "npx", "pnpm": "pnpm exec", "yarn": "yarn", "bun": "bunx"}[pm]
+    for f, tool in (("nx.json", "nx run-many -t {}"), ("turbo.json", "turbo run {}")):
+        if (root / f).is_file():
+            # monorepo: zadania przez narzędzie monorepo, gdy package.json w korzeniu ich nie ma
+            for kind in ("test", "lint", "build"):
+                if not isinstance(scripts.get(kind), str):
+                    out[kind] = f"{run} {tool.format(kind)}"
+            out["_source"] = f
+            break
     if isinstance(scripts.get("test"), str) and not NO_TEST.search(scripts["test"]):
         out["test"] = f"{pm} test"
     for kind, names in (("lint", ("lint",)), ("typecheck", ("typecheck", "type-check", "types", "tsc")),
@@ -85,32 +97,38 @@ def _python(root: Path) -> dict:
             and test_dir is None:
         return {}
     known = pyproject + reqs
+    def has(name: str) -> bool:
+        # cała nazwa pakietu (mypy-boto3-s3 to nie mypy); pytest-cov i inne wtyczki oznaczają pytest
+        tail = r"(?![\w])" if name == "pytest" else r"(?![\w-])"
+        return re.search(rf"(?<![\w.-]){name}{tail}", known, re.I) is not None
     req = sorted(root.glob("requirements*.txt"))
     out: dict = {"_source": "pyproject.toml" if pyproject else req[0].name if req else
                  next((f for f in ("setup.py", "pytest.ini") if (root / f).is_file()), f"{test_dir}/test*.py")}
-    run = "uv run " if (root / "uv.lock").is_file() else ("poetry run " if (root / "poetry.lock").is_file() else "")
-    if "pytest" in known or (root / "pytest.ini").is_file():
+    run = "uv run " if (root / "uv.lock").is_file() else \
+        ("poetry run " if (root / "poetry.lock").is_file() or "[tool.poetry]" in pyproject else "")
+    if has("pytest") or (root / "pytest.ini").is_file():
         out["test"] = f"{run}pytest" if run else "python -m pytest"
     elif test_dir:
         # samo `-m unittest` znajduje tylko pakiety: tests/ bez __init__.py nie uruchomi niczego
         cmd = "python -m unittest" if (root / test_dir / "__init__.py").is_file() \
             else f"python -m unittest discover -s {test_dir}"
         out["test"] = f"{run}{cmd}"
-    if "ruff" in known or (root / "ruff.toml").is_file():
+    if has("ruff") or (root / "ruff.toml").is_file():
         out["lint"] = f"{run}ruff check ."
-    elif "flake8" in known or (root / ".flake8").is_file():
+    elif has("flake8") or (root / ".flake8").is_file():
         out["lint"] = f"{run}flake8"
-    if "mypy" in known or (root / "mypy.ini").is_file():
+    if has("mypy") or (root / "mypy.ini").is_file():
         out["typecheck"] = f"{run}mypy ."
-    elif "pyright" in known or (root / "pyrightconfig.json").is_file():
+    elif has("pyright") or (root / "pyrightconfig.json").is_file():
         out["typecheck"] = f"{run}pyright"
     return out
 
 
 def _go(root: Path) -> dict:
-    if not (root / "go.mod").is_file():
+    src = next((f for f in ("go.mod", "go.work") if (root / f).is_file()), None)
+    if not src:
         return {}
-    return {"_source": "go.mod", "test": "go test ./...", "lint": "go vet ./...", "build": "go build ./..."}
+    return {"_source": src, "test": "go test ./...", "lint": "go vet ./...", "build": "go build ./..."}
 
 
 def _rust(root: Path) -> dict:
@@ -123,7 +141,8 @@ def _java(root: Path) -> dict:
     if (root / "pom.xml").is_file():
         mvn = "./mvnw" if (root / "mvnw").is_file() else "mvn"
         return {"_source": "pom.xml", "test": f"{mvn} -q test", "build": f"{mvn} -q -DskipTests package"}
-    gradle_file = next((f for f in ("build.gradle", "build.gradle.kts") if (root / f).is_file()), None)
+    gradle_file = next((f for f in ("build.gradle", "build.gradle.kts", "settings.gradle", "settings.gradle.kts")
+                        if (root / f).is_file()), None)
     if gradle_file:
         gradle = "./gradlew" if (root / "gradlew").is_file() else "gradle"
         return {"_source": gradle_file, "test": f"{gradle} test", "build": f"{gradle} build -x test"}
@@ -131,10 +150,11 @@ def _java(root: Path) -> dict:
 
 
 def _dotnet(root: Path) -> dict:
-    found = next(iter(sorted(root.glob("*.sln"))), None) or next(iter(sorted(root.glob("*.csproj"))), None)
+    found = next((p for pattern in ("*.sln", "*.slnx", "src/*.sln", "src/*.slnx", "*.csproj", "*/*.csproj")
+                  for p in sorted(root.glob(pattern))), None)
     if not found:
         return {}
-    return {"_source": found.name, "test": "dotnet test", "build": "dotnet build"}
+    return {"_source": found.relative_to(root).as_posix(), "test": "dotnet test", "build": "dotnet build"}
 
 
 def _make(root: Path) -> dict:
@@ -169,7 +189,7 @@ def commit_style(root: Path, limit: int = 100) -> dict:
 
 
 def structure(root: Path) -> dict:
-    tracked = _git(root, "ls-files").splitlines()
+    tracked = _git(root, "-c", "core.quotePath=false", "ls-files").splitlines()
     top: dict[str, int] = {}
     for rel in tracked:
         head = rel.split("/", 1)[0] if "/" in rel else None
@@ -263,11 +283,13 @@ def check_section(body: str) -> str:
 def section_change(root: Path, body: str) -> tuple[str, str, str]:
     """(stara treść pliku, nowa treść, diff sekcji) dla zapisu `body` w AGENTS.md."""
     path = root / SECTION_FILE
-    old = _read(path) if path.is_file() else ""
+    t = read_text(path)                  # nie UTF-8: błąd z wyjaśnieniem, żeby nie zepsuć treści człowieka
+    bom = "\ufeff" if t.bom else ""
+    old = t.text
     eol = "\r\n" if "\r\n" in old else "\n"
-    new, _ = blocks.put(old, PROJECT_BEGIN, PROJECT_END, check_section(body), eol)
+    new, _ = blocks.put(old, PROJECT_BEGIN, PROJECT_END, check_section(body.lstrip("\ufeff")), eol)
     prev = blocks.body(old, PROJECT_BEGIN, PROJECT_END) or ""
     diff = "".join(difflib.unified_diff([ln + "\n" for ln in prev.strip("\r\n").splitlines()],
                                         [ln + "\n" for ln in check_section(body).splitlines()],
                                         "sekcja projektu (było)", "sekcja projektu (będzie)"))
-    return old, new, diff
+    return bom + old, bom + new, diff

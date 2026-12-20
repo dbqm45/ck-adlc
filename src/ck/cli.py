@@ -12,7 +12,7 @@ from pathlib import Path
 
 from ck import __version__
 from ck import adapters, blocks, config, facts, info, lifecycle, migrations, modules, repo, selfver, system
-from ck.fsutil import JsonError
+from ck.fsutil import JsonError, TextError
 
 EXIT_OK, EXIT_PROBLEM, EXIT_USAGE = 0, 1, 2
 
@@ -286,12 +286,17 @@ def cmd_init(args: argparse.Namespace) -> int:
                  "Sekcję projektu w AGENTS.md proponuje agent w /ck:init ($ck:init w Codex, /ck-init w Copilocie).")
         return EXIT_OK
     try:
-        text = sys.stdin.read() if args.section == "-" else Path(args.section).read_text(encoding="utf-8")
+        raw = sys.stdin.buffer.read() if args.section == "-" else Path(args.section).read_bytes()
+        text = raw.decode("utf-8-sig")       # UTF-8 niezależnie od strony kodowej konsoli (Windows)
         old, new, diff = facts.section_change(root, text)
     except OSError as e:
         print(f"✗ nie da się przeczytać {args.section}: {e}", file=sys.stderr)
         return EXIT_USAGE
-    except (facts.SectionError, blocks.BlockError) as e:
+    except UnicodeDecodeError:
+        print(f"✗ {args.section}: treść sekcji nie jest w UTF-8; zapisz ją w UTF-8 (w PowerShell: "
+              "Out-File -Encoding utf8) i uruchom ponownie", file=sys.stderr)
+        return EXIT_USAGE
+    except (facts.SectionError, blocks.BlockError, TextError) as e:
         print(f"✗ {e}", file=sys.stderr)
         return EXIT_PROBLEM
     target = root / facts.SECTION_FILE

@@ -45,10 +45,14 @@ class SelfverTest(TempDirMixin, unittest.TestCase):
         cache.write_text(json.dumps(data), encoding="utf-8")
         self.assertEqual(selfver.latest(), "0.12.0")                 # przeterminowana
 
-    def test_unreachable_repo_is_none_and_not_cached(self):
+    def test_unreachable_repo_is_remembered_for_a_day(self):
         with mock.patch.dict(os.environ, {"CK_SELF_REPO": str(self.base / "brak")}):
             self.assertIsNone(selfver.latest())
-        self.assertFalse((self.home / "latest.json").exists())
+            with mock.patch("ck.selfver.fetch", return_value=None) as fetch:   # drugie nie czeka na sieć
+                self.assertIsNone(selfver.latest())
+                fetch.assert_not_called()
+                selfver.latest(refresh=True)                   # ck update --self pyta zawsze
+                fetch.assert_called_once()
 
     def info(self, *extra, **env):
         e = {k: v for k, v in os.environ.items() if k not in ("CI", "CK_NO_UPDATE_CHECK")}

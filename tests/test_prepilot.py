@@ -302,5 +302,77 @@ class SecretScanTest(unittest.TestCase):
         self.assertEqual(secrets._scan_diff(example, []), [])
 
 
+
+class InitTest(TempDirMixin, unittest.TestCase):
+    def setUp(self):
+        super().setUp()
+        self.root = make_repo(self.base, "r")
+
+    def ck(self, *args, stdin=None):
+        import subprocess
+        import sys
+        from helpers import SRC
+        env = dict(os.environ, PYTHONPATH=str(SRC), CK_HOME=str(self.home), CK_NO_UPDATE_CHECK="1",
+                   PYTHONIOENCODING="cp1250")
+        return subprocess.run([sys.executable, "-m", "ck", *args], cwd=self.root, env=env, capture_output=True,
+                              input=stdin)
+
+    def facts(self):
+        from ck import facts
+        return facts.collect(self.root)
+
+    def test_b5_non_utf8_agents_md_is_refused_not_corrupted(self):
+        raw = "# Zasady\n\nZażółć gęślą\n".encode("cp1250")
+        (self.root / "AGENTS.md").write_bytes(raw)
+        (self.root / "s.md").write_text("## Projekt\nTesty: make test\n", encoding="utf-8")
+        r = self.ck("init", "--section", "s.md")
+        self.assertNotEqual(r.returncode, 0)
+        self.assertIn("UTF-8", r.stderr.decode("utf-8"))
+        self.assertEqual((self.root / "AGENTS.md").read_bytes(), raw)
+
+    def test_b5_section_input_is_utf8_whatever_the_console(self):
+        (self.root / "s.md").write_bytes("## Projekt\nZa\xbf\n".encode("latin-1"))
+        r = self.ck("init", "--section", "s.md", "--dry-run")
+        self.assertEqual(r.returncode, 2)
+        self.assertNotIn(b"Traceback", r.stderr)
+        r = self.ck("init", "--section", "-", stdin="\ufeff## Projekt\nZażółć gęślą jaźń\n".encode("utf-8"))
+        self.assertEqual(r.returncode, 0, r.stderr.decode("utf-8"))
+        text = (self.root / "AGENTS.md").read_text(encoding="utf-8")
+        self.assertIn("Zażółć gęślą jaźń", text)
+        self.assertNotIn("\ufeff", text)
+
+    def test_b6_stacks_and_commands(self):
+        write_tree(self.root, {"package.json": "\ufeff" + json.dumps({"scripts": {"test": "jest", "build": "tsc"}})})
+        f = self.facts()
+        self.assertEqual((f["stack"][:1], f["commands"]["test"]["command"]), (["Node"], "npm test"))
+        write_tree(self.root, {"package.json": json.dumps({"packageManager": "pnpm@9.0.0",
+                                                           "scripts": {"test": "vitest run || exit 1"}})})
+        self.assertEqual(self.facts()["commands"]["test"]["command"], "pnpm test")
+        write_tree(self.root, {"package.json": json.dumps({"name": "mono"}), "nx.json": "{}"})
+        self.assertEqual(self.facts()["commands"]["test"]["command"], "npx nx run-many -t test")
+        (self.root / "package.json").unlink()
+        (self.root / "nx.json").unlink()
+        write_tree(self.root, {"pyproject.toml": '[project]\ndependencies = ["mypy-boto3-s3", "pytest-cov"]\n'})
+        f = self.facts()
+        self.assertNotIn("typecheck", f["commands"])
+        self.assertEqual(f["commands"]["test"]["command"], "python -m pytest")
+        (self.root / "pyproject.toml").unlink()
+        write_tree(self.root, {"settings.gradle.kts": "include(\"app\")\n", "gradlew": "#!/bin/sh\n"})
+        self.assertEqual(self.facts()["commands"]["test"]["command"], "./gradlew test")
+        for rel in ("settings.gradle.kts", "gradlew"):
+            (self.root / rel).unlink()
+        write_tree(self.root, {"go.work": "go 1.22\n"})
+        self.assertIn("Go", self.facts()["stack"])
+        (self.root / "go.work").unlink()
+        write_tree(self.root, {"src/App.sln": ""})
+        self.assertIn(".NET", self.facts()["stack"])
+
+    def test_b6_polish_directory_names(self):
+        write_tree(self.root, {"źródła/a.txt": "x"})
+        git(self.root, "add", "-A")
+        git(self.root, "commit", "-qm", "pl")
+        self.assertIn("źródła", self.facts()["structure"]["topDirs"])
+
+
 if __name__ == "__main__":
     unittest.main()
