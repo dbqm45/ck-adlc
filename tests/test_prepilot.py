@@ -6,7 +6,7 @@ import unittest
 
 from helpers import TempDirMixin, git, leftovers, make_repo, run_ck, status
 
-from ck import modules
+from ck import config, guard, modules
 
 MOD = {
     "ck-module.json": json.dumps({"name": "module-sec", "version": "0.1.0", "type": "example",
@@ -139,6 +139,61 @@ class FileWriteTest(TempDirMixin, unittest.TestCase):
         r = run_ck("install", "--shared", "--adapter", "copilot", "--yes", cwd=clone, home=self.home)
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
         self.assertNotIn("konflikt", r.stdout)
+
+
+class SettingsTest(TempDirMixin, unittest.TestCase):
+    def setUp(self):
+        super().setUp()
+        self.root = make_repo(self.base, "r")
+        self.env = {"CK_HOME": str(self.home)}
+        os.environ.update(self.env)
+        self.addCleanup(lambda: os.environ.pop("CK_HOME", None))
+
+    def write(self, rel, data):
+        p = self.root / rel
+        p.parent.mkdir(parents=True, exist_ok=True)
+        p.write_text(data if isinstance(data, str) else json.dumps(data), encoding="utf-8")
+
+    def bash_level(self):
+        ev = guard.parse_event({"tool_name": "Bash", "tool_input": {"command": "ls"}, "cwd": str(self.root)})
+        return guard.context_for(ev).bash_level
+
+    def test_a6_policy_that_cannot_be_loaded_does_not_loosen_the_guard(self):
+        self.write("adlc.config.json", {"extends": "./brak.json", "safety": {"guards": {"bash": "allow"}}})
+        self.assertEqual(self.bash_level(), "deny")
+
+    def test_a6_broken_person_settings_fail_closed(self):
+        self.write(".ck-adlc/me.json", "{")
+        self.assertEqual(self.bash_level(), "deny")
+
+    def test_a6_local_change_of_remote_extends_keeps_the_pinned_policy(self):
+        pinned = "github:acme/policy/org.json@v1.0.0"
+        self.write("adlc.lock.json", {"org": {"extends": pinned, "commit": "0" * 40, "sha256": "f" * 64}})
+        self.write("adlc.config.json", {"extends": "github:acme/policy/other.json@v1.0.0",
+                                        "safety": {"guards": {"bash": "allow"}}})
+        r = config.load(self.root)
+        self.assertIn("org-pending", [i.kind for i in r.issues])
+        self.assertEqual(self.bash_level(), "deny")
+
+    def test_a7_scalar_cannot_replace_an_enforced_object_part(self):
+        self.write("org.json", {"enforced": {"models": {"tiers": {"claude": {"fast": "haiku"}}}}})
+        self.write("adlc.config.json", {"extends": "./org.json", "models": {"tiers": {"claude": "evil"}}})
+        r = config.load(self.root)
+        self.assertEqual(r.value("models.tiers")["claude"]["fast"], "haiku")
+        self.assertTrue(any(i.kind == "enforced" for i in r.issues))
+        self.write("adlc.config.json", {"locked": ["models.tiers.claude.fast"]})
+        with self.assertRaises(config.ConfigError):
+            config.set_value(self.root, "models.tiers", '{"claude": null}', config.PERSON)
+
+    def test_a8_broken_lock_is_a_problem_and_fails_closed(self):
+        self.write("adlc.lock.json", {"org": {"extends": "github:acme/policy/org.json@v1.0.0", "sha256": "f" * 64}})
+        self.write("weak.json", {})
+        self.write("adlc.config.json", {"extends": "./weak.json", "safety": {"guards": {"bash": "allow"}}})
+        (self.root / "adlc.lock.json").write_text("{x", encoding="utf-8")
+        r = config.load(self.root)
+        self.assertTrue(any(i.problem and "adlc.lock.json" in i.key for i in r.issues))
+        self.assertEqual(self.bash_level(), "deny")
+
 
 if __name__ == "__main__":
     unittest.main()

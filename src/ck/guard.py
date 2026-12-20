@@ -507,13 +507,17 @@ def context_for(ev: Event) -> Context:
     ctx = Context(root, cwd)
     try:
         r = config.load(root)
-        ctx.bash_level = r.value("safety.guards.bash")
-        ctx.paths_level = r.value("safety.guards.paths")
         ctx.allow = list(r.value("safety.secretAllow") or [])
         org = r.org or {}
         ctx.extends_file = org.get("path")
+        if any(i.kind == "org" for i in r.issues):
+            # Polityki organizacji nie da się wczytać: nie wiemy, co wymusza, więc nie luzujemy niczego.
+            ctx.bash_level = DENY
+        else:
+            ctx.bash_level = r.value("safety.guards.bash")
+            ctx.paths_level = r.value("safety.guards.paths")
     except Exception:
-        pass                    # uszkodzone ustawienia: obowiązują wartości domyślne (ask, deny-outside-repo)
+        ctx.bash_level = DENY   # uszkodzone ustawienia: ryzykowne polecenia odrzucane, ścieżki deny-outside-repo
     return ctx
 
 

@@ -45,7 +45,7 @@ LAYER_ORDER = (CORE, ORG, ORG_ENFORCED, PROJECT, PERSON, PERSON_REPO)
 PERSON_LAYERS = (PERSON, PERSON_REPO)
 ORG_KEYS = ("name", "description", "$schema", "defaults", "enforced")
 # Naruszenia, które `ck info` traktuje jako problem (kod 1); pozostałe to ostrzeżenia.
-PROBLEM_KINDS = {"locked", "fixed", "projectOnly", "type", "enforced", "org", "org-detached"}
+PROBLEM_KINDS = {"locked", "fixed", "projectOnly", "type", "enforced", "org", "org-detached", "org-pending"}
 
 
 def schema() -> dict[str, dict]:
@@ -88,6 +88,18 @@ def narrow(upper: list, lower: list) -> tuple[list, list]:
 
 
 _MISSING = object()
+
+
+def _replaces(value, part: str) -> bool:
+    """Czy wartość warstwy zastępuje obiekt nad częścią `part` czymś, co nie jest obiektem."""
+    cur = value
+    for seg in part.split("."):
+        if not isinstance(cur, dict):
+            return True
+        if seg not in cur:
+            return False
+        cur = cur[seg]
+    return False
 
 
 def get_path(data: dict, key: str):
@@ -307,13 +319,23 @@ def load_layers(root: Path | None) -> tuple[list[Layer], list[Issue], dict | Non
         from ck import orgsource
         try:
             lock = read_json(root / orgsource.LOCK_FILE, {})
-        except JsonError:
+        except JsonError as e:
             lock = {}
-        why = orgsource.detached(project.get("extends"), lock if isinstance(lock, dict) else {})
+            issues.append(Issue("adlc.lock.json", PROJECT, "org", f"{e}; przywróć plik z gita (git checkout -- "
+                                "adlc.lock.json) albo uruchom ck update"))
+        lock = lock if isinstance(lock, dict) else {}
+        why = orgsource.detached(project.get("extends"), lock)
+        pin = lock.get("org") if isinstance(lock.get("org"), dict) else None
         if why:
             issues.append(Issue("extends", PROJECT, "org-detached", why))
             # Obowiązuje nadal przypięta polityka: lokalna zmiana extends niczego nie luzuje.
-            project = {**project, "extends": lock["org"]["extends"]}
+            project = {**project, "extends": pin["extends"]}
+        elif (pin and orgsource.is_remote(pin.get("extends")) and project.get("extends") != pin["extends"]
+              and orgsource.is_remote(project.get("extends"))):
+            issues.append(Issue("extends", PROJECT, "org-pending",
+                                f"extends zmienione na {project['extends']}; do ck update (uruchom je) obowiązuje przypięta "
+                                f"polityka {pin['extends']}"))
+            project = {**project, "extends": pin["extends"]}
     if root is not None and "extends" in project:
         ref = project["extends"]
         policy, org, why = org_source(root, ref)
@@ -431,6 +453,11 @@ def _apply(entry: Entry, spec: dict, key: str, name: str, value, issues: list[Is
         guarded = [(p, "enforced") for p in entry.enforced_parts] if below_org else []
         guarded += [(p, "locked") for p in entry.locked_parts] if person else []
         for part, kind in guarded:
+            if _replaces(value, part):
+                # Napis albo null zamiast obiektu nad zablokowaną częścią zastąpiłby ją razem z całym poddrzewem.
+                issues.append(Issue(f"{key}.{part}", name, kind, org_says if kind == "enforced"
+                                    else "część klucza zablokowana przez projekt (locked)"))
+                return
             new = get_path(value, part)
             if new is not _MISSING and new != get_path(entry.value, part):
                 issues.append(Issue(f"{key}.{part}", name, kind, org_says if kind == "enforced"
