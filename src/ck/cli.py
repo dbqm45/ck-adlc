@@ -70,6 +70,14 @@ def _err(message: str) -> None:
     print(f"✗ {message}", file=sys.stderr)
 
 
+def _fail(args: argparse.Namespace, message: str, code: int) -> int:
+    """Błąd komendy bez obiektu `Out`: stderr dla człowieka, a z `--json` także obiekt z polem `error`."""
+    _err(message)
+    if getattr(args, "json", False):
+        print(json.dumps({"ok": False, "error": message}, ensure_ascii=False, indent=2))
+    return code
+
+
 def _repo(out: Out) -> Path | None:
     root = repo.git_root()
     if root is None:
@@ -285,8 +293,7 @@ def cmd_init(args: argparse.Namespace) -> int:
     """Fakty o repo dla `/ck:init` (tylko odczyt) albo zapis sekcji projektu w AGENTS.md (`--section`)."""
     root = repo.git_root()
     if root is None:
-        print("✗ to nie jest repozytorium git", file=sys.stderr)
-        return EXIT_USAGE
+        return _fail(args, "to nie jest repozytorium git", EXIT_USAGE)
     if args.section is None:
         data = facts.collect(root)
         if args.json:
@@ -300,15 +307,12 @@ def cmd_init(args: argparse.Namespace) -> int:
         text = raw.decode("utf-8-sig")       # UTF-8 niezależnie od strony kodowej konsoli (Windows)
         old, new, diff = facts.section_change(root, text)
     except OSError as e:
-        print(f"✗ nie da się przeczytać {args.section}: {e}", file=sys.stderr)
-        return EXIT_USAGE
+        return _fail(args, f"nie da się przeczytać {args.section}: {e}", EXIT_USAGE)
     except UnicodeDecodeError:
-        print(f"✗ {args.section}: treść sekcji nie jest w UTF-8; zapisz ją w UTF-8 (w PowerShell: "
-              "Out-File -Encoding utf8) i uruchom ponownie", file=sys.stderr)
-        return EXIT_USAGE
+        return _fail(args, f"{args.section}: treść sekcji nie jest w UTF-8; zapisz ją w UTF-8 (w PowerShell: "
+                     "Out-File -Encoding utf8) i uruchom ponownie", EXIT_USAGE)
     except (facts.SectionError, blocks.BlockError, TextError) as e:
-        print(f"✗ {e}", file=sys.stderr)
-        return EXIT_PROBLEM
+        return _fail(args, str(e), EXIT_PROBLEM)
     target = root / facts.SECTION_FILE
     result = {"file": facts.SECTION_FILE, "changed": new != old, "diff": diff,
               "tracked": repo.tracked(root, facts.SECTION_FILE), "dryRun": args.dry_run}
@@ -377,8 +381,8 @@ def cmd_config(args: argparse.Namespace) -> int:
         if words and words[0] in ("set", "unset"):
             action, rest = words[0], words[1:]
             if (action == "set" and len(rest) != 2) or (action == "unset" and len(rest) != 1):
-                _err("użycie: ck config set <klucz> <wartość> | ck config unset <klucz> [--project | --me]")
-                return EXIT_USAGE
+                return _fail(args, "użycie: ck config set <klucz> <wartość> | ck config unset <klucz> "
+                                   "[--project | --me]", EXIT_USAGE)
             layer = _layer(args)
             if action == "set":
                 path = config.set_value(root, rest[0], rest[1], layer)
@@ -389,19 +393,15 @@ def cmd_config(args: argparse.Namespace) -> int:
                      else f"{rest[0]}: brak w warstwie {layer} ({path})")
             return EXIT_OK
         if len(words) > 1:
-            _err("użycie: ck config [<klucz>] [--json]")
-            return EXIT_USAGE
+            return _fail(args, "użycie: ck config [<klucz>] [--json]", EXIT_USAGE)
         resolved = config.load(root)
     except config.ConfigError as e:
-        _err(str(e))
-        return EXIT_PROBLEM
+        return _fail(args, str(e), EXIT_PROBLEM)
     except JsonError as e:
-        _err(str(e))
-        return EXIT_PROBLEM
+        return _fail(args, str(e), EXIT_PROBLEM)
     keys = [k for k in resolved.entries if not words or k == words[0] or k.startswith(words[0] + ".")]
     if words and not keys:
-        _err(f"nieznany klucz {words[0]!r}")
-        return EXIT_USAGE
+        return _fail(args, f"nieznany klucz {words[0]!r}", EXIT_USAGE)
     if args.json:
         out = {k: {"value": resolved.entries[k].value, "source": resolved.entries[k].source,
                    "locked": resolved.entries[k].locked, "fixed": bool(resolved.entries[k].spec.get("fixed")),

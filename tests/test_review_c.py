@@ -8,7 +8,7 @@ from unittest import mock
 
 from helpers import TempDirMixin, git, make_repo, run_ck, status
 
-from ck import guard
+from ck import adapters, config, guard, modules
 
 RM = "r" + "m"          # wbudowana ochrona Claude Code nie lubi tego słowa obok -rf w poleceniach testów
 
@@ -107,6 +107,79 @@ class RollbackAndPullTest(TempDirMixin, unittest.TestCase):
         self.assertEqual((me / "AGENTS.md").read_text(encoding="utf-8"), "# Zespół\n")
         self.assertEqual(self.ck("info", cwd=me).returncode, 0)
         self.assertEqual(status(me), "")
+
+
+class SmallFixesTest(TempDirMixin, unittest.TestCase):
+    """C3: drobne znaleziska przeglądu."""
+
+    def setUp(self):
+        super().setUp()
+        self.root = make_repo(self.base, "r")
+
+    def ck(self, *args, cwd=None):
+        r = run_ck(*args, cwd=cwd or self.root, home=self.home)
+        r.out = r.stdout + r.stderr
+        return r
+
+    def test_exclude_without_final_newline_comes_back_byte_for_byte(self):
+        ex = self.root / ".git" / "info" / "exclude"
+        ex.write_bytes(b"# moje\n*.log")
+        self.assertEqual(self.ck("install", "--yes", "--private").returncode, 0)
+        self.assertEqual(self.ck("update", "--force").returncode, 0)
+        self.assertEqual(self.ck("uninstall").returncode, 0)
+        self.assertEqual(ex.read_bytes(), b"# moje\n*.log")
+
+    def test_git_host_for_local_git_base(self):
+        with mock.patch.dict("os.environ", {"CK_GIT_BASE": "file:///srv/git/"}):
+            self.assertEqual(modules.git_host(), "file")
+        with mock.patch.dict("os.environ", {"CK_GIT_BASE": "https://git.example.com/"}):
+            self.assertEqual(modules.git_host(), "git.example.com")
+
+    def test_dotted_key_and_locked_typo_are_explained(self):
+        (self.root / "adlc.config.json").write_text(json.dumps({"safety.guards.bash": "deny",
+                                                                 "locked": ["safety.guardz", "models.tiers.claude"]}),
+                                                     encoding="utf-8")
+        issues = {i.key: i.message for i in config.load(self.root).issues}
+        self.assertIn('{"safety": {"guards": {"bash": "deny"}}}', issues["safety.guards.bash"])
+        self.assertIn("'safety.guardz' nie wskazuje żadnego klucza", issues["locked"])
+        self.assertNotIn("models.tiers.claude", issues["locked"])     # część obiektu to poprawny wpis
+
+    def test_damaged_module_cache_is_rewritten(self):
+        with mock.patch.dict("os.environ", {"CK_HOME": str(self.home)}):
+            files = {"ck-module.json": b"{}", "skills/x/SKILL.md": b"x"}
+            d = modules.cache_put(files)
+            (modules.cache_dir() / f"{d}.json").write_text("{zepsute", encoding="utf-8")
+            self.assertIsNone(modules.cache_get(d))
+            modules.cache_put(files)
+            self.assertEqual(modules.cache_get(d), files)
+
+    def test_required_module_without_pin_gets_a_usable_hint(self):
+        self.assertEqual(self.ck("install", "--yes", "--private").returncode, 0)
+        cfg = json.loads((self.root / "adlc.config.json").read_text(encoding="utf-8"))
+        cfg["modules"]["required"] = ["module-x"]
+        (self.root / "adlc.config.json").write_text(json.dumps(cfg), encoding="utf-8")
+        for cmd in (("info",), ("update",)):
+            out = self.ck(*cmd).out
+            self.assertIn("ck module available", out)
+            self.assertNotIn("usuń go z modules.enabled", out)
+
+    def test_json_errors_are_objects(self):
+        for args, cwd in ((("config", "nie.ma", "--json"), self.root), (("config", "set", "nie.ma", "1", "--json"),
+                                                                       self.root),
+                          (("init", "--facts", "--json"), self.base)):
+            r = self.ck(*args, cwd=cwd)
+            self.assertNotEqual(r.returncode, 0)
+            data = json.loads(r.stdout)
+            self.assertFalse(data["ok"])
+            self.assertTrue(data["error"])
+
+    def test_claude_trust_follows_claude_config_dir(self):
+        cfg = self.base / "claude-cfg"
+        cfg.mkdir()
+        (cfg / ".claude.json").write_text(json.dumps({"projects": {str(self.root): {"hasTrustDialogAccepted": True}}}),
+                                          encoding="utf-8")
+        with mock.patch.dict("os.environ", {"CLAUDE_CONFIG_DIR": str(cfg), "CK_TOOLS_HOME": str(self.base / "h")}):
+            self.assertEqual(adapters.trust(self.root, ["claude"])[0].state, "trusted")
 
 
 if __name__ == "__main__":

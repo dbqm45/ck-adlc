@@ -43,6 +43,8 @@ instalacja 6 s, commit z sekretem zatrzymany.
 
 ## C. Po pilotażu (znane, mniej pilne)
 
+Stan: poprawione 20 gru 2026 (wydanie 0.3.2), z testami w `tests/test_review_c.py`. Rollback zostawia pliki zmienione po aktualizacji (`--force` przywraca i je), a `ck info` rozpoznaje `AGENTS.md` zespołu po `git pull` w trybie prywatnym.
+
 - Guard: zapisy w `bash -c "…"`, `eval`, `python -c` i drobne obejścia czytania sekretów (`. .env`, `git show HEAD:.env`, `vim .env`). Zgodnie z [security.md](security.md#3-czego-rdzeń-nie-zabezpiecza) wzorce są heurystyką, nie piaskownicą.
 - `ck update --rollback` nadpisuje zmiany zrobione po aktualizacji; w trybie prywatnym `git pull` nadpisuje utworzony przez ck `AGENTS.md` (opisać w dokumentacji).
 - Drobne: brak końcowego `\n` w `info/exclude` po `uninstall`; `git_host()` dla `CK_GIT_BASE=file://`; mylący komunikat dla kluczy z kropką w polityce; literówki w `locked`; uszkodzona kopia modułu w pamięci nie jest naprawiana; zła podpowiedź dla modułu wymaganego bez przypięcia; `ck init`/`ck config` z `--json` bez obiektu błędu; zaufanie Claude przy `CLAUDE_CONFIG_DIR`.

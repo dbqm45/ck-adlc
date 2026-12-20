@@ -105,7 +105,8 @@ def diagnose(root: Path | None, sysinfo: system.SystemInfo | None = None) -> dic
                 continue
             msg = f"moduł {r['name']}: {r['state']}"
             if r["state"] == "brak źródła":
-                msg += "; ck module add <źródło>"
+                msg += "; ck module add <źródło> (źródła: ck module available)" if r["required"] else \
+                    "; ck module add <źródło> albo usuń go z modules.enabled"
             (problems if r["required"] or r["state"] == "brak źródła" else warnings).append(msg)
         lacking = [m for m in required if m not in installed and not any(r["name"] == m for r in status)]
         if lacking:

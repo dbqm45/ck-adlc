@@ -414,7 +414,7 @@ def plan_apply(root: Path, *, mode: str, adapters: list[str], detected: list[str
                                   f"git rm --cached {rel} (to decyzja zespołu).")
             elif exists:
                 entries.append("/" + rel)
-    _plan_exclude(plan, root, entries)
+    exclude_newline = _plan_exclude(plan, root, entries, bool(old.get("excludeAddedNewline")))
 
     if old.get("os") and old["os"] != sysinfo.os:
         plan.notes.append(f"System zmieniony: {old['os']} → {sysinfo.os}; pliki lokalne przegenerowane.")
@@ -445,6 +445,7 @@ def plan_apply(root: Path, *, mode: str, adapters: list[str], detected: list[str
                              "scope": pin.get("scope", "project")} for m, pin in mods},
         "created": created,
         "exclude": entries,
+        "excludeAddedNewline": exclude_newline,
         "files": new_files,
         "adopted": {rel: how for rel, how in adopted.items() if rel in new_files},
         "installedAt": old.get("installedAt", now),
@@ -554,17 +555,24 @@ def exclude_markers(root: Path) -> tuple[str, str]:
     return f"# ck-adlc:begin worktree {wt} (zarządzane przez ck, nie edytuj)", f"# ck-adlc:end worktree {wt}"
 
 
-def _plan_exclude(plan: Plan, root: Path, entries: list[str]) -> None:
+def _plan_exclude(plan: Plan, root: Path, entries: list[str], added_newline: bool = False) -> bool:
+    """Blok ck w `.git/info/exclude`. Zwraca, czy przy dopisaniu bloku plik dostał brakujący znak końca linii
+    (manifest to pamięta, żeby `uninstall` oddał plik bajt w bajt)."""
     path = repo.exclude_path(root)
     t = _read(path)
     begin, end = exclude_markers(root)
     try:
-        new = blocks.put(t.text, begin, end, "\n".join(entries), t.eol)[0] if entries else \
-            blocks.drop(t.text, begin, end, eol=t.eol)
+        if entries:
+            had = blocks.span(t.text, begin, end) is not None
+            new, added = blocks.put(t.text, begin, end, "\n".join(entries), t.eol)
+            added = added_newline if had else added
+        else:
+            new, added = blocks.drop(t.text, begin, end, added_newline, t.eol), False
     except blocks.BlockError as e:
         raise LifecycleError(f"{EXCLUDE_LABEL}: {e}") from None
     if new != t.text:
         plan.add("exclude", EXCLUDE_LABEL, data=t.encode(new), path=path)
+    return added
 
 
 def _plan_unblock(plan: Plan, root: Path, info: dict, rel: str) -> None:
@@ -1000,7 +1008,10 @@ def load_modules(root: Path, resolved: config.Resolved | None = None, lock: dict
     except JsonError as e:
         raise LifecycleError(str(e)) from None
     pins, missing = modules.wanted(root, resolved, lock if isinstance(lock, dict) else {}, me_lock)
-    notes = [f"moduł {n} jest włączony w ustawieniach, ale nie ma przypięcia źródła; "
+    required = resolved.value("modules.required") or []
+    notes = [f"moduł {n} jest wymagany (modules.required), ale nie ma przypięcia źródła; dodaj go: ck module add "
+             f"<źródło> (źródła: ck module available)" if n in required else
+             f"moduł {n} jest włączony w ustawieniach, ale nie ma przypięcia źródła; "
              f"ck module add <źródło> albo usuń go z modules.enabled" for n in missing]
     out: list[tuple[modules.Module, dict]] = []
     entry = resolved.entries.get("modules.sources")
@@ -1252,7 +1263,7 @@ def plan_uninstall(root: Path, old: dict, keep_config: bool) -> Plan:
         for rel in (modules.ME_LOCK, config.ME_FILE):
             if (root / rel).is_file():
                 kept_entries.insert(0, "/" + rel)
-    _plan_exclude(plan, root, kept_entries)
+    _plan_exclude(plan, root, kept_entries, bool(old.get("excludeAddedNewline")))
     if (root / CK_DIR).exists():
         plan.add("purge", CK_DIR + "/", KEEP_ME if keep_config else "")
     return plan

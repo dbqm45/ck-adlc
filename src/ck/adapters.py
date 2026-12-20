@@ -452,7 +452,9 @@ class Trust:
 
 
 def _claude(root: Path, home: Path) -> Trust:
-    data = _json(home / ".claude.json")
+    # CLAUDE_CONFIG_DIR przenosi ustawienia Claude Code (także .claude.json) z katalogu domowego.
+    base = Path(os.environ["CLAUDE_CONFIG_DIR"]) if os.environ.get("CLAUDE_CONFIG_DIR") else home
+    data = _json(base / ".claude.json")
     if not isinstance(data, dict):
         return Trust("claude", "unknown")
     for key, entry in (data.get("projects") or {}).items():

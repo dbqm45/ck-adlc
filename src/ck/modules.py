@@ -70,7 +70,10 @@ class Source:
 def git_host() -> str:
     base = os.environ.get("CK_GIT_BASE", "https://github.com/")
     if "://" in base:
-        return urlparse(base).hostname or "github.com"
+        u = urlparse(base)
+        if u.scheme == "file":
+            return "file"                                  # lokalne repo (testy, kopie offline), nie github.com
+        return u.hostname or "github.com"
     m = re.match(r"^(?:[^@]+@)?([^:/]+)", base)          # git@github.com:
     return m.group(1) if m else "github.com"
 
@@ -271,7 +274,7 @@ def cache_dir() -> Path:
 def cache_put(files: dict[str, bytes]) -> str:
     d = digest(files)
     p = cache_dir() / f"{d}.json"
-    if not p.is_file():
+    if not p.is_file() or cache_get(d) is None:          # brak albo uszkodzona kopia: zapis od nowa
         data = {"files": {rel: base64.b64encode(b).decode("ascii") for rel, b in sorted(files.items())}}
         write_bytes(p, json.dumps(data).encode("utf-8"))
     return d
