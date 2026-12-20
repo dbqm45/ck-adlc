@@ -2,6 +2,18 @@
 
 All notable changes to ck-adlc. Format: Keep a Changelog; versions: SemVer.
 
+## [0.3.0] — 2026-12-20
+Poprawki z przeglądu przed pilotażem (`docs/przeglad-przed-pilotazem.md`, punkty A i B).
+### Fixed
+- **lifecycle:** ck nie zapisuje poza repo przez link symboliczny; `--force` zachowuje oryginał w `.ck-adlc/originals/`, a `ck uninstall` go przywraca; pliki obecne przed instalacją lub zmienione przez człowieka zostają
+- **lifecycle:** działa w wielu worktree (wspólna blokada, osobne znaczniki w exclude, hook zostaje, gdy używa go inny worktree); globalny `core.hooksPath` daje ostrzeżenie; czytelny błąd bez gita; same końce linii (CRLF) to nie zmiana
+- **module:** moduł z niedozwolonymi nazwami plików (`..`, ścieżki bezwzględne) jest odrzucany
+- **config:** gdy polityki organizacji nie da się wczytać, guard blokuje ryzykowne polecenia; zmiana `extends` poza przypięciem w `adlc.lock.json` daje problem `org-pending`; ustawień `enforced` nie nadpisze pojedyncza wartość ani `null`
+- **guard:** zamknięte obejścia (cudzysłowy, `bash -c`, warianty `--no-verify`, `HUSKY=0`, `cd`, PowerShell, `curl -o`, `tar -C`, `find -delete`); pliki sekretów rozpoznawane po nazwie bez względu na wielkość liter; Grep i Glob też pod nadzorem; mniej fałszywych alarmów (np. `cp .env.example .env`)
+- **secrets:** nowe wzorce (GitLab, webhook Slacka, Azure, hasło w URL, pliki `.env`); zakres skanu przed `git commit` zależy od polecenia (indeks, pliki śledzone, wszystko przy `git add`)
+- **init:** pliki z BOM i czytelny błąd przy kodowaniu innym niż UTF-8; lepsze rozpoznanie stosu (nx/turbo, `packageManager`, poetry, `go.work`, `settings.gradle`, `.slnx`)
+- **update:** nieudane sprawdzenie najnowszego wydania jest zapamiętywane na dobę
+
 ## [0.2.0] — 2026-12-19
 ### Added
 - **update:** `ck info` pokazuje najnowsze wydanie (raz na dobę; `--offline` bez sieci) i ostrzega, gdy jest nowsze
