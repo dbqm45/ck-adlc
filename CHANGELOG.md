@@ -2,6 +2,19 @@
 
 All notable changes to ck-adlc. Format: Keep a Changelog; versions: SemVer.
 
+## [0.3.2] — 2026-12-20
+Ostatnie znaleziska z przeglądu przed pilotażem (punkty C, `docs/przeglad-przed-pilotazem.md`).
+### Fixed
+- **guard:** polecenia dla innej powłoki (`bash -c "…"`, `eval`, `pwsh -Command`, `cmd /c`) sprawdzane pod kątem zapisów jak zwykłe; usuwanie i zapis w kodzie w poleceniu (`shutil.rmtree`, `os.remove`, `fs.rmSync`, `Path.home()…`) liczą się jako zapis
+- **guard:** odczyt pliku z sekretami przez `. .env`, edytor (`vim .env`) i historię gita (`git show HEAD:.env`, `git log -p -- .env`) jest blokowany
+- **update:** `--rollback` nie nadpisuje plików zmienionych po aktualizacji, tylko je wypisuje (`--rollback --force` przywraca wszystko)
+- **info:** w trybie prywatnym `AGENTS.md` zespołu przyniesiony przez `git pull` jest rozpoznany; `ck update` przenosi blok do `.ck-adlc/AGENTS.md`
+- **uninstall:** `.git/info/exclude` wraca bajt w bajt, także bez końcowego znaku nowej linii
+- **config:** klucz zapisany z kropkami w nazwie dostaje podpowiedź z postacią zagnieżdżoną; literówka w `locked` jest zgłaszana
+- **module:** uszkodzona kopia modułu w pamięci podręcznej jest zapisywana od nowa; moduł wymagany bez przypięcia odsyła do `ck module available`; `CK_GIT_BASE=file://` to źródło lokalne
+- **cli:** `ck init` i `ck config` z `--json` zwracają przy błędzie obiekt z polem `error`
+- **info:** zaufanie Claude Code czytane z `CLAUDE_CONFIG_DIR`, gdy jest ustawiony
+
 ## [0.3.1] — 2026-12-20
 Poprawki z pilotażu zastępczego (`docs/pilotaz-zastepczy.md`): przypadki brzegowe z `tf` i droga uczestnika na dziesięciu publicznych repo, na trzech systemach.
 ### Fixed
