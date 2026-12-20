@@ -1,6 +1,6 @@
 # Plan działania: od rekomendacji do ścieżek zadań
 
-Stan: projekt, 20 gru 2026. Podstawa: raport „Wnioski i rekomendacje dla ck-adlc” (rekomendacje 1–19, sekcje 6 i 7), wyniki P0 i P1 na atrapie ([evals/2026-12-20-p0-p1-atrapa.md](evals/2026-12-20-p0-p1-atrapa.md)) oraz [plan pomiarów](pomiary-plan.md).
+Stan: Etap 0 zrobiony 20 gru 2026 (ADR-0009–0014, tabela hooków w [adapters.md](adapters.md)); następny Etap 1. Podstawa: raport „Wnioski i rekomendacje dla ck-adlc” (rekomendacje 1–19, sekcje 6 i 7), wyniki P0 i P1 na atrapie ([evals/2026-12-20-p0-p1-atrapa.md](evals/2026-12-20-p0-p1-atrapa.md)) oraz [plan pomiarów](pomiary-plan.md).
 Numery w nawiasach, np. **(R1)**, to numery rekomendacji z raportu.
 
 ## 1. Zasada przewodnia
@@ -29,7 +29,7 @@ Kolejność wynika z zależności i siły dowodów:
 
 ## 3. Decyzje przed startem (Etap 0)
 
-Każdą decyzję zapisuję jako ADR. Proponowane rozstrzygnięcie stoi na pierwszym miejscu.
+Decyzje przyjęte 20 gru 2026 jako ADR-0009 (D1), ADR-0010 (D2), ADR-0011 (D3), ADR-0012 (D4), ADR-0013 (D5) i ADR-0014 (D6). Proponowane rozstrzygnięcie stoi na pierwszym miejscu.
 
 | # | Decyzja | Propozycja | Alternatywa | Podstawa |
 | --- | --- | --- | --- | --- |
@@ -48,6 +48,14 @@ Każdą decyzję zapisuję jako ADR. Proponowane rozstrzygnięcie stoi na pierws
 
 Ryzyko: jeśli któreś narzędzie nie ma blokującego hooka na zakończenie, wspólny koniec jest tam słabszy. Plan nie ukrywa tego, tylko pokazuje w `ck info`.
 
+**Wynik sprawdzenia (20 gru 2026, `scripts/hookprobe.py`):**
+
+- Wszystkie cztery narzędzia mają blokujące zdarzenie zakończenia tury: Claude i Codex `Stop`, Gemini `AfterAgent`, Copilot `agentStop` (Copilot tylko według dokumentacji).
+- Wspólna forma blokady to JSON `{"decision": "block"}`. `deny` blokuje tylko w Gemini, kod 1 nigdzie.
+- Codex i Gemini nie mają limitu kolejnych blokad, więc limit rund liczy `ck` (ADR-0011).
+- Gemini liczy limit czasu w milisekundach.
+- Codex uruchamia hooki projektu dopiero po zgodzie człowieka (`/hooks`).
+
 ## 4. Etapy
 
 Każdy etap kończy się wydaniem (minor), zielonym CI na Linuksie, macOS i Windows oraz evalem na atrapie dla każdego nowego mechanizmu. Etapy 1–3 to warunek dla reszty.
@@ -56,7 +64,7 @@ Każdy etap kończy się wydaniem (minor), zielonym CI na Linuksie, macOS i Wind
 
 | # | Zadanie | Rekomendacja | Gotowe, gdy |
 | --- | --- | --- | --- |
-| 1.1 | `provides.hooks` w formacie modułu: zdarzenia `pre-tool` i `stop` (później `session-start`), komenda zawsze `ck …` z `PATH`, limit czasu z `permissions.timeoutSec` | R1, R2, D3 | adaptery zapisują hooki modułu we wszystkich narzędziach, które mają dane zdarzenie; `module remove` je usuwa; `ck info` pokazuje, gdzie zdarzenia brakuje |
+| 1.1 | `provides.hooks` według ADR-0011: zdarzenia `pre-tool` i `stop`, skrypty modułu w Pythonie, jeden wpis `ck hook <event>` na zdarzenie w każdym narzędziu, neutralne wejście z licznikiem `attempt`, limit rund `hooks.maxAttempts` w rdzeniu | R1, R2, D3 | adaptery zapisują hooki modułu we wszystkich narzędziach, które mają dane zdarzenie; `module remove` je usuwa; `ck info` pokazuje, gdzie zdarzenia brakuje |
 | 1.2 | Test blokady per adapter: hook odmawia, a narzędzie naprawdę zatrzymuje akcję (exit 2 albo JSON, nigdy exit 1) | R1; uwaga do wideo („exit 1 / BLOCKED”) | test w `behavior.py` na atrapie dla Claude, Codex i Gemini; Copilot w pilocie |
 | 1.3 | Budżet warstwy zawsze ładowanej: `ck info --budget` i błąd w `module add` i `update`, gdy reguły w `AGENTS.md` przekraczają 200 linii albo opisy skilli przekraczają budżet adaptera (Claude ok. 1% okna, Codex 2% albo 8000 znaków) | R3 | progi w ustawieniach (`defaults`), wartości startowe z pomiaru P1; test z katalogiem 180 skilli kończy się błędem z listą skilli, które straciłyby opis |
 | 1.4 | Lint nazw skilli: nazwa mówi, do czego skill służy (Codex widzi tylko nazwę), a skille obowiązkowe nie leżą na końcu alfabetu | R3, R5, wynik P1 | ostrzeżenie w `ck module validate` |

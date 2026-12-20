@@ -128,6 +128,41 @@ Przechodzi w Claude Code, Gemini CLI i Codex (36 sprawdzeń); Copilot wymaga tok
 python scripts/behavior.py --only claude,gemini,codex
 ```
 
+## Hooki zakończenia tury (podstawa `provides.hooks`)
+
+Sprawdzone 20 gru 2026 na atrapie modelu (`scripts/hookprobe.py`): claude 2.1.353, codex-cli 0.179.0,
+gemini 0.74.1. Copilot według [dokumentacji](https://docs.github.com/en/copilot/reference/hooks-configuration),
+bez przebiegu (CLI wymaga tokenu).
+
+| | Claude Code | Codex | Gemini CLI | Copilot |
+| --- | --- | --- | --- | --- |
+| Zdarzenie zakończenia tury | `Stop` | `Stop` | `AfterAgent` | `agentStop` (alias `Stop`) |
+| Plik | `.claude/settings.local.json` | `.codex/hooks.json` | `.gemini/settings.json` | `.github/hooks/*.json` |
+| Jednostka `timeout` | sekundy | sekundy | **milisekundy** | sekundy (`timeoutSec`) |
+| JSON `{"decision": "block", "reason": …}` | blokuje | blokuje | blokuje | blokuje (dokumentacja) |
+| Kod wyjścia 2, powód na stderr | blokuje | blokuje | blokuje | nieopisane |
+| JSON `{"decision": "deny"}` | **nie blokuje** | **nie blokuje** | blokuje | nieopisane |
+| Kod wyjścia 1 | nie blokuje (błąd hooka) | nie blokuje | nie blokuje | nie blokuje |
+| Powód trafia do modelu jako nowa tura | tak | tak | tak | tak (dokumentacja) |
+| `stop_hook_active` w wejściu | tak | tak | tak | tak |
+| `session_id` w wejściu | tak | tak | tak | tak (`sessionId` albo `session_id`) |
+| Wbudowany limit kolejnych blokad | tak (9 wywołań hooka w przebiegu) | **brak** (13 z 13) | **brak** (13 z 13) | 8 dla subagenta; dla głównego agenta nieopisany |
+| Zgoda na hooki projektu | nie | tak (`/hooks`) | zaufany folder | „workspace admission” |
+
+Wnioski dla `provides.hooks` (ADR-0011):
+
+- Jedyna forma blokady wspólna dla wszystkich narzędzi to JSON `{"decision": "block", "reason": …}` z kodem 0.
+  `ck` zawsze odpowiada tak, nigdy `deny` ani kodem 1.
+- `stop_hook_active` mówi tylko, że to ponowna próba, a nie która. Limit rund liczy `ck` sam, w pliku stanu
+  w `.git/ck-adlc/` kluczowanym `session_id`. Codex i Gemini bez tego zapętlą się do limitu czasu zadania.
+- Adapter przelicza limit czasu (Gemini w milisekundach) i nazwę zdarzenia; moduł podaje neutralne `stop`.
+- W Codexie hooki projektu działają dopiero po zgodzie człowieka. `ck info` musi to pokazywać, bo inaczej bramka
+  jest wyłączona bez śladu.
+
+```bash
+python scripts/hookprobe.py --only claude,codex,gemini
+```
+
 ## Ograniczenia
 
 - Komendy: `/ck` (stan i następny krok), `/ck:init` (sekcja projektu w `AGENTS.md`), `/ck:module` (moduły) i `/ck:help`.
