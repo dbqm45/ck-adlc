@@ -1,0 +1,69 @@
+name: pilot
+
+# Pilotaż zastępczy (scripts/pilot.py): droga uczestnika pilotażu na dziesięciu publicznych repo różnych stosów,
+# na trzech systemach. Instalacja skryptem startowym jak u człowieka, potem ck z tego commita.
+
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: "17 4 * * 1"
+  push:
+    paths:
+      - "src/**"
+      - "scripts/pilot.py"
+      - "install.sh"
+      - "install.ps1"
+      - ".github/workflows/pilot.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  pilot:
+    name: pilot (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - name: instalacja skryptem startowym, z pomiarem czasu (Linux, macOS)
+        if: runner.os != 'Windows'
+        run: |
+          start=$(date +%s)
+          sh install.sh "$PWD"
+          took=$(( $(date +%s) - start ))
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+          echo "Instalacja skryptem startowym: ${took} s (limit 300 s)" | tee -a "$GITHUB_STEP_SUMMARY"
+          test "$took" -lt 300
+      - name: instalacja skryptem startowym, z pomiarem czasu (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $took = (Measure-Command { ./install.ps1 -Source "$PWD" }).TotalSeconds
+          "$env:USERPROFILE\.local\bin" | Out-File -FilePath $env:GITHUB_PATH -Append -Encoding utf8
+          "Instalacja skryptem startowym: $([math]::Round($took)) s (limit 300 s)" | Tee-Object -FilePath $env:GITHUB_STEP_SUMMARY -Append
+          if ($took -ge 300) { exit 1 }
+      - name: pilotaż na prawdziwych repo
+        env:
+          PYTHONIOENCODING: utf-8
+        shell: bash
+        run: |
+          ck --version
+          python scripts/pilot.py --ck ck --report pilot.md --json pilot.json
+      - name: karta zbiorcza w podsumowaniu
+        if: always()
+        shell: bash
+        run: test -f pilot.md && cat pilot.md >> "$GITHUB_STEP_SUMMARY" || true
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: pilot-${{ matrix.os }}
+          path: |
+            pilot.md
+            pilot.json
+          if-no-files-found: ignore
