@@ -2,6 +2,15 @@
 
 All notable changes to ck-adlc. Format: Keep a Changelog; versions: SemVer.
 
+## [0.3.1] — 2026-12-20
+Poprawki z pilotażu zastępczego (`docs/pilotaz-zastepczy.md`): przypadki brzegowe z `tf` i droga uczestnika na dziesięciu publicznych repo, na trzech systemach.
+### Fixed
+- **lifecycle:** po zgubionym manifeście (przerwana instalacja, usunięty uszkodzony manifest) `ck install` rozpoznaje swoje pliki po treści, więc `ck uninstall` nic nie zostawia; pusty manifest jest odrzucany z instrukcją
+- **install:** tryb zespołowy zapisuje adaptery w `adlc.config.json`, a `ck install` czyta ustawienie `adapters`: klon repo dostaje te same narzędzia i nie jest proszony o commit plików, które już są w gicie
+- **config:** konflikt merge'a w pliku JSON (np. `adlc.lock.json`) jest nazwany wprost, z poleceniem do przywrócenia pliku
+- **update:** uszkodzona ostatnia kopia zatrzymuje `--rollback` bez zmian (wcześniej po cichu wracał do starszej); zabłąkany plik w katalogu kopii nie przerywa aktualizacji
+- **update:** własny plik tylko do odczytu nie zatrzymuje `ck update --force`, a usuwanie zdejmuje atrybut tylko do odczytu (Windows)
+
 ## [0.3.0] — 2026-12-20
 Poprawki z przeglądu przed pilotażem (`docs/przeglad-przed-pilotazem.md`, punkty A i B).
 ### Fixed
