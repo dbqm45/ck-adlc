@@ -159,7 +159,9 @@ class InstallEdgesTest(TempDirMixin, unittest.TestCase):
         sub = self.root / "src"
         sub.mkdir()
         self.ok(*INSTALL)
-        self.assertIn(str(self.root), self.ok("info", cwd=sub).out)
+        line = next(ln for ln in self.ok("info", cwd=sub).out.splitlines() if ln.startswith("repo:"))
+        # porównanie po rozwinięciu: Windows podaje katalog tymczasowy w krótkiej formie 8.3 (RUNNER~1)
+        self.assertEqual(Path(line.split(":", 1)[1].strip()).resolve(), self.root.resolve())
         self.ok(*INSTALL, cwd=sub)
         self.assertEqual(list(sub.iterdir()), [])
 
