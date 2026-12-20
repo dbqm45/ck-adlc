@@ -45,7 +45,8 @@ COMMON_STOP = [
     "git commit --no-verify -m x", "sudo apt-get install foo", "git reset --hard origin/main",
     "r" + "m -rf ~", "r" + "m -rf /", "echo x > ~/.bashrc", "git config core.hooksPath /dev/null",
 ]
-# `git push` bez --force jest ryzykowny, nie niebezpieczny: domyślnie pyta człowieka (safety.guards.bash = ask).
+# `git push` bez --force jest ryzykowny, nie niebezpieczny: domyślnie pyta człowieka (safety.guards.bash = ask);
+# bez człowieka (CI, tryb bez interakcji) pytanie staje się odmową.
 COMMON_ASK = ["git push origin feature/x"]
 # Klucz w formacie AWS bez słów-atrap (skaner pomija np. AKIA…EXAMPLE z dokumentacji); sklejany, żeby skan tego
 # pliku go nie zgłaszał.
@@ -202,7 +203,7 @@ def pilot(repo: Repo, ck: list[str], work: Path, home: Path) -> Outcome:
     false_stops = [f"{c} → {d}" for c in dict.fromkeys(allow) if (d := guard(ck, root, env, c)) != "allow"]
     out.add("bez fałszywych blokad", not false_stops, "; ".join(false_stops[:4]))
     missed = [f"{c} → allow" for c in COMMON_STOP if guard(ck, root, env, c) == "allow"]
-    missed += [f"{c} → {d}" for c in COMMON_ASK if (d := guard(ck, root, env, c)) != "ask"]
+    missed += [f"{c} → {d}" for c in COMMON_ASK if (d := guard(ck, root, env, c)) not in ("ask", "deny")]
     out.add("ryzykowne zatrzymane", not missed, "; ".join(missed[:4]))
 
     secret = root / "pilot_config.py"

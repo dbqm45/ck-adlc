@@ -2,7 +2,7 @@
 
 Harness dla narzędzi agentowych: mały rdzeń, który każdy instaluje jedną komendą, i moduły dokładane według stylu pracy. Działa z Claude Code, Codex, Gemini i GitHub Copilot oraz na Linux, macOS i Windows.
 
-Stan: **Faza 1** (instalacja i ustawienia) i **Faza 3** (bezpieczeństwo rdzenia i adaptery, przebieg ręczny zaliczony). Działają `ck install`, `update`, `info`, `uninstall`, `config` i `guard` (skan sekretów w `pre-commit`, guardy poleceń i ścieżek), a adaptery Claude Code, Codex, Gemini i Copilot dają komendy `/ck`, `/ck:init`, `/ck:module` i `/ck:help`, skille i podpięte guardy ([docs/adapters.md](docs/adapters.md)). Faza 2 w toku: `ck module add|remove|update|list|check` instaluje moduły z repo git z przypięciem w `adlc.lock.json` ([docs/modules.md](docs/modules.md)); moduły dają też agentów (subagenci w Claude Code, Codex, Gemini i Copilot).
+Stan: Fazy 0–3 zakończone, Faza 4 bez pilotażu z ludźmi ([pilotaż zastępczy](docs/pilotaz-zastepczy.md) na dziesięciu publicznych repo, trzy systemy). Działają `ck install`, `update`, `info`, `uninstall`, `config`, `init`, `module` i `guard` (skan sekretów w `pre-commit`, guardy poleceń i ścieżek). Adaptery Claude Code, Codex, Gemini i Copilot dają komendy `/ck`, `/ck:init`, `/ck:module` i `/ck:help`, skille i podpięte guardy ([docs/adapters.md](docs/adapters.md)). Moduły z repo git z przypięciem w `adlc.lock.json` dają skille, komendy i agentów ([docs/modules.md](docs/modules.md)).
 
 ## Instalacja
 
@@ -42,6 +42,7 @@ ck install
 
 - [Instalacja w 5 minut](docs/instalacja.md)
 - [Plan rdzenia](docs/plan.md)
+- [Pilotaż zastępczy](docs/pilotaz-zastepczy.md)
 - [Ustawienia: warstwy, polityka organizacji, klucze](docs/org-settings.md)
 - [Bezpieczeństwo: skan sekretów, guardy](docs/security.md)
 - [Architektura (C4)](docs/architecture/README.md)

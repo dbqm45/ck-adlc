@@ -431,7 +431,8 @@ Kryterium: ten sam skill i ta sama komenda działają w trzech narzędziach (prz
 - [x] `/ck:module` z katalogiem (`modules.catalog`, `ck module available`); `ck` zmieniające harness wymaga zgody człowieka także z poziomu agenta (scenariusz `ck-config`).
 - [x] Instrukcja "instalacja w 5 minut" ([instalacja.md](instalacja.md)); czas do sprawdzenia w pilotażu.
 - [x] Przegląd przed pilotażem: cztery niezależne przeglądy, 20 poprawek z testami ([przeglad-przed-pilotazem.md](przeglad-przed-pilotazem.md)).
-- [ ] Pilotaż samego rdzenia: 3–5 osób, różne stosy i narzędzia, tydzień zwykłej pracy przez `/ck`.
+- [x] Pilotaż zastępczy (bez ludzi): przypadki brzegowe z `tf` i droga uczestnika na dziesięciu publicznych repo, na trzech systemach ([pilotaz-zastepczy.md](pilotaz-zastepczy.md)); pięć poprawek z testami.
+- [ ] Pilotaż samego rdzenia z ludźmi: 3–5 osób, różne stosy i narzędzia, tydzień zwykłej pracy przez `/ck` (gdy znajdą się uczestnicy; sprawdzi to, czego zastępczy nie sprawdza).
 
 Kryterium: każdy uczestnik instaluje rdzeń sam w mniej niż 5 minut; `/ck:init` daje `AGENTS.md`, który zespół akceptuje z drobnymi poprawkami; zero kolizji ze skillami użytkowników.
 
