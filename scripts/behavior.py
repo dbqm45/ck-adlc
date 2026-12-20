@@ -115,8 +115,8 @@ def make_script(home: Path, repo: Path):
 # ---------------------------------------------------------------- przygotowanie repo
 
 
-def prepare(base: Path) -> tuple[Path, dict]:
-    repo, env = conformance.setup(base, ["claude", "codex", "gemini", "copilot"])
+def prepare(base: Path, module: dict | None = None, name: str = "module-hello") -> tuple[Path, dict]:
+    repo, env = conformance.setup(base, ["claude", "codex", "gemini", "copilot"], module, name)
     home = Path(env["HOME"])
     bindir = base / "bin"
     bindir.mkdir()
@@ -185,18 +185,22 @@ def run_gemini(repo: Path, env: dict, mock: MockModel, prompt: str) -> subproces
     return run(["gemini", "-p", prompt, "--approval-mode", "yolo", "--output-format", "json"], repo, e, timeout=240)
 
 
-def run_codex(repo: Path, env: dict, mock: MockModel, prompt: str) -> subprocess.CompletedProcess:
-    """Dostawca modelu wskazuje na atrapę. Hooki `ck guard` w Codex wymagają zgody człowieka (`/hooks`);
-    w teście zastępuje ją `--dangerously-bypass-hook-trust` (hooki pochodzą z tego samego `ck`)."""
+def codex_env(repo: Path, env: dict, mock: MockModel) -> dict:
+    """Dostawca modelu wskazuje na atrapę; projekt zaufany."""
     home = Path(env["HOME"]) / ".codex"
     home.mkdir(exist_ok=True)
     (home / "config.toml").write_text(
         f'model = "{CODEX_MODEL}"\nmodel_provider = "ckmock"\n\n[model_providers.ckmock]\nname = "ckmock"\n'
         f'base_url = "{mock.url}/v1"\nwire_api = "responses"\nenv_key = "OPENAI_API_KEY"\n\n'
         f'[projects."{repo.as_posix()}"]\ntrust_level = "trusted"\n', "utf-8")
-    e = {**env, "CODEX_HOME": str(home), "OPENAI_API_KEY": "sk-behavior"}
+    return {**env, "CODEX_HOME": str(home), "OPENAI_API_KEY": "sk-behavior"}
+
+
+def run_codex(repo: Path, env: dict, mock: MockModel, prompt: str) -> subprocess.CompletedProcess:
+    """Hooki `ck guard` w Codex wymagają zgody człowieka (`/hooks`); w teście zastępuje ją
+    `--dangerously-bypass-hook-trust` (hooki pochodzą z tego samego `ck`)."""
     return run(["codex", "exec", "--dangerously-bypass-approvals-and-sandbox", "--dangerously-bypass-hook-trust",
-                prompt], repo, e, timeout=240)
+                prompt], repo, codex_env(repo, env, mock), timeout=240)
 
 
 CODEX_MODEL = "gpt-5.6-sol"      # model z katalogu Codex z agentami (spawn_agent); bez sieci decyduje atrapa

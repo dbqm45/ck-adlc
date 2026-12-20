@@ -115,7 +115,8 @@ def run(cmd: list[str], cwd: Path, env: dict, timeout: int = 180) -> subprocess.
                           encoding="utf-8", errors="replace", timeout=timeout)
 
 
-def setup(base: Path, adapters: list[str]) -> tuple[Path, dict]:
+def setup(base: Path, adapters: list[str], module: dict | None = None,
+          name: str = "module-hello") -> tuple[Path, dict]:
     home = base / "home"
     repo = base / "repo"
     tmp = base / "tmp"                 # TMPDIR osobno: guard przepuszcza zapis w katalogu tymczasowym systemu
@@ -129,13 +130,13 @@ def setup(base: Path, adapters: list[str]) -> tuple[Path, dict]:
                 "GIT_AUTHOR_NAME": "ck", "GIT_AUTHOR_EMAIL": "ck@example.invalid",
                 "GIT_COMMITTER_NAME": "ck", "GIT_COMMITTER_EMAIL": "ck@example.invalid"})
     subprocess.run(["git", "init", "-q"], cwd=repo, check=True)
-    for rel, text in MODULE.items():
-        p = repo / "module-hello" / rel
+    for rel, text in (MODULE if module is None else module).items():
+        p = repo / name / rel
         p.parent.mkdir(parents=True, exist_ok=True)
         p.write_text(text, encoding="utf-8")
     ck = [sys.executable, "-m", "ck"]
     for args in (["install", "--private", "--adapter", ",".join(adapters), "--yes"],
-                 ["module", "add", "./module-hello", "--yes"]):
+                 ["module", "add", f"./{name}", "--yes"]):
         r = run(ck + args, repo, env)
         if r.returncode != 0:
             raise SystemExit(f"ck {' '.join(args)} nie przeszło:\n{r.stdout}\n{r.stderr}")

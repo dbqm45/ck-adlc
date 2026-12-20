@@ -1,6 +1,6 @@
 # Plan pomiarów przed projektem ścieżek zadań
 
-Stan: plan, nic nie uruchomione. Decyzja o płatnym pomiarze: później (20 gru 2026).
+Stan: ścieżka A dla P0 i P1 działa (`scripts/evals.py`, wyniki: `docs/evals/2026-12-20-p0-p1-atrapa.md`); P2, P3 i P5 na atrapie oraz cała ścieżka B czekają. Decyzja o płatnym pomiarze: później (20 gru 2026).
 Podstawa: raport „Skille, persony i subagenci w harnessie” (20 gru 2026) i jego sekcja „Weryfikacja w źródłach
 pierwotnych”, uzupełnione raportem „Kontekst transformerów a ścieżki i tf” (20 gru 2026): P0, P5, liczba powtórzeń,
 zestaw potwierdzający. Wzór narzędzia: `tf` `tools/bench.py` i `tools/bench/persona_ab.py` (przeniesienie do rejestru
@@ -74,6 +74,22 @@ Cel: sprawdzić samo narzędzie, zanim zapłacimy za prawdziwy pomiar. Wyniki at
   w workflow `conformance` (bez kluczy, jak dziś testy zachowania).
 - Kryterium: każdy scenariusz atrapy daje w raporcie dokładnie oczekiwany wynik na trzech narzędziach.
 - Koszt: zero (minuty CI).
+
+Stan ścieżki A (20 gru 2026):
+
+| Pomiar | Uruchomienie | Co sprawdza atrapa |
+| --- | --- | --- |
+| P0 | `python scripts/evals.py p0 [--k 3] [--human plik.json]` | odczyt oceny z sesji, zgodność, kappa ważona, rozrzut; atrapa oceniającego z `evals/p0/atrapa-oceniajacego.json` |
+| P1 | `python scripts/evals.py p1 [--sizes 20,60,180] [--quick]` | odczyt wywołania skilla z zapisu sesji = to, co zleciła atrapa; treść skilla wraca do modelu; precyzja i czułość |
+
+- Atrapa gra „idealny model” według tabeli, więc wynik ma znaną wartość oczekiwaną; narzędzie kończy się błędem
+  przy każdej różnicy. W CI: workflow `conformance` (P0 i szybki P1), raport jako artefakt `evals-atrapa`.
+- Jedyny wynik ważny bez modelu: widoczność listy skilli w P1 (co CLI wysyła modelowi). Szczegóły i liczby
+  w `docs/evals/2026-12-20-p0-p1-atrapa.md`.
+- Wariant „przez hook z podpowiedzią” z P1 pominięty: moduły nie dostarczają dziś hooków. Wraca, gdy ścieżki
+  zadań dostaną własne hooki.
+- P0 potrzebuje jeszcze prawdziwego zestawu: ok. 40 diffów z ocenami człowieka według `evals/p0/karta.md`
+  (dziś 6 przykładowych diffów i przykładowe oceny tylko do sprawdzenia narzędzia).
 
 ## Ścieżka B: płatny pomiar na prawdziwych modelach
 

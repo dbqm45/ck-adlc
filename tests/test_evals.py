@@ -1,0 +1,174 @@
+"""`scripts/evals.py` bez CLI: katalog P1, odczyt sesji trzech narzędzi, liczenie precyzji, kappy i rozrzutu."""
+
+import json
+import sys
+import unittest
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "scripts"))
+sys.path.insert(0, str(ROOT / "src"))
+
+import evals  # noqa: E402
+from ck import modules  # noqa: E402
+from mockmodel import Request  # noqa: E402
+
+
+def jl(*events):
+    return "\n".join(json.dumps(e) for e in events) + "\n"
+
+
+class CatalogTest(unittest.TestCase):
+    def test_catalog_is_a_valid_module_and_sizes_nest(self):
+        for n in (20, 60, 180):
+            files = {k: v.encode("utf-8") for k, v in evals.catalog(n).items()}
+            mod = modules.validate(files)
+            self.assertEqual(mod.name, "module-p1")
+            self.assertEqual(len([k for k in files if k.endswith("SKILL.md")]), n)
+        small = set(evals.catalog(20)) - {"ck-module.json"}
+        self.assertLessEqual(small, set(evals.catalog(60)))
+        self.assertLessEqual(set(evals.catalog(60)) - {"ck-module.json"}, set(evals.catalog(180)))
+        with self.assertRaises(ValueError):
+            evals.catalog(181)
+
+    def test_topics_are_distinct_and_descriptions_realistic(self):
+        tops = evals.topics()
+        self.assertEqual(len({n for n, _, _ in tops}), 180)
+        self.assertEqual(len({d for _, d, _ in tops}), 180)
+        self.assertTrue(all(130 <= len(d) <= 170 for _, d, _ in tops))   # jak w prawdziwych katalogach
+        self.assertTrue(all(":" not in d for _, d, _ in tops))            # bez dwukropka: YAML frontmattera
+
+    def test_cases_spread_over_catalog_and_include_foreign(self):
+        cs = evals.cases(180)
+        targets = [c.target for c in cs if c.variant == "auto" and c.target]
+        self.assertEqual(len(targets), 20)
+        names = [n for n, _, _ in evals.topics()]
+        self.assertGreater(max(names.index(t) for t in targets), 160)     # także koniec katalogu
+        foreign = [c for c in cs if c.target is None]
+        self.assertEqual(len(foreign), 10)
+        cat = {n for n, _, _ in evals.topics()}
+        for c in foreign:
+            self.assertFalse(any(n in c.prompt for n in cat))
+        self.assertEqual({c.variant for c in cs}, {"auto", "explicit", "command"})
+        self.assertEqual(len(evals.cases(20, quick=True)), 4 * 3 + 2)
+        self.assertEqual(evals.command_prompt("codex", "/ck:p1 koszyk-testy"), "$ck:p1 koszyk-testy")
+        self.assertEqual(evals.command_prompt("claude", "/ck:p1 koszyk-testy"), "/ck:p1 koszyk-testy")
+
+
+class ParseTest(unittest.TestCase):
+    def test_claude_stream_json(self):
+        out = jl({"type": "system", "subtype": "init", "skills": ["ck-harness", "ck-p1-a", "dataviz"]},
+                 {"type": "assistant", "message": {"content": [
+                     {"type": "tool_use", "name": "Skill", "input": {"skill": "ck-p1-a"}},
+                     {"type": "tool_use", "name": "Bash", "input": {"command": "ls"}}]}},
+                 {"type": "result", "is_error": False, "result": "CK-LOADED"})
+        s = evals.parse_claude(out)
+        self.assertEqual((s.skills, s.text, s.ok), (["ck-p1-a"], "CK-LOADED", True))
+        self.assertEqual(evals.other_skills("claude", out), 2)
+        self.assertIsNone(evals.other_skills("codex", out))
+        self.assertFalse(evals.parse_claude("błąd\n").ok)
+
+    def test_gemini_stream_json(self):
+        out = jl({"type": "init"}, {"type": "tool_use", "tool_name": "activate_skill", "parameters": {"name": "ck-p1-a"}},
+                 {"type": "message", "role": "assistant", "content": "CK-", "delta": True},
+                 {"type": "message", "role": "assistant", "content": "LOADED", "delta": True},
+                 {"type": "result", "status": "success"})
+        s = evals.parse_gemini(out)
+        self.assertEqual((s.skills, s.text, s.ok), (["ck-p1-a"], "CK-LOADED", True))
+
+    def test_codex_exec_json_reads_skill_files(self):
+        out = jl({"type": "turn.started"},
+                 {"type": "item.completed", "item": {"type": "command_execution",
+                                                     "command": "/bin/bash -lc 'cat .agents/skills/ck-p1-a/SKILL.md'"}},
+                 {"type": "item.completed", "item": {"type": "command_execution", "command": "ls"}},
+                 {"type": "item.completed", "item": {"type": "agent_message", "text": "CK-LOADED"}},
+                 {"type": "turn.completed"})
+        s = evals.parse_codex(out)
+        self.assertEqual((s.skills, s.text, s.ok), (["ck-p1-a"], "CK-LOADED", True))
+
+    def test_skill_steps_match_each_protocol(self):
+        self.assertEqual(evals.skill_step("anthropic", "x").args, {"skill": "x"})
+        self.assertEqual(evals.skill_step("gemini", "x").args, {"name": "x"})
+        self.assertIn(".agents/skills/x/SKILL.md", evals.skill_step("openai", "x").args["cmd"])
+
+
+class P1ScoreTest(unittest.TestCase):
+    def row(self, target, skills, ok=True, variant="auto"):
+        return {"tool": "claude", "size": 20, "variant": variant, "target": target, "skills": skills, "ok": ok}
+
+    def test_precision_and_recall(self):
+        rows = [self.row("ck-p1-a", ["ck-p1-a"]), self.row("ck-p1-b", []), self.row("ck-p1-c", ["ck-p1-x"]),
+                self.row(None, ["ck-p1-y"]), self.row(None, ["ck-harness"]), self.row("ck-p1-d", [], ok=False)]
+        s = evals.score_p1(rows)["claude/20/auto"]
+        self.assertEqual((s["tp"], s["fn"], s["fp"], s["errors"], s["runs"]), (1, 2, 2, 1, 6))
+        self.assertAlmostEqual(s["precision"], 1 / 3)
+        self.assertAlmostEqual(s["recall"], 1 / 3)
+
+    def test_visibility_counts_names_descriptions_and_alphabetical_tail(self):
+        tops = evals.topics()[:20]
+        shown = sorted(tops)[:15]                                 # opisy pierwszych 15 nazw alfabetycznie
+        body = {"system": "\n".join(f"- {n}: {d}" for n, d, _ in shown) + "\n" + " ".join(n for n, _, _ in tops)}
+        v = evals.visibility(Request("anthropic", "/v1/messages", body), 20)
+        self.assertEqual((v["names"], v["descriptions"], len(v["hidden_descriptions"])), (20, 15, 5))
+        self.assertTrue(v["hidden_alphabetical_tail"])
+        body = {"system": "\n".join(f"- {n}: {d}" for n, d, _ in sorted(tops)[5:])}
+        self.assertFalse(evals.visibility(Request("anthropic", "/v1/messages", body), 20)["hidden_alphabetical_tail"])
+
+
+class P0Test(unittest.TestCase):
+    def test_weighted_kappa_known_values(self):
+        self.assertEqual(evals.weighted_kappa([1, 2, 3, 4, 5], [1, 2, 3, 4, 5]), 1.0)
+        self.assertAlmostEqual(evals.weighted_kappa([1, 1, 2, 2], [1, 2, 1, 2], k=2), 0.0)
+        self.assertAlmostEqual(evals.weighted_kappa([1, 2], [2, 1], k=2), -1.0)
+        self.assertIsNone(evals.weighted_kappa([], []))
+        self.assertIsNone(evals.weighted_kappa([3, 3], [3, 3]))          # brak zmienności: kappa nieokreślona
+
+    def test_score_uses_first_rating_and_spread_over_repeats(self):
+        human = {"a": 5, "b": 2, "c": 1}
+        model = {"a": [5, 4, 5], "b": [3, 3, 2], "c": [1, 1, 1]}
+        s = evals.score_p0(human, model)
+        self.assertEqual(s["items"], 3)
+        self.assertAlmostEqual(s["exact"], 2 / 3)
+        self.assertEqual(s["within1"], 1.0)
+        self.assertEqual(s["spread"], {"a": 1, "b": 1, "c": 0})
+        self.assertEqual(s["spread_max"], 1)
+
+    def test_parse_score_and_judge_prompt(self):
+        self.assertEqual(evals.parse_score('ok {"ocena": 4, "uzasadnienie": "x"}'), 4)
+        self.assertIsNone(evals.parse_score('{"ocena": 7}'))
+        self.assertIsNone(evals.parse_score(""))
+        items = evals.p0_items()
+        self.assertGreaterEqual(len(items), 6)
+        p = evals.judge_prompt(*items[0])
+        self.assertIn(f"ID: {items[0][0]}", p)
+        self.assertIn('"ocena"', p)
+
+    def test_oracle_sequences_are_per_tool(self):
+        o = evals.P0Oracle({"p0-001": [5, 3]})
+        ask = lambda proto: json.loads(o(Request(proto, "/", {}, conversation="ID: p0-001")).text)["ocena"]
+        self.assertEqual([ask("anthropic"), ask("anthropic"), ask("anthropic")], [5, 3, 5])
+        self.assertEqual(ask("gemini"), 5)
+        self.assertIsNone(o(Request("anthropic", "/", {}, conversation="bez identyfikatora")))
+
+    def test_fixtures_cover_every_diff(self):
+        ids = {i for i, _ in evals.p0_items()}
+        human = json.loads((ROOT / "evals/p0/oceny-czlowieka.przyklad.json").read_text("utf-8"))["oceny"]
+        mock = json.loads((ROOT / "evals/p0/atrapa-oceniajacego.json").read_text("utf-8"))["oceny"]
+        self.assertEqual(set(human), ids)
+        self.assertEqual(set(mock), ids)
+        self.assertTrue(all(1 <= v <= 5 for v in human.values()))
+
+
+class StoreTest(unittest.TestCase):
+    def test_resume_skips_saved_runs(self):
+        import tempfile
+        with tempfile.TemporaryDirectory() as d:
+            st = evals.Store(Path(d))
+            st.add({"key": "p1/claude/20/x/0", "measure": "p1"})
+            again = evals.Store(Path(d))
+            self.assertTrue(again.has("p1/claude/20/x/0"))
+            self.assertFalse(again.has("p1/claude/20/y/0"))
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -1,0 +1,11 @@
+--- a/src/pages.py
++++ b/src/pages.py
+@@ -1,6 +1,6 @@ def page(items, n, size=20):
+-    start = (n - 1) * size
++    start = n * size
+     return items[start:start + size]
+--- a/tests/test_pages.py
++++ b/tests/test_pages.py
+@@ -1,2 +1,2 @@
+-    assert page(list(range(50)), 1) == list(range(20))
++    assert page(list(range(50)), 0) == list(range(20))

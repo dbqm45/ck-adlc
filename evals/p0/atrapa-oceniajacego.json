@@ -1,0 +1,4 @@
+{
+  "opis": "Oceny, które atrapa zwraca jako oceniający (kolejne powtórzenia biorą kolejne wartości). Celowo z niezgodnościami i rozrzutem, żeby sprawdzić liczenie zgodności, kappy i rozrzutu.",
+  "oceny": {"p0-001": [5, 5, 4], "p0-002": [3, 2, 2], "p0-003": [1, 1, 1], "p0-004": [4, 2, 3], "p0-005": [4, 4, 5], "p0-006": [4, 3, 2]}
+}

@@ -1,0 +1,11 @@
+--- a/src/cart.py
++++ b/src/cart.py
+@@ -10,7 +10,9 @@ def total(items):
+-    return sum(i.price for i in items)
++    return sum(i.price * i.qty for i in items)
+--- a/tests/test_cart.py
++++ b/tests/test_cart.py
+@@ -1,3 +1,7 @@
++def test_total_uses_quantity():
++    items = [Item(price=10, qty=3), Item(price=5, qty=1)]
++    assert total(items) == 35

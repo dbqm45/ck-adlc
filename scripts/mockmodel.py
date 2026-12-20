@@ -23,7 +23,7 @@ DONE = "CK-DONE"
 
 @dataclass
 class Step:
-    kind: str                      # text | shell | write | agent | finish
+    kind: str                      # text | shell | write | agent | skill | finish
     text: str = ""
     args: dict = field(default_factory=dict)
 
@@ -208,8 +208,9 @@ class MockModel:
     (shell, write, agent) na nazwę narzędzia w protokole."""
 
     TOOLS = {
-        "anthropic": {"shell": "Bash", "write": "Write", "agent": "Agent"},
-        "gemini": {"shell": "run_shell_command", "write": "write_file", "agent": "invoke_agent"},
+        "anthropic": {"shell": "Bash", "write": "Write", "agent": "Agent", "skill": "Skill"},
+        "gemini": {"shell": "run_shell_command", "write": "write_file", "agent": "invoke_agent",
+                   "skill": "activate_skill"},
         "openai": {"shell": ("function", "exec_command"), "write": ("custom", "apply_patch"),
                    "agent": ("function", "spawn_agent", "collaboration"),
                    "wait": ("function", "wait_agent", "collaboration")},
@@ -270,14 +271,14 @@ class MockModel:
             return "application/json", b"{}"
         with self._lock:
             self.requests.append(req)
+        if req.protocol == "gemini" and ":generateContent" in p:  # klasyfikator i pomocnicze zapytania Gemini:
+            return gemini_reply(path, Step("text", '{"next_speaker": "user", "reasoning": "mock", '  # bez scenariusza
+                                                   '"complexity_score": 1}'), None)
         step = self.script(req) or Step("text", DONE)
         tool = self.TOOLS[req.protocol].get(step.kind) if step.kind != "text" else None
         if req.protocol == "anthropic":
             return anthropic_reply(n, body, step, tool)
         if req.protocol == "gemini":
-            if ":generateContent" in p:            # klasyfikator i pomocnicze zapytania: zawsze JSON tekstem
-                return gemini_reply(path, Step("text", '{"next_speaker": "user", "reasoning": "mock", '
-                                                       '"complexity_score": 1}'), None)
             if step.kind == "text" and "complete_task" in req.tools:
                 # subagent Gemini kończy pracę wyłącznie narzędziem complete_task
                 return gemini_reply(path, Step("finish", args={"result": step.text}), "complete_task")
