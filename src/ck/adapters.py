@@ -244,7 +244,7 @@ def copilot_hooks() -> dict:
     return {"version": 1, "hooks": {"preToolUse": [
         {"type": "command", "command": f"{GUARD} bash --host copilot", "matcher": "bash|powershell", "timeoutSec": 10},
         {"type": "command", "command": f"{GUARD} paths --host copilot",
-         "matcher": "create|edit|view|apply_patch|str_replace_editor", "timeoutSec": 10},
+         "matcher": "create|edit|view|apply_patch|str_replace_editor|grep|glob", "timeoutSec": 10},
     ]}}
 
 
@@ -288,7 +288,7 @@ def add_hooks(data: dict, event: str, groups: list) -> dict:
 def _claude_groups() -> list:
     return [
         {"matcher": "Bash", "hooks": [{"type": "command", "command": f"{GUARD} bash", "timeout": 10}]},
-        {"matcher": "Read|Write|Edit|MultiEdit|NotebookEdit",
+        {"matcher": "Read|Write|Edit|MultiEdit|NotebookEdit|Grep|Glob",
          "hooks": [{"type": "command", "command": f"{GUARD} paths", "timeout": 10}]},
     ]
 
@@ -305,7 +305,7 @@ def _gemini_groups() -> list:
     return [
         {"matcher": "^run_shell_command$", "hooks": [
             {"name": "ck-guard-bash", "type": "command", "command": f"{GUARD} bash --host gemini", "timeout": 10000}]},
-        {"matcher": "^(write_file|replace|read_file|read_many_files)$", "hooks": [
+        {"matcher": "^(write_file|replace|read_file|read_many_files|grep_search|search_file_content|glob)$", "hooks": [
             {"name": "ck-guard-paths", "type": "command", "command": f"{GUARD} paths --host gemini", "timeout": 10000}]},
     ]
 

@@ -3,10 +3,12 @@
 import json
 import os
 import unittest
+from pathlib import Path
+from unittest import mock
 
 from helpers import TempDirMixin, git, leftovers, make_repo, run_ck, status
 
-from ck import config, guard, modules
+from ck import adapters, config, guard, modules, secrets
 
 MOD = {
     "ck-module.json": json.dumps({"name": "module-sec", "version": "0.1.0", "type": "example",
@@ -193,6 +195,111 @@ class SettingsTest(TempDirMixin, unittest.TestCase):
         r = config.load(self.root)
         self.assertTrue(any(i.problem and "adlc.lock.json" in i.key for i in r.issues))
         self.assertEqual(self.bash_level(), "deny")
+
+
+
+RM = "r" + "m"          # polecenia usuwania składane, żeby ten plik nie wyglądał jak skrypt niszczący
+
+
+class GuardTest(TempDirMixin, unittest.TestCase):
+    def setUp(self):
+        super().setUp()
+        self.root = make_repo(self.base, "r")
+        self.ctx = guard.Context(self.root, self.root)
+        p = mock.patch("ck.guard.tempfile.gettempdir", return_value=str(self.base / "tmp-gdzie-indziej"))
+        p.start()
+        self.addCleanup(p.stop)
+
+    def bash(self, cmd):
+        d = guard.check_bash(cmd, self.ctx)
+        return d[0] if d else "allow"
+
+    def path(self, raw, write=False):
+        d = guard.check_path(raw, self.ctx, write)
+        return d[0] if d else "allow"
+
+    def table(self, cases, fn):
+        for arg, want in cases:
+            with self.subTest(arg=arg):
+                self.assertEqual(fn(arg), want)
+
+    def test_a9_search_tools_go_through_the_paths_guard(self):
+        claude = json.dumps(adapters._claude_groups())
+        gemini = json.dumps(adapters._gemini_groups())
+        copilot = json.dumps(adapters.copilot_hooks())
+        self.assertIn("Grep|Glob", claude)
+        self.assertIn("grep_search", gemini)
+        self.assertIn("|grep|glob", copilot)
+        ev = guard.parse_event({"tool_name": "Grep", "tool_input": {"pattern": "KEY", "path": ".env"},
+                                "cwd": str(self.root)})
+        self.assertEqual(guard.decide(ev, self.ctx, "paths")[0], "deny")
+
+    def test_a11_natural_writes_outside_the_repo_are_denied(self):
+        self.table([
+            (f"{RM} -rf $HOME/projects", "deny"), (f'{RM} -rf "${{HOME}}/.ssh"', "deny"),
+            ("echo hi > $HOME/x.txt", "deny"), (f"cd .. && {RM} -rf sibling", "deny"),
+            ("cd /etc && echo x > hosts", "deny"), ("pushd ~ && echo x >> .bashrc", "deny"),
+            ("cd src && echo x > a.txt", "allow"), (f"cd build && {RM} -rf out", "allow"),
+            ("git commit -nm x", "deny"), ("git commit --no-veri -m x", "deny"), ("HUSKY=0 git commit -m x", "deny"),
+            ("git push -fu origin main", "deny"), ("git push origin main -uf", "deny"),
+            ("git push -u origin feature", "ask"),
+        ], self.bash)
+        self.table([(".Claude/settings.local.json", "ask"), (".GIT/hooks/pre-commit", "ask"),
+                    ("ADLC.config.json", "ask")], lambda p: self.path(p, write=True))
+
+    def test_b1_source_files_named_like_secrets_are_readable(self):
+        self.table([("src/main/java/com/acme/CredentialsProvider.java", "allow"), ("src/auth/credentials.ts", "allow"),
+                    ("docs/credentials-setup.md", "allow"), ("src/i18n/en.keys.json", "allow"),
+                    ("src/keyboard/app.keymap.ts", "allow"), (".environments/dev.ts", "allow"),
+                    ("src/secrets/README.md", "allow"), ("/work/credentials-api/src/index.ts", "allow"),
+                    (".env", "deny"), (".env.local", "deny"), (".env.example", "allow"), ("certs/server.key", "deny"),
+                    ("deploy/prod.pem", "deny"), (str(Path.home() / ".ssh" / "config"), "deny"),
+                    ("gcp/credentials.json", "deny"), ("infra/terraform.tfstate", "deny")], self.path)
+
+    def test_b2_loading_env_files_into_programs_is_allowed(self):
+        self.table([("cp .env.example .env", "allow"), ("node --env-file=.env server.js", "allow"),
+                    ("node --env-file .env.local app.js", "allow"), ("python -m dotenv -f .env run -- pytest", "allow"),
+                    ("cat src/config.key.ts", "allow"), ("cat .env", "deny"), ("cp .env /tmp/x", "deny"),
+                    ("node -e \"console.log(require('fs').readFileSync('.env','utf8'))\"", "deny")], self.bash)
+
+    def test_b4_quoted_text_and_safe_branch_delete_do_not_ask(self):
+        self.table([("git branch -d old-feature", "allow"), ("git branch -D old-feature", "ask"),
+                    ('git commit -m "docs: explain why sudo is not needed"', "allow"),
+                    ('gh pr create --title "fix kubectl apply docs"', "allow"),
+                    ("sudo apt install x", "ask"), ('bash -c "sudo reboot"', "ask")], self.bash)
+
+    def test_b9_windows_and_download_writes_are_write_targets(self):
+        self.table([("Remove-Item -Recurse -Force C:/Users/me", "deny"), ("del /s /q C:\\Users\\me", "deny"),
+                    ("curl -o /etc/x https://e.com/x", "deny"), ("wget -O ~/.bashrc https://e.com/x", "deny"),
+                    ("tar -xzf x.tgz -C ~/", "deny"), ("unzip x.zip -d /usr/local/bin", "deny"),
+                    ("rsync -a dist/ ~/deploy/", "deny"), ("find .. -delete", "deny"),
+                    ("del /q build\\x.txt", "allow"), ("curl -o out.json https://e.com/x", "allow"),
+                    ("tar -xzf x.tgz -C vendor", "allow")], self.bash)
+
+
+class SecretScanTest(unittest.TestCase):
+    def test_a10_common_formats_are_found(self):
+        hits = ["DB_PASSWORD=Zq8vLm2pRt9wXk4", "AWS_SECRET_ACCESS_KEY=wJalrXUtnFEMI/K7MDENG/bPxRfiCYzzQWERT1",
+                "  password: Zq8vLm2pRt9wXk4", "spring.datasource.password=Zq8vLm2pRt9wXk4",
+                "glpat-abcdefghij0123456789xy", "postgres://app:S3cretPassw0rd@db.prod.acme.io/app",
+                "https://hooks.slack.com/services/T0001/B0002/abcdefghijklmnopqrstuvwx",
+                "AccountKey=" + "Ab1" * 20]
+        misses = ["postgres://postgres:postgres@localhost:5432/app", "password = settings.dbPassword",
+                  "password: ${DB_PASSWORD}", "token_endpoint: https://login.microsoftonline.com/x/oauth2/v2.0/token",
+                  "const password = getPassword(user1, x);", "passwordMinLength = 12", "secretName: my-tls-2024",
+                  'api_key = os.environ["API_KEY"]']
+        for t in hits:
+            with self.subTest(hit=t):
+                self.assertTrue(secrets.scan_text("cfg", t))
+        for t in misses:
+            with self.subTest(miss=t):
+                self.assertEqual(secrets.scan_text("cfg", t), [])
+
+    def test_a10_env_file_itself_is_a_finding(self):
+        diff = "diff --git a/.env b/.env\n--- /dev/null\n+++ b/.env\n@@ -0,0 +1 @@\n+DEBUG=1\n"
+        self.assertTrue(any("plik .env" in f.rule for f in secrets._scan_diff(diff, [])))
+        example = diff.replace(".env", ".env.example")
+        self.assertEqual(secrets._scan_diff(example, []), [])
 
 
 if __name__ == "__main__":

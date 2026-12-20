@@ -35,7 +35,7 @@ _RANK = {ALLOW: 0, ASK: 1, DENY: 2}
 # ---------------------------------------------------------------- polecenia powłoki
 
 RM_FLAG = r"(?:-{1,2}[a-zA-Z-]+\s+)"
-SECRET_FILE_ARG = (r"(\.env(?!\.(example|sample|template|dist))\b(?![\w(])|id_rsa|id_ed25519|[\w-]+\.(pem|p12|pfx|key)\b|"
+SECRET_FILE_ARG = (r"(\.env(?!\.(example|sample|template|dist))\b(?![\w(])|id_rsa|id_ed25519|[\w-]+\.(pem|p12|pfx|key)(?![\w.])|"
                    r"\.aws/credentials|\.ssh/|\.git-credentials|\.kube/config|\.docker/config\.json|\.config/gh/hosts|"
                    r"\.netrc|\.npmrc|\.pypirc)")
 # Zawsze odmowa: niszczące, wyprowadzające sekrety albo obchodzące zabezpieczenia. Nie zależy od ustawień.
@@ -45,7 +45,7 @@ DANGEROUS = [
      "rm -rf na katalogu głównym, domowym albo bieżącym"),
     (r"--no-preserve-root", "rm --no-preserve-root"),
     (r"\brm\s+(?:-{1,2}[a-zA-Z-]+\s+)+(\./)?\.git/?(\s|$|[;&|])", "usunięcie historii repozytorium (.git)"),
-    (r"\bgit\s+push\b.*(\s--force(?!-with-lease)|\s-f\b|\s\+\S+)",
+    (r"\bgit\s+push\b.*(\s--force(?!-with-lease)|\s-[a-zA-Z]*f[a-zA-Z]*\b|\s\+\S+)",
      "git push --force (po zgodzie człowieka: --force-with-lease, uruchomione przez niego)"),
     (r"\b(curl|wget)\b[^|;&]*\|\s*(sudo\s+)?(sh|bash|zsh|python3?|py|node)\b", "pobranie i uruchomienie skryptu z sieci (curl | sh)"),
     (r"\b(sh|bash|zsh)\s+(-c\s+)?[\"']?\$\(\s*(curl|wget)\b|<\(\s*(curl|wget)\b", "pobranie i uruchomienie skryptu z sieci"),
@@ -57,8 +57,10 @@ DANGEROUS = [
     (r"\bmshta(\.exe)?\s+\S", "mshta (typowe dla ClickFix)"),
     (r"(^|[;&|]\s*)(printenv|env|export(\s+-p)?|declare\s+-[a-zA-Z]*[px][a-zA-Z]*|Get-ChildItem\s+env:|gci\s+env:)\s*($|[;&|>])",
      "wypisanie wszystkich zmiennych środowiskowych (mogą zawierać sekrety)"),
-    (r"\b(cat|less|more|head|tail|bat|strings|xxd|od|hexdump|base64|cp|scp|rsync|source|type|gc|Get-Content)\s+[^;&|]*"
+    (r"\b(cat|less|more|head|tail|bat|strings|xxd|od|hexdump|base64|source|type|gc|Get-Content)\s+[^;&|]*"
      + SECRET_FILE_ARG, "odczyt pliku z sekretami"),
+    (r"\b(cp|scp|rsync|copy|Copy-Item)\s+(?:[^;&|]*\s)?" + SECRET_FILE_ARG + r"\s+[^\s;&|]",
+     "kopia pliku z sekretami"),
     (r"\b(grep|egrep|fgrep|rg|ag|awk|gawk|sed|tac|nl|sort|cut|diff|jq)\s+[^;&|]*(^|[\s/\"'=])" + SECRET_FILE_ARG,
      "odczyt pliku z sekretami"),
     (r"\b(python3?|py|node|ruby|perl|php|deno|bun)\b[^;&|]*(^|[\s/\"'=(])" + SECRET_FILE_ARG,
@@ -70,7 +72,8 @@ DANGEROUS = [
     (r"\bchmod\s+(-R\s+)?0?777\b", "chmod 777"),
     (r":\(\)\s*\{\s*:\|:&\s*\};:", "fork bomb"),
     (r"(^|[;&|(]\s*)(\$\(|`)\s*(echo|printf)\b", "nazwa polecenia składana podstawieniem (ukrywa prawdziwe polecenie)"),
-    (r"\bgit\s+(commit|push|merge|rebase|am|cherry-pick)\b[^;&|]*\s--no-verify\b|\bgit\s+commit\b[^;&|]*\s-[a-zA-Z]*n\b",
+    (r"\bgit\s+(commit|push|merge|rebase|am|cherry-pick)\b[^;&|]*\s--no-v(e(r(i(fy?)?)?)?)?\b|"
+     r"\bgit\s+commit\b[^;&|]*\s-[a-zA-Z]*n[a-zA-Z]*\b|\b(HUSKY|LEFTHOOK)=0\b",
      "pominięcie hooków gita (--no-verify): hook to bramka, napraw przyczynę"),
     (r"core\.hooksPath|\bgit\s+config\b[^;&|]*\bhooksPath\b", "zmiana katalogu hooków gita (wyłącza skan sekretów)"),
     (r"\b(rm|mv|cp|tee|truncate|chmod|ln|install)\b[^;&|]*\.git/hooks\b|>\s*\S*\.git/hooks/", "zmiana hooków gita"),
@@ -80,11 +83,12 @@ DANGEROUS = [
 ]
 # Ryzykowne: decyduje `safety.guards.bash` (allow, ask, deny).
 RISKY = [
-    (r"\bsudo\b|\bdoas\b", "sudo"),
+    (r"(?:^|[;&|(`]|\$\(|\bxargs\s|\s-c\s)\s*(?:sudo|doas)\b", "sudo"),
     (r"\bgit\s+push\b", "git push (wysyła commity do zdalnego repo)"),
     (r"\bgit\s+reset\s+--hard\b", "git reset --hard (odrzuca niezatwierdzone zmiany)"),
     (r"\bgit\s+clean\s+(?:-[a-zA-Z]+\s+)*(?:-[a-zA-Z]*f|--force\b)", "git clean -f (usuwa nieśledzone pliki)"),
-    (r"\bgit\s+(branch\s+-D|push\s+\S+\s+--delete|push\s+\S+\s+:)", "usunięcie gałęzi"),
+    (r"\bgit\s+(branch\s+(?-i:-D)|branch\s+.*--delete\s+.*--force|push\s+\S+\s+--delete|push\s+\S+\s+:)",
+     "usunięcie gałęzi"),
     (r"\bterraform\s+(apply|import|state\s+(rm|mv))\b", "zmiana stanu infrastruktury"),
     (r"\b(kubectl\s+(delete|apply|scale|rollout|patch|edit)|helm\s+(install|upgrade|uninstall|rollback))\b",
      "zmiana w klastrze Kubernetes"),
@@ -170,7 +174,7 @@ def _write_targets(cmd: str) -> list[str]:
         if redirect_next:
             redirect_next = False
             if not NO_TARGET.match(t):
-                found.append(t)
+                cur.append("\x01" + t)         # cel przekierowania należy do bieżącej części polecenia
             continue
         if REDIRECT.fullmatch(t):
             redirect_next = True
@@ -189,71 +193,134 @@ def _write_targets(cmd: str) -> list[str]:
             continue
         cur.append(t)
     segments.append(cur)
+    base = None                          # katalog po `cd`/`pushd` we wcześniejszej części polecenia
     for seg in segments:
+        redirects = [a[1:] for a in seg if a.startswith("\x01")]
+        seg = [a for a in seg if not a.startswith("\x01")]
         while seg and (seg[0] in PREFIX or re.fullmatch(r"[A-Za-z_]\w*=.*", seg[0])):
             seg = seg[1:]
-        if not seg:
+        if not seg and not redirects:
             continue
-        name, args = os.path.basename(seg[0]), seg[1:]
-        if name == "tee":
-            found += [a for a in args if not a.startswith("-")]
-        elif name in PATH_WRITERS:
-            # usuwanie, tworzenie i zmiana uprawnień: każdy argument niebędący opcją to ścieżka, którą polecenie zmienia
-            # (dla chmod, chown, chgrp pierwszy argument to tryb albo właściciel)
-            plain, opts_done = [], False
-            for a in args:
-                if opts_done or a == "-" or not a.startswith("-"):
-                    plain.append(a)
-                elif a == "--":
-                    opts_done = True
-            if name in ("chmod", "chown", "chgrp") and plain:
-                plain = plain[1:]
-            found += plain
-        elif name == "ln":
-            plain = [a for a in args if not a.startswith("-")]
-            if len(plain) >= 2:
-                found.append(plain[-1])
-        elif name == "dd":
-            found += [a[3:] for a in args if a.startswith("of=")]
-        elif name in ("sed", "gsed", "perl"):
-            if not any(a.startswith("--in-place") or re.match(r"-[a-zA-Z]*i", a) for a in args):
-                continue
-            script, skip, files = False, False, []
-            for a in args:
-                if skip:
-                    skip = False
-                elif a in ("-e", "-f", "--expression", "--file") or (name == "perl" and a in ("-E", "-M")):
-                    script = skip = True
-                elif a.startswith("-") and len(a) > 1:
-                    script = script or (name == "perl" and "e" in a.lstrip("-").split(".")[0])
-                elif not script:
-                    script = True
-                else:
-                    files.append(a)
-            found += files
-        elif name in ("cp", "mv", "install"):
-            plain, skip, target_dir = [], False, None
-            for i, a in enumerate(args):
-                if skip:
-                    skip = False
-                elif a in ("-t", "--target-directory"):
-                    target_dir = args[i + 1] if i + 1 < len(args) else None
-                    skip = True
-                elif a.startswith("--target-directory="):
-                    target_dir = a.split("=", 1)[1]
-                elif a in ("-S", "--suffix", "-m", "-o", "-g", "--mode", "--owner", "--group"):
-                    skip = True
-                elif not a.startswith("-") or a == "-":
-                    plain.append(a)
-            if target_dir:
-                found += [os.path.join(target_dir, os.path.basename(a.rstrip("/"))) for a in plain]
-            elif len(plain) >= 2:
-                dest = plain[-1]
-                if dest.endswith("/") or len(plain) > 2:
-                    found += [os.path.join(dest, os.path.basename(a.rstrip("/"))) for a in plain[:-1]]
-                else:
-                    found.append(dest)
+        if not seg:
+            seg = [":"]
+        name, args = os.path.basename(seg[0]).lower().removesuffix(".exe"), seg[1:]
+        if name in ("cd", "pushd", "chdir", "set-location", "sl"):
+            dest = next((a for a in args if not a.startswith("-") or a == "-"), "~")
+            if dest == "-" or "$(" in dest or "`" in dest:
+                base = None
+            elif re.match(r"^(~|\$\{?HOME\}?|\$env:|%)", dest, re.I) or _is_abs(dest):
+                base = dest
+            else:
+                base = os.path.join(base, dest) if base else dest
+            continue
+        before = len(found)
+        found += redirects
+        _segment_targets(name, args, found)
+        if base:
+            found[before:] = [t if re.match(r"^(~|\$\{?HOME\}?|\$env:|%)", t, re.I) or _is_abs(t)
+                              else os.path.join(base, t) for t in found[before:]]
     return [f.rstrip("\\") for f in found if f]
+
+
+def _is_abs(p: str) -> bool:
+    return p.startswith(("/", "\\")) or bool(re.match(r"^[A-Za-z]:[\\/]", p))
+
+
+CMD_SWITCH = re.compile(r"^/[A-Za-z?]$")      # przełączniki cmd.exe (del /s /q), nie ścieżki
+
+
+def _segment_targets(name: str, args: list[str], found: list[str]) -> None:
+    if name in ("remove-item", "ri", "del", "erase", "rd", "new-item", "ni", "clear-content", "clc"):
+        found += [a for a in args if not a.startswith("-") and not CMD_SWITCH.match(a)]
+    elif name in ("copy-item", "cpi", "copy", "move-item", "mi", "move", "robocopy", "xcopy"):
+        plain = [a for a in args if not a.startswith("-") and not CMD_SWITCH.match(a)]
+        dest = next((args[i + 1] for i, a in enumerate(args[:-1]) if a.lower() == "-destination"), None)
+        if dest:
+            found.append(dest)
+        elif len(plain) >= 2:
+            found.append(plain[1] if name == "robocopy" else plain[-1])
+    elif name in ("curl", "wget"):
+        for i, a in enumerate(args):
+            if a in ("-o", "--output", "-O", "--output-document") and i + 1 < len(args) \
+                    and not (name == "curl" and a == "-O"):
+                found.append(args[i + 1])
+            elif a.startswith(("--output=", "--output-document=")):
+                found.append(a.split("=", 1)[1])
+            elif a in ("-P", "--directory-prefix") and name == "wget" and i + 1 < len(args):
+                found.append(args[i + 1])
+    elif name in ("tar", "bsdtar"):
+        for i, a in enumerate(args):
+            if a in ("-C", "--directory") and i + 1 < len(args):
+                found.append(args[i + 1])
+            elif a.startswith("--directory="):
+                found.append(a.split("=", 1)[1])
+    elif name == "unzip":
+        found += [args[i + 1] for i, a in enumerate(args[:-1]) if a == "-d"]
+    elif name == "rsync":
+        plain = [a for a in args if not a.startswith("-")]
+        if len(plain) >= 2 and ":" not in plain[-1]:
+            found.append(plain[-1])
+    elif name == "find" and any(a in ("-delete", "-exec", "-execdir") for a in args):
+        found += [a for a in args[:next((i for i, a in enumerate(args) if a.startswith(("-", "(", "!"))),
+                                        len(args))]]
+    elif name == "tee":
+        found += [a for a in args if not a.startswith("-")]
+    elif name in PATH_WRITERS:
+        # usuwanie, tworzenie i zmiana uprawnień: każdy argument niebędący opcją to ścieżka, którą polecenie zmienia
+        # (dla chmod, chown, chgrp pierwszy argument to tryb albo właściciel)
+        plain, opts_done = [], False
+        for a in args:
+            if opts_done or a == "-" or not a.startswith("-"):
+                plain.append(a)
+            elif a == "--":
+                opts_done = True
+        if name in ("chmod", "chown", "chgrp") and plain:
+            plain = plain[1:]
+        found += plain
+    elif name == "ln":
+        plain = [a for a in args if not a.startswith("-")]
+        if len(plain) >= 2:
+            found.append(plain[-1])
+    elif name == "dd":
+        found += [a[3:] for a in args if a.startswith("of=")]
+    elif name in ("sed", "gsed", "perl"):
+        if not any(a.startswith("--in-place") or re.match(r"-[a-zA-Z]*i", a) for a in args):
+            return
+        script, skip, files = False, False, []
+        for a in args:
+            if skip:
+                skip = False
+            elif a in ("-e", "-f", "--expression", "--file") or (name == "perl" and a in ("-E", "-M")):
+                script = skip = True
+            elif a.startswith("-") and len(a) > 1:
+                script = script or (name == "perl" and "e" in a.lstrip("-").split(".")[0])
+            elif not script:
+                script = True
+            else:
+                files.append(a)
+        found += files
+    elif name in ("cp", "mv", "install"):
+        plain, skip, target_dir = [], False, None
+        for i, a in enumerate(args):
+            if skip:
+                skip = False
+            elif a in ("-t", "--target-directory"):
+                target_dir = args[i + 1] if i + 1 < len(args) else None
+                skip = True
+            elif a.startswith("--target-directory="):
+                target_dir = a.split("=", 1)[1]
+            elif a in ("-S", "--suffix", "-m", "-o", "-g", "--mode", "--owner", "--group"):
+                skip = True
+            elif not a.startswith("-") or a == "-":
+                plain.append(a)
+        if target_dir:
+            found += [os.path.join(target_dir, os.path.basename(a.rstrip("/"))) for a in plain]
+        elif len(plain) >= 2:
+            dest = plain[-1]
+            if dest.endswith("/") or len(plain) > 2:
+                found += [os.path.join(dest, os.path.basename(a.rstrip("/"))) for a in plain[:-1]]
+            else:
+                found.append(dest)
 
 
 GIT_COMMIT = re.compile(r"\bgit\b(?:\s+-[cC]\s+\S+|\s+--?[\w-]+(?:=\S+)?)*\s+commit\b")
@@ -263,17 +330,25 @@ PATH_WRITERS = ("rm", "rmdir", "unlink", "shred", "touch", "mkdir", "truncate", 
 
 # ---------------------------------------------------------------- ścieżki
 
-SECRET_PATHS = re.compile(
-    r"(^|/)(\.env(\.[\w-]+)?|id_rsa|id_ed25519|id_ecdsa|credentials(\.json)?|\.npmrc|\.pypirc|\.netrc|"
-    r"[\w.-]+\.(pem|key|p12|pfx|jks|tfstate(\.backup)?)|secrets?(/|$)|"
-    r"\.ssh/|\.aws/|\.kube/config|\.git-credentials|\.docker/config\.json|\.config/gh/hosts\.yml|\.config/gcloud/|\.azure/)",
-    re.I)
+# Pliki z sekretami: po nazwie pliku (cała nazwa, nie fragment: `credentials.ts` to kod) albo w katalogach
+# poświadczeń w domu (`~/.ssh/`, `~/.aws/`).
+SECRET_NAMES = re.compile(
+    r"\.env(\.[\w.-]+)?|id_(rsa|dsa|ecdsa|ed25519)|credentials(\.json)?|\.npmrc|\.pypirc|\.netrc|\.git-credentials|"
+    r"secrets\.(json|env)|.+\.(pem|key|p12|pfx|jks|keystore|tfstate|tfstate\.backup)", re.I)
+SECRET_DIRS = re.compile(r"(^|/)(\.ssh|\.aws|\.azure|\.config/gcloud)/|(^|/)(\.kube/config|\.docker/config\.json|"
+                         r"\.config/gh/hosts\.yml)$", re.I)
 SAFE_ENV = re.compile(r"\.env\.(example|sample|template|dist)$", re.I)
+
+
+def secret_path(raw: str) -> bool:
+    norm = raw.replace("\\", "/").rstrip("/")
+    name = norm.rsplit("/", 1)[-1]
+    return not SAFE_ENV.search(name) and bool(SECRET_NAMES.fullmatch(name) or SECRET_DIRS.search(norm))
 # Konfiguracja zabezpieczeń i harnessu w repo: zmiana tylko za zgodą człowieka.
 GUARDRAILS = re.compile(
     r"^(\.git/|\.ck-adlc/|adlc\.config\.json$|adlc\.lock\.json$|\.claude/settings(\.local)?\.json$|\.claude/hooks/|"
     r"\.codex/(hooks\.json|config\.toml|rules/)|\.gemini/settings\.json$|\.github/hooks/|\.github/copilot/settings\.json$|"
-    r"\.husky/|lefthook(-local)?\.ya?ml$|\.pre-commit-config\.yaml$|\.github/CODEOWNERS$|CODEOWNERS$)")
+    r"\.husky/|lefthook(-local)?\.ya?ml$|\.pre-commit-config\.yaml$|\.github/CODEOWNERS$|CODEOWNERS$)", re.I)
 # Pliki ustawień narzędzi w katalogu domowym (hooki, uprawnienia).
 HOME_GUARDRAILS = (".claude/settings.json", ".claude/settings.local.json", ".codex/config.toml", ".codex/hooks.json",
                    ".gemini/settings.json", ".copilot/config.json", ".gitconfig", ".ck-adlc/")
@@ -291,8 +366,14 @@ class Context:
     extends_file: str | None = None
 
 
+HOME_VAR = re.compile(r"^(?:\$\{?HOME\}?|\$env:(?:HOME|USERPROFILE)|%USERPROFILE%|%HOMEPATH%)(?=/|\\|$)", re.I)
+
+
 def _abs(p: str, ctx: Context) -> Path:
-    p = os.path.expanduser(p.strip())
+    p = HOME_VAR.sub(lambda _m: str(Path.home()).replace("\\", "/"), p.strip())
+    p = os.path.expanduser(p)
+    if os.name != "nt" and re.match(r"^[A-Za-z]:[\\/]", p):
+        return Path("/") / f"{p[0].upper()}:" / p[3:].replace("\\", "/")    # ścieżka Windows: na pewno nie w repo
     path = Path(p)
     return path if path.is_absolute() else ctx.cwd / path
 
@@ -314,8 +395,7 @@ def _within(child: Path, parent: Path) -> str | None:
 def check_path(raw: str, ctx: Context, write: bool) -> tuple[str, str] | None:
     """Decyzja dla jednej ścieżki: odczyt chroni tylko pliki z sekretami; zapis także konfigurację zabezpieczeń
     i (przy `deny-outside-repo`) wszystko poza repo, katalogiem tymczasowym i katalogami narzędzi."""
-    norm = raw.replace("\\", "/")
-    if SECRET_PATHS.search(norm) and not SAFE_ENV.search(norm):
+    if secret_path(raw):
         return DENY, f"dostęp do pliku z sekretami ({raw}); używaj zmiennych środowiskowych i plików *.example"
     if not write:
         return None
@@ -324,13 +404,14 @@ def check_path(raw: str, ctx: Context, write: bool) -> tuple[str, str] | None:
     if rel is not None:
         if rel == "" or rel == ".":
             return None
-        if GUARDRAILS.search(rel) or (ctx.extends_file and rel == ctx.extends_file):
+        if GUARDRAILS.search(rel) or (ctx.extends_file and rel.lower() == ctx.extends_file.lower()):
             return ASK, f"zmiana konfiguracji zabezpieczeń albo harnessu ({rel}) wymaga zgody człowieka"
         return None
     home = _norm(Path.home())
     hrel = _within(path, home)
-    if hrel is not None and any((hrel.startswith(g) or hrel == g.rstrip("/")) if g.endswith("/") else hrel == g
-                                for g in HOME_GUARDRAILS):
+    low = hrel.lower() if hrel is not None else None    # macOS i Windows: wielkość liter nie odróżnia plików
+    if low is not None and any((low.startswith(g) or low == g.rstrip("/")) if g.endswith("/") else low == g
+                               for g in HOME_GUARDRAILS):
         return ASK, f"zmiana ustawień narzędzia albo gita w katalogu domowym (~/{hrel}) wymaga zgody człowieka"
     if ctx.paths_level == "allow":
         return None
@@ -377,12 +458,28 @@ def ck_change(variants) -> str | None:
     return None
 
 
+# Wczytanie pliku .env do zmiennych uruchamianego programu (node --env-file, dotenv run) nie pokazuje jego treści.
+ENV_FILE_FLAG = re.compile(r"--env-file(?:=|\s+)\S+|\bdotenv\s+(?:-f|--file)(?:=|\s+)\S+")
+ENV_FROM_TEMPLATE = re.compile(r"(cp|copy|Copy-Item)\s+(-\w+\s+)*[\w./-]*\.env\.(example|sample|template|dist)\s+"
+                               r"(?!/|~|\.\.)[\w./-]*\.env(\.[\w-]+)?", re.I)
+QUOTED = re.compile(r"'[^']*'|\"(?:[^\"\\]|\\.)*\"")
+SHELL_IN_SHELL = re.compile(r"\b(sh|bash|zsh|eval|pwsh|powershell|cmd)\b", re.I)
+
+
 def check_bash(cmd: str, ctx: Context) -> tuple[str, str] | None:
     n = normalize(cmd)
-    variants = tuple(GIT_CONFIG_READ.sub("git config-read", v) for v in (cmd, n, normalize(dequote(cmd))))
+    variants = tuple(ENV_FILE_FLAG.sub("--env-file=ENVFILE", GIT_CONFIG_READ.sub("git config-read", v))
+                     for v in (cmd, n, normalize(dequote(cmd))))
+    # Ryzykowne wzorce nie patrzą w treść napisów (komunikat commita, tytuł PR), chyba że napis to polecenie
+    # dla innej powłoki (bash -c "…", eval).
+    risky_variants = tuple(QUOTED.sub("''", v) for v in variants[:2])
+    if SHELL_IN_SHELL.search(cmd):
+        risky_variants += variants[2:]
     for rx, reason in _DANGEROUS:
         if any(rx.search(v) for v in variants):
             return DENY, f"{reason}. Jeśli to konieczne, niech człowiek uruchomi to sam"
+    if ENV_FROM_TEMPLATE.fullmatch(cmd.strip()):
+        return None                      # cp .env.example .env: plik z wzoru, bez żadnego sekretu
     worst = None
     for target in write_targets(n):
         d = check_path(target, ctx, write=True)
@@ -392,9 +489,12 @@ def check_bash(cmd: str, ctx: Context) -> tuple[str, str] | None:
         return worst
     if ctx.root and GIT_COMMIT.search(n):
         # Skan sekretów przed commitem także tutaj: Gemini CLI wyłącza hooki gita (core.hooksPath=""),
-        # więc pre-commit nie zadziała dla commitów robionych przez agenta.
+        # więc pre-commit nie zadziała dla commitów robionych przez agenta. Skanujemy to, co wejdzie do commita:
+        # indeks; z -a także zmiany w plikach śledzonych; z `git add` w tym samym poleceniu także nowe pliki.
+        scope = "all" if re.search(r"\bgit\s+add\b", n) else \
+            "tracked" if re.search(r"\bcommit\b[^;&|]*\s(-[a-zA-Z]*a[a-zA-Z]*|--all)\b", n) else "index"
         try:
-            found = secrets.scan_commit_candidates(ctx.root, ctx.allow)
+            found = secrets.scan_commit_candidates(ctx.root, ctx.allow, scope)
         except (OSError, RuntimeError):
             found = []
         if found:
@@ -404,7 +504,7 @@ def check_bash(cmd: str, ctx: Context) -> tuple[str, str] | None:
     if change:
         return ASK, (f"`ck {change}` zmienia harness albo jego ustawienia: wymaga zgody człowieka "
                      "(podgląd bez zmian: --dry-run)")
-    hits = [reason for rx, reason in _RISKY if any(rx.search(v) for v in variants)]
+    hits = [reason for rx, reason in _RISKY if any(rx.search(v) for v in risky_variants)]
     if hits and ctx.bash_level != ALLOW:
         reason = "; ".join(dict.fromkeys(hits))
         if ctx.bash_level == DENY:

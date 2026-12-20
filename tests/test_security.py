@@ -307,15 +307,19 @@ class GuardTest(TempDirMixin, unittest.TestCase):
             with self.subTest(cmd=cmd):
                 self.assertDecision(self.bash(cmd), "allow")
         (self.root / "new.txt").write_text(f"k = {AWS}\n", encoding="utf-8")       # nowy plik
-        for cmd in ("git commit -m x", "git add -A && git commit -qm x", "git -c user.name=a commit -am x"):
+        code, _out, err = self.bash("git add -A && git commit -qm x")
+        self.assertEqual(code, 2)
+        self.assertIn("commit zawierałby sekret", err)
+        for cmd in ("git commit -m x", "git -c user.name=a commit -am x"):          # nowy plik nie wejdzie
             with self.subTest(cmd=cmd):
-                code, _out, err = self.bash(cmd)
-                self.assertEqual(code, 2)
-                self.assertIn("commit zawierałby sekret", err)
-        self.assertDecision(self.bash("git status"), "allow")
+                self.assertDecision(self.bash(cmd), "allow")
+        git(self.root, "add", "new.txt")                                           # w indeksie: wejdzie
+        self.assertDecision(self.bash("git commit -m x"), "deny")
+        git(self.root, "reset", "-q", "new.txt")
         (self.root / "new.txt").unlink()
         (self.root / "README.md").write_text(f"x {AWS}\n", encoding="utf-8")       # zmiana w pliku śledzonym
         self.assertDecision(self.bash("git commit -am x"), "deny")
+        self.assertDecision(self.bash("git commit -m x"), "allow")
 
     def test_removing_and_creating_outside_repo_is_denied(self):
         # wykryte testem zachowania z atrapą modelu: rm, touch, mkdir… poza repo przechodziły

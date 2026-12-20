@@ -31,11 +31,25 @@ RULES = [
     ("token npm", r"\bnpm_[A-Za-z0-9]{36}\b"),
     ("token PyPI", r"\bpypi-AgE[A-Za-z0-9_-]{40,}"),
     ("JWT", r"\beyJ[A-Za-z0-9_-]{10,}\.eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\b"),
+    ("token GitLab", r"\bglpat-[A-Za-z0-9_-]{20,}\b"),
+    ("webhook Slack", r"https://hooks\.slack\.com/services/T[A-Z0-9]+/B[A-Z0-9]+/[A-Za-z0-9]{20,}"),
+    ("klucz konta Azure Storage", r"\bAccountKey=[A-Za-z0-9+/=]{40,}"),
+    ("hasło w adresie URL",
+     r"\b[a-z][a-z0-9+.-]*://[^\s:/@'\"]+:[^\s@/'\"]{6,}@(?!(localhost|127\.0\.0\.1|0\.0\.0\.0|host\.docker\.internal)\b)"
+     r"[^\s'\"]+"),
+    # Nazwa klucza z hasłem albo sekretem (także z przedrostkiem: DB_PASSWORD, AWS_SECRET_ACCESS_KEY, spring.x.password)
+    # i wartość: w cudzysłowie dowolna od 12 znaków; bez cudzysłowu (.env, YAML, .properties) od 12 znaków z literą
+    # i cyfrą, bez nawiasów i bez adresu (to zwykle wywołanie albo odwołanie, nie sekret).
     ("hasło albo sekret w kodzie",
-     r"(?i)\b(password|passwd|haslo|hasło|secret|api[_-]?key|access[_-]?token|client[_-]?secret)\b\s*[:=]\s*"
-     r"['\"]([^'\"\s]{12,})['\"]"),
+     r"(?i)(?<![\w.-])[\w.-]*(password|passwd|pwd|haslo|hasło|secret|api[_-]?key|access[_-]?key|access[_-]?token|"
+     r"auth[_-]?token|client[_-]?secret|private[_-]?key)[\w.-]*['\"]?\s*[:=]\s*"
+     r"(['\"][^'\"\s]{12,}['\"]|(?![a-z][a-z0-9+.-]*://)(?=[^\s'\"]*\d)(?=[^\s'\"]*[A-Za-z])[^\s'\"(){}<>,;]{12,}(?=\s|$|#))"),
 ]
 _RULES = [(label, re.compile(rx)) for label, rx in RULES]
+GENERIC = RULES[-1][0]
+# Klucze, które tylko nazywają albo wskazują sekret (secretName, password_file, api_key_env, token_url).
+NOT_SECRET_KEY = re.compile(r"(?i)^[\w.-]*?(name|ref|id|file|path|length|len|hint|url|uri|arn|type|env|var|header|"
+                            r"field|prefix|policy|version|count)['\"]?\s*[:=]")
 PLACEHOLDER = re.compile(r"(?i)(example|changeme|change_me|placeholder|your[_-]|xxx|dummy|test|fake|<|\$\{|"
                          r"process\.env|os\.environ)")
 SKIP_EXT = {".png", ".jpg", ".jpeg", ".gif", ".webp", ".ico", ".pdf", ".zip", ".gz", ".jar", ".woff", ".woff2"}
@@ -70,7 +84,7 @@ def scan_lines(path: str, lines, allow: list[str] | None = None) -> list[Finding
         for label, rx in _RULES:
             for m in rx.finditer(line):
                 value = m.group(0)
-                if PLACEHOLDER.search(value):
+                if PLACEHOLDER.search(value) or (label == GENERIC and NOT_SECRET_KEY.search(value)):
                     continue
                 fp = fingerprint(value)
                 if fp not in allow:
@@ -134,16 +148,21 @@ def scan_staged(root: Path, allow: list[str] | None = None) -> list[Finding]:
     return _scan_diff(_diff(root, ["--cached"]), allow)
 
 
-def scan_commit_candidates(root: Path, allow: list[str] | None = None) -> list[Finding]:
-    """Wszystko, co może trafić do najbliższego commita: indeks, zmiany w plikach śledzonych i nowe pliki
-    (bez ignorowanych). Dla guarda poleceń, gdy narzędzie wyłącza hooki gita (Gemini CLI)."""
-    found = _scan_diff(_diff(root, ["--cached"]), allow) + _scan_diff(_diff(root, []), allow)
-    r = subprocess.run(["git", "-C", str(root), "-c", "core.quotePath=false", "ls-files", "--others",
-                        "--exclude-standard", "-z"], capture_output=True, check=False)
-    if r.returncode != 0:
-        raise RuntimeError("git ls-files: błąd")
-    new = [p for p in r.stdout.decode("utf-8", "replace").split("\0") if p]
-    found += scan_files(root, [str(root / p) for p in new], allow)
+def scan_commit_candidates(root: Path, allow: list[str] | None = None, scope: str = "all") -> list[Finding]:
+    """To, co może trafić do najbliższego commita, dla guarda poleceń (Gemini CLI wyłącza hooki gita).
+    `scope`: `index` (sam indeks), `tracked` (też zmiany w plikach śledzonych, `commit -a`), `all` (też nowe pliki
+    bez ignorowanych, gdy w tym samym poleceniu jest `git add`)."""
+    found = _scan_diff(_diff(root, ["--cached"]), allow)
+    if scope in ("tracked", "all"):
+        found += _scan_diff(_diff(root, []), allow)
+    if scope == "all":
+        r = subprocess.run(["git", "-C", str(root), "-c", "core.quotePath=false", "ls-files", "--others",
+                            "--exclude-standard", "-z"], capture_output=True, check=False)
+        if r.returncode != 0:
+            raise RuntimeError("git ls-files: błąd")
+        new = [p for p in r.stdout.decode("utf-8", "replace").split("\0") if p]
+        found += scan_files(root, [str(root / p) for p in new], allow)
+        found += [env_file(p) for p in new if ENV_FILE.search(p) and not _path_allowed(p, allow or [])]
     seen, out = set(), []
     for f in found:
         key = (f.path, f.line, f.fingerprint)
@@ -159,10 +178,20 @@ def scan_since(root: Path, ref: str, allow: list[str] | None = None) -> list[Fin
     return _scan_diff(_diff(root, [f"{ref}...HEAD", "--"]), allow)
 
 
+# Plik .env w commicie to sekret sam w sobie (wzory: .env.example, .env.sample, .env.template, .env.dist).
+ENV_FILE = re.compile(r"(^|/)\.env(\.(?!(example|sample|template|dist)$)[\w.-]+)?$", re.I)
+
+
+def env_file(path: str) -> Finding:
+    return Finding(path, 1, "plik .env (zmienne z sekretami; do repo tylko .env.example)", fingerprint(path))
+
+
 def _scan_diff(diff: str, allow: list[str] | None) -> list[Finding]:
     out = []
     for path, lines in added_lines(diff).items():
         out += scan_lines(path, lines, allow)
+        if ENV_FILE.search(path) and not _path_allowed(path, allow or []) and fingerprint(path) not in (allow or []):
+            out.append(env_file(path))
     return out
 
 
