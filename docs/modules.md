@@ -101,6 +101,40 @@ Skill `ck-sdd-plan` (prefiks pasuje z `ck-` albo bez) dostaje wtedy krótki, sta
 nazwy"), a pełny opis przechodzi na początek treści skilla. Model nie sięgnie po taki skill sam z siebie, ale
 użyje go, gdy wskaże go użytkownik, komenda albo inny skill. Zmiana działa po `ck update`.
 
-## Jeszcze nie
+## Ustawienia modułu
 
-- Ustawienia modułu (`provides.config`): moduł z nimi się instaluje, a `ck` mówi, że ta część jest pomijana.
+Moduł deklaruje swoje ustawienia schematem w tym samym formacie co schemat rdzenia:
+
+```json
+// ck-module.json
+{ "provides": { "config": { "schema": "config.schema.json" } } }
+```
+
+```json
+// config.schema.json
+{
+  "ticketPrefix": { "type": "string", "default": "ABC", "help": "prefiks numerów zadań" },
+  "review.mode": {
+    "type": "string", "choices": ["off", "light", "full"], "default": "light", "tighten": true,
+    "help": "przegląd zmian; osoba może tylko zaostrzyć"
+  },
+  "labels": { "type": "list", "default": ["bug", "story"], "narrow": true, "help": "dozwolone typy zadań" }
+}
+```
+
+- Klucze modułu leżą w jego przestrzeni: nazwa bez `module-`. `module-workflow` daje `workflow.ticketPrefix`,
+  `workflow.review.mode`, `workflow.labels`. Moduł, którego przestrzeń to klucz rdzenia (`module-safety`,
+  `module-modules`…), z ustawieniami jest odrzucany.
+- Pola klucza: `type` (`list`, `string`, `bool`, `object`), `default`, `help` (wymagane) oraz `choices`,
+  `items`, `narrow`, `tighten`, `grow`, `projectOnly` z tym samym znaczeniem co w rdzeniu
+  ([org-settings.md](org-settings.md)). `fixed` ma tylko rdzeń: minimum bezpieczeństwa nie pochodzi z modułu.
+  Wartości domyślne są w schemacie; osobnego pliku `defaults` nie ma.
+- Klucze modułu przechodzą przez te same warstwy co klucze rdzenia: organizacja (`defaults`, `enforced`),
+  projekt (w tym `locked`), osoba. `ck config set workflow.ticketPrefix SHOP --project` sprawdza je tak samo.
+  Wartość domyślna ma w `ck config` źródło `moduł module-workflow`.
+- `ck` czyta schematy z kopii modułów w repo (`.ck-adlc/modules/<nazwa>/`), bez sieci. Po `ck module remove`
+  klucze modułu znikają, a wpisy, które zostały w ustawieniach, są ostrzeżeniem z podpowiedzią.
+- Moduł czyta swoje ustawienia w czasie działania: `ck config workflow --json` (skill albo komenda może to
+  polecić agentowi). Pole `value` każdego klucza to wartość po scaleniu warstw.
+- `ck module check <katalog>` sprawdza schemat: znane pola, typ wartości domyślnej, `choices` przy `tighten`,
+  nazwy kluczy (człony z małej litery rozdzielone kropkami).

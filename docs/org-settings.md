@@ -253,7 +253,7 @@ Poświadczenia gita w CI muszą mieć dostęp do repo polityki, jeśli jest pryw
 
 "Działa od" mówi, kiedy klucz zaczyna sterować zachowaniem. Wszystkie klucze już dziś są sprawdzane (typ, reguły, blokady) i widoczne w `ck config`, więc politykę można przygotować wcześniej.
 
-Klucz spoza tej tabeli to ostrzeżenie `nieznany klucz (pomijam)`. Moduły dołożą własne klucze przez swój schemat (`provides.config`, jeszcze nieczytane).
+Zainstalowane moduły dokładają własne klucze w swojej przestrzeni (`module-workflow` → `workflow.*`, [modules.md](modules.md#ustawienia-modułu)); organizacja może je ustawiać w `defaults` i `enforced` jak klucze rdzenia. Klucz spoza schematu rdzenia i modułów to ostrzeżenie `nieznany klucz (pomijam)`; klucz w przestrzeni modułu, którego nie ma w repo, dostaje podpowiedź `ck update`.
 
 ## 6. Diagnoza
 

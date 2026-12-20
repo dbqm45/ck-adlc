@@ -145,7 +145,7 @@ ck config unset <klucz> [--project | --me]
 
 - Bez argumentów: wszystkie klucze z wartością końcową i warstwą, z której pochodzi (`rdzeń`, `projekt`, `osoba`, `osoba (repo)`), oznaczenie `locked`.
 - `set` bez `--project`/`--me` pisze do warstwy osoby (`~/.ck-adlc/config.json`). Zapis do klucza zablokowanego przez projekt kończy się błędem z wyjaśnieniem.
-- Klucze i typy sprawdzane według schematu rdzenia i schematów modułów (`provides.config.schema`).
+- Klucze i typy sprawdzane według schematu rdzenia i schematów modułów (`provides.config.schema`, przestrzeń `<nazwa bez module->.*`, wartości domyślne w schemacie).
 
 ### 4.6 `ck module`
 
@@ -282,7 +282,7 @@ Każdy klucz, który organizacja może wymusić, przechodzi test "nie spowalnia 
     "skills": ["skills/*"],
     "commands": ["przyklad"],
     "agents": ["agents/*.md"],
-    "config": { "schema": "config.schema.json", "defaults": "defaults.json" }
+    "config": { "schema": "config.schema.json" }
   },
   "permissions": { "network": false, "env": [], "timeoutSec": 60 }
 }

@@ -31,6 +31,7 @@ import copy
 import fnmatch
 import json
 import os
+import re
 from dataclasses import dataclass, field
 from importlib import resources
 from pathlib import Path
@@ -48,8 +49,127 @@ ORG_KEYS = ("name", "description", "$schema", "defaults", "enforced")
 PROBLEM_KINDS = {"locked", "fixed", "projectOnly", "type", "enforced", "org", "org-detached", "org-pending"}
 
 
-def schema() -> dict[str, dict]:
+def core_schema() -> dict[str, dict]:
     return json.loads(resources.files("ck").joinpath("schema.json").read_text(encoding="utf-8"))
+
+
+MODULE_DIR = ".ck-adlc/modules"
+MODULE_FLAGS = ("narrow", "tighten", "grow", "projectOnly")
+MODULE_SPEC_KEYS = {"type", "default", "help", "choices", "items", *MODULE_FLAGS}
+MODULE_KEY_RE = re.compile(r"^[a-z][A-Za-z0-9]*(?:\.[a-z][A-Za-z0-9]*)*$")
+RESERVED_TOP = {"extends", "$schema"}
+
+
+def module_prefix(name: str) -> str:
+    """Przestrzeń kluczy modułu: nazwa bez `module-` (`module-workflow` → `workflow.*`)."""
+    return name[len("module-"):] if name.startswith("module-") else name
+
+
+def module_schema(name: str, raw, core: dict | None = None) -> tuple[dict[str, dict], list[str]]:
+    """Schemat ustawień modułu (`provides.config.schema`) w przestrzeni `<prefiks>.`: (klucze → spec, błędy).
+    Format jak schemat rdzenia; bez `fixed`, bo minimum bezpieczeństwa daje tylko rdzeń."""
+    core = core if core is not None else core_schema()
+    prefix = module_prefix(name)
+    errors: list[str] = []
+    if prefix in {k.split(".", 1)[0] for k in core} | RESERVED_TOP:
+        return {}, [f"ustawienia: przestrzeń {prefix}.* należy do rdzenia; moduł z ustawieniami potrzebuje innej nazwy"]
+    if not isinstance(raw, dict) or not raw:
+        return {}, ["ustawienia: schemat to niepusty obiekt {klucz: {type, default, help}}"]
+    out: dict[str, dict] = {}
+    for key, spec in raw.items():
+        where = f"ustawienia: {key!r}"
+        if not isinstance(key, str) or not MODULE_KEY_RE.match(key):
+            errors.append(f"{where}: nazwa to człony z małej litery (litery, cyfry) rozdzielone kropkami, np. review.mode")
+            continue
+        if not isinstance(spec, dict):
+            errors.append(f"{where}: oczekiwany obiekt {{type, default, help}}")
+            continue
+        unknown = sorted(set(spec) - MODULE_SPEC_KEYS)
+        if unknown:
+            errors.append(f"{where}: nieznane pola {unknown}"
+                          + ("; fixed ma tylko rdzeń (minimum bezpieczeństwa)" if "fixed" in unknown else ""))
+            continue
+        t = spec.get("type")
+        if t not in ("list", "string", "bool", "object"):
+            errors.append(f"{where}: type to list, string, bool albo object")
+            continue
+        if not isinstance(spec.get("help"), str) or not spec["help"].strip():
+            errors.append(f"{where}: brak help (opis pokazuje ck config i /ck)")
+            continue
+        bad = [f for f in MODULE_FLAGS if f in spec and not isinstance(spec[f], bool)]
+        if bad:
+            errors.append(f"{where}: {', '.join(bad)} to true albo false")
+            continue
+        choices, items = spec.get("choices"), spec.get("items")
+        if choices is not None and (t != "string" or not isinstance(choices, list) or not choices
+                                    or not all(isinstance(c, str) for c in choices)):
+            errors.append(f"{where}: choices to niepusta lista napisów, tylko dla type string")
+            continue
+        if items is not None and (t != "list" or not isinstance(items, list) or not items
+                                  or not all(isinstance(c, str) for c in items)):
+            errors.append(f"{where}: items to niepusta lista napisów, tylko dla type list")
+            continue
+        if spec.get("tighten") and not choices:
+            errors.append(f"{where}: tighten wymaga choices (od najsłabszej do najostrzejszej)")
+            continue
+        if (spec.get("narrow") or spec.get("grow")) and t != "list":
+            errors.append(f"{where}: narrow i grow działają tylko dla list")
+            continue
+        if spec.get("narrow") and spec.get("grow"):
+            errors.append(f"{where}: narrow i grow naraz się wykluczają")
+            continue
+        if "default" not in spec:
+            errors.append(f"{where}: brak default")
+            continue
+        err = type_error(spec, spec["default"])
+        if err:
+            errors.append(f"{where}: default: {err}")
+            continue
+        out[f"{prefix}.{key}"] = {**copy.deepcopy(spec), "module": name}
+    keys = sorted(out)
+    for a, b in zip(keys, keys[1:]):
+        if b.startswith(a + "."):
+            errors.append(f"ustawienia: {a[len(prefix) + 1:]!r} jest kluczem i grupą naraz ({b[len(prefix) + 1:]!r})")
+    return out, errors
+
+
+def installed_schemas(root: Path) -> dict[str, dict]:
+    """Schematy modułów z ich kopii w repo (`.ck-adlc/modules/<nazwa>/`), bez sieci. Kopia, której schemat
+    nie przechodzi sprawdzenia, nie dodaje kluczy (`ck update` przywraca treść przypiętą w locku)."""
+    out: dict[str, dict] = {}
+    base = root / MODULE_DIR
+    try:
+        dirs = sorted(p for p in base.iterdir() if p.is_dir())
+    except OSError:
+        return out
+    core = core_schema()
+    for d in dirs:
+        try:
+            m = json.loads((d / "ck-module.json").read_text(encoding="utf-8"))
+            rel = m["provides"]["config"]["schema"]
+            if not isinstance(rel, str) or rel.startswith(("/", "\\")) or ".." in rel.replace("\\", "/").split("/"):
+                continue
+            raw = json.loads((d / rel).read_text(encoding="utf-8"))
+        except (OSError, ValueError, KeyError, TypeError):
+            continue
+        if m.get("name") != d.name:
+            continue
+        keys, errors = module_schema(d.name, raw, core)
+        if not errors:
+            out.update(keys)
+    return out
+
+
+def schema(root: Path | None = None) -> dict[str, dict]:
+    """Schemat rdzenia i, w repo, schematy zainstalowanych modułów."""
+    sch = core_schema()
+    if root is not None:
+        sch.update(installed_schemas(root))
+    return sch
+
+
+def default_source(spec: dict) -> str:
+    return f"moduł {spec['module']}" if spec.get("module") else CORE
 
 
 def home_dir() -> Path:
@@ -222,6 +342,7 @@ class Layer:
     name: str
     path: Path | None
     data: dict
+    schema: dict | None = None            # tylko warstwa rdzenia: schemat z kluczami zainstalowanych modułów
 
 
 @dataclass
@@ -306,11 +427,11 @@ def org_source(root: Path, ref) -> tuple[dict | None, dict, str | None]:
 def load_layers(root: Path | None) -> tuple[list[Layer], list[Issue], dict | None]:
     """Warstwy od najsłabszej, problemy z ich wczytaniem i opis polityki organizacji.
     Brakujący plik warstwy to pusta warstwa; uszkodzony to JsonError."""
-    sch = schema()
+    sch = schema(root)
     core: dict = {}
     for k, spec in sch.items():
         set_path(core, k, copy.deepcopy(spec["default"]))
-    layers = [Layer(CORE, None, core)]
+    layers = [Layer(CORE, None, core, sch)]
     issues: list[Issue] = []
     org = None
     files = [(n, p, _object(p) if p else {}) for n, p in layer_files(root)]
@@ -362,11 +483,12 @@ def load_layers(root: Path | None) -> tuple[list[Layer], list[Issue], dict | Non
 
 def resolve(layers: list[Layer], sch: dict | None = None, issues: list[Issue] | None = None,
             org: dict | None = None) -> Resolved:
-    sch = sch if sch is not None else schema()
+    if sch is None:
+        sch = layers[0].schema if layers and layers[0].schema is not None else schema()
     issues = list(issues or [])
     project = next((lay.data for lay in layers if lay.name == PROJECT), {})
     locked = project.get("locked") if isinstance(project.get("locked"), list) else []
-    entries = {k: Entry(copy.deepcopy(spec["default"]), CORE, spec, is_locked(k, locked),
+    entries = {k: Entry(copy.deepcopy(spec["default"]), default_source(spec), spec, is_locked(k, locked),
                         locked_parts(k, spec, locked)) for k, spec in sch.items()}
     for item in locked:
         # Literówka w `locked` niczego nie blokuje: wpis musi wskazywać klucz, jego grupę albo część obiektu.
@@ -382,7 +504,7 @@ def resolve(layers: list[Layer], sch: dict | None = None, issues: list[Issue] | 
                 issues.append(Issue("extends", name, "unknown", f"extends działa tylko w {PROJECT_FILE}"))
                 continue
             if key not in sch:
-                issues.append(Issue(key, name, "unknown", "nieznany klucz (pomijam)"))
+                issues.append(Issue(key, name, "unknown", _unknown(key, sch, layers)))
                 continue
             value = get_path(data, key)
             if value is _MISSING and key in data:
@@ -393,6 +515,20 @@ def resolve(layers: list[Layer], sch: dict | None = None, issues: list[Issue] | 
                 continue
             _apply(entries[key], sch[key], key, name, value, issues)
     return Resolved(entries, issues, layers, org)
+
+
+def _unknown(key: str, sch: dict, layers: list[Layer]) -> str:
+    """Komunikat dla klucza spoza schematu; klucz w przestrzeni modułu mówi, czego brakuje."""
+    name = "module-" + key.split(".", 1)[0]
+    known = sorted(k for k, s in sch.items() if s.get("module") == name)
+    if known:
+        return f"moduł {name} nie ma takiego ustawienia (pomijam); jego klucze: {', '.join(known)}"
+    wanted = {x for lay in layers for k in ("modules.enabled", "modules.required")
+              for x in (get_path(lay.data, k) if isinstance(get_path(lay.data, k), list) else [])}
+    if name in wanted:
+        return (f"ustawienie modułu {name}, którego nie ma w repo albo który nie deklaruje ustawień (pomijam); "
+                "uruchom ck update")
+    return "nieznany klucz (pomijam)"
 
 
 def _apply(entry: Entry, spec: dict, key: str, name: str, value, issues: list[Issue]) -> None:
@@ -515,14 +651,26 @@ def target_path(root: Path | None, layer: str) -> Path:
     return root / (PROJECT_FILE if layer == PROJECT else ME_FILE)
 
 
+def _unknown_error(root: Path | None, key: str, sch: dict) -> ConfigError:
+    try:
+        layers = load_layers(root)[0]
+    except JsonError:
+        layers = []
+    why = _unknown(key, sch, layers)
+    if why.startswith("nieznany"):
+        return ConfigError(f"nieznany klucz {key!r}; znane: {', '.join(sch)}")
+    return ConfigError(f"{key}: {why.replace(' (pomijam)', '')}")
+
+
 def trial(root: Path | None, layer: str, key: str, value) -> Resolved:
     """Ustawienia po próbnym zapisie `key = value` w warstwie `layer`; naruszenie reguł tej warstwy to ConfigError."""
-    sch = schema()
+    sch = schema(root)
     if key not in sch:
-        raise ConfigError(f"nieznany klucz {key!r}; znane: {', '.join(sch)}")
+        raise _unknown_error(root, key, sch)
     if sch[key].get("fixed"):
         raise ConfigError(f"{key} to klucz stały rdzenia (minimum bezpieczeństwa); nie ma wyłącznika")
     layers, load_issues, org = load_layers(root)
+    sch = layers[0].schema or sch
     trial_layers = copy.deepcopy(layers)
     target = next(lay for lay in trial_layers if lay.name == layer)
     set_path(target.data, key, value)
@@ -536,9 +684,9 @@ def trial(root: Path | None, layer: str, key: str, value) -> Resolved:
 def set_value(root: Path | None, key: str, raw: str, layer: str) -> Path:
     """Zapis do warstwy po próbnym scaleniu: te same reguły co przy odczycie, więc `set` odrzuca dokładnie to,
     co `ck config` i `ck info` zgłosiłyby jako naruszenie albo pominięcie."""
-    sch = schema()
+    sch = schema(root)
     if key not in sch:
-        raise ConfigError(f"nieznany klucz {key!r}; znane: {', '.join(sch)}")
+        raise _unknown_error(root, key, sch)
     path = target_path(root, layer)
     value = parse_value(sch[key], raw)
     trial(root, layer, key, value)
