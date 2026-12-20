@@ -777,8 +777,9 @@ def unwritable(plan: Plan) -> list[str]:
             try:
                 open(t, "ab").close()
             except OSError:
-                bad.append(label)
-                continue
+                if not _own_read_only(t):    # własny plik tylko do odczytu: write_bytes zdejmie atrybut
+                    bad.append(label)
+                    continue
         d = t if t.is_dir() else t.parent
         while not d.exists() and d != d.parent:
             d = d.parent
@@ -793,6 +794,16 @@ def unwritable(plan: Plan) -> list[str]:
         if not probed[d] and label not in bad:
             bad.append(label)
     return bad
+
+
+def _own_read_only(path: Path) -> bool:
+    """Własny plik bez prawa zapisu (chmod 444, atrybut tylko do odczytu na Windows): ck może je przywrócić."""
+    try:
+        st = path.stat()
+    except OSError:
+        return False
+    owner = os.name == "nt" or st.st_uid == os.getuid()
+    return owner and not st.st_mode & stat.S_IWUSR
 
 
 def preflight(plan: Plan, command: str) -> None:
@@ -877,6 +888,8 @@ def execute(plan: Plan) -> None:
                 os.chmod(target, mode | stat.S_IXUSR | stat.S_IXGRP | stat.S_IXOTH)
         elif s.op in ("remove", "delete"):
             if target.is_file():
+                if _own_read_only(target):
+                    os.chmod(target, target.stat().st_mode | stat.S_IWUSR)   # Windows nie usuwa plików tylko do odczytu
                 target.unlink()
                 if s.path is None:              # katalogi poza drzewem (np. .git/hooks) zostają
                     prune_empty(root, target.parent)
