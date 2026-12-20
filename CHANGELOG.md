@@ -2,6 +2,14 @@
 
 All notable changes to ck-adlc. Format: Keep a Changelog; versions: SemVer.
 
+## [0.4.0] — 2026-12-20
+Moduły mają własne ustawienia.
+### Added
+- **module:** moduł deklaruje ustawienia schematem (`provides.config`, format jak schemat rdzenia); klucze leżą w jego przestrzeni (`module-workflow` → `workflow.*`)
+- **config:** klucze modułów przechodzą przez te same warstwy i reguły co klucze rdzenia (`defaults`/`enforced` organizacji, `locked` projektu, `narrow`, `tighten`, `projectOnly`); `ck config` pokazuje je ze źródłem `moduł <nazwa>`, a moduł czyta je przez `ck config <przestrzeń> --json`
+- **config:** klucz modułu z literówką albo modułu, którego nie ma w repo, dostaje podpowiedź zamiast „nieznany klucz”
+- **module:** `ck module check` sprawdza schemat ustawień
+
 ## [0.3.2] — 2026-12-20
 Ostatnie znaleziska z przeglądu przed pilotażem (punkty C, `docs/przeglad-przed-pilotazem.md`).
 ### Fixed
