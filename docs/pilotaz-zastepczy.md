@@ -46,6 +46,8 @@ Przypadki z `tf` znalazły pięć błędów, wszystkie poprawione z testami:
 
 Droga uczestnika: 10 z 10 repo bez uwag na Linuksie, macOS i Windows. Skrypt startowy instalował ck w 2–8 s, a `ck install` trwał poniżej 1 s.
 
+Na Windows nx-examples co kilka przebiegów kończyło tryb zespołowy z `M CLAUDE.md`. To był błąd pilotażu, nie `ck`: skrypt ustawiał `core.autocrlf=false` po checkoucie z systemowym `true`, więc pliki z CRLF różniły się od commita, a git pokazywał to dopiero, gdy `ck` przepisał plik (te same bajty, nowy czas). Pilotaż zostawia teraz ustawienia gita systemu, jak u człowieka; test w `test_tf_edges.py` sprawdza, że w repo z `autocrlf=true` i `CLAUDE.md` z CRLF tryb zespołowy oddaje plik bajt w bajt.
+
 ## Czego to nie sprawdza
 
 - Czy zespół przyjmie `AGENTS.md` z `/ck:init`. Sekcję projektu pisze model, a o tym, czy jest dobra, decyduje człowiek.

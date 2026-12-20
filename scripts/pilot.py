@@ -132,10 +132,13 @@ def git(cwd: Path, *args: str, env: dict | None = None) -> subprocess.CompletedP
 
 
 def fetch(repo: Repo, dest: Path) -> None:
+    """Klon jak u człowieka: końce linii według ustawień gita systemu (na Windows zwykle `core.autocrlf=true`).
+    Nie zmieniamy `core.autocrlf` po checkoucie: pliki z CRLF przy `false` różniłyby się od commita, a git
+    pokazałby to dopiero po zmianie czasu pliku, więc wynik zależałby od tego, czy `ck` go dotknął."""
     dest.mkdir(parents=True)
     for args in (("init", "-q"), ("remote", "add", "origin", repo.url), ("fetch", "-q", "--depth", "1", "origin",
                  repo.sha), ("checkout", "-q", "FETCH_HEAD"), ("config", "user.email", "pilot@example.com"),
-                 ("config", "user.name", "Pilot"), ("config", "core.autocrlf", "false")):
+                 ("config", "user.name", "Pilot")):
         r = git(dest, *args)
         if r.returncode != 0:
             raise RuntimeError(f"git {' '.join(args[:2])}: {r.stderr.strip()[-300:]}")

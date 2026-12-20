@@ -3,6 +3,7 @@
 import importlib.util
 import re
 import sys
+import tempfile
 import unittest
 from pathlib import Path
 
@@ -26,6 +27,19 @@ class PilotTest(unittest.TestCase):
         self.assertFalse(set(pilot.COMMON_ALLOW) & set(pilot.COMMON_STOP + pilot.COMMON_ASK))
         self.assertNotIn("EXAMPLE", pilot.FAKE_KEY)
         self.assertRegex(pilot.FAKE_KEY, r"^AKIA[0-9A-Z]{16}$")
+
+    def test_fetch_keeps_line_ending_settings_of_the_system(self):
+        """Zmiana `core.autocrlf` po checkoucie dawała losowe `M CLAUDE.md` na Windows (pliki z CRLF przy false)."""
+        calls = []
+        orig = pilot.git
+        pilot.git = lambda cwd, *args, env=None: calls.append(args) or type("R", (), {"returncode": 0})()
+        try:
+            with tempfile.TemporaryDirectory() as tmp:
+                pilot.fetch(pilot.CORPUS[0], Path(tmp) / "r")
+        finally:
+            pilot.git = orig
+        self.assertTrue(calls)
+        self.assertFalse([a for a in calls if "core.autocrlf" in a])
 
     def test_report_lists_failures(self):
         good = pilot.Outcome("a", "Go", install_s=1.5)

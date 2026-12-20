@@ -211,6 +211,26 @@ class InstallEdgesTest(TempDirMixin, unittest.TestCase):
         self.assertIn("nie jest zainstalowany", r.out)
 
 
+    def test_crlf_checkout_with_autocrlf_stays_clean_after_shared_cycle(self):
+        """Windows: `core.autocrlf=true`, śledzony CLAUDE.md z CRLF w drzewie. Blok ck idzie w CRLF, a po
+        uninstall plik wraca bajt w bajt (regresja z pilotażu na nx-examples)."""
+        root = make_repo(self.base, "crlf", {"CLAUDE.md": "# zespół\n\nZasady.\n", ".claude/settings.json": "{}\n"})
+        git(root, "config", "core.autocrlf", "true")
+        (root / "CLAUDE.md").unlink()
+        (root / ".claude" / "settings.json").unlink()
+        git(root, "checkout", "--", ".")
+        original = (root / "CLAUDE.md").read_bytes()
+        self.assertIn(b"\r\n", original)
+        r = run_ck("install", "--shared", "--adapter", "claude,codex,gemini,copilot", "--yes", cwd=root, home=self.home)
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        text = (root / "CLAUDE.md").read_bytes()
+        self.assertNotIn(b"\n", text.replace(b"\r\n", b""), "mieszane końce linii")
+        r = run_ck("uninstall", cwd=root, home=self.home)
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertEqual((root / "CLAUDE.md").read_bytes(), original)
+        self.assertEqual(leftovers(root), "")
+
+
 class PortabilityTest(unittest.TestCase):
     """`tf` test_windows_paths: ścieżki w postaci POSIX, zapis bajtów zamiast trybu tekstowego (CRLF na Windows),
     brak sygnałów tylko z POSIX, linki symboliczne w testach przez `symlink_or_skip`."""
