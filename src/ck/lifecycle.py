@@ -25,7 +25,7 @@ from importlib import resources
 from pathlib import Path
 from typing import Callable
 
-from ck import __version__, adapters as tools, blocks, config, hooks, migrations, modules, orgsource, repo
+from ck import __version__, adapters as tools, blocks, config, hooks, migrations, modhooks, modules, orgsource, repo
 from ck.blocks import EX_BEGIN, EX_END, MD_BEGIN, MD_END
 from ck.fsutil import (JsonError, Text, TextError, dump_json, file_sha, inside, prune_empty, read_json, read_text,
                        remove_tree, sha256, write_bytes, write_json)
@@ -294,7 +294,13 @@ def plan_apply(root: Path, *, mode: str, adapters: list[str], detected: list[str
     if short:
         plan.notes.append("skille widoczne tylko z nazwy (skills.nameOnlyPrefixes): " + ", ".join(short))
     commands = {c: spec for m, _pin in mods for c, spec in m.commands.items()}
-    files = {**skills, **module_files, **tools.files(adapters, skills, mode, commands)}
+    hook_list = [{"module": m.name, "event": h["event"], "tools": h["tools"],
+                  "run": f"{CK_DIR}/modules/{m.name}/{h['run']}", "sha256": sha256(m.files[h["run"]]),
+                  "timeoutSec": h["timeoutSec"], "env": list(m.permissions.get("env") or [])}
+                 for m, _pin in mods for h in m.hooks]
+    events = tools.hook_events(hook_list)
+    files = {**skills, **module_files, **tools.files(adapters, skills, mode, commands, events)}
+    plan.notes += _hook_notes(adapters, events, old.get("hooks") or [], hook_list)
     for m, _pin in mods:
         plan.notes += m.notes
     agents = [a for m, _pin in mods for a in m.agents.values()]
@@ -390,7 +396,7 @@ def plan_apply(root: Path, *, mode: str, adapters: list[str], detected: list[str
             plan.add("delete", modules.ME_LOCK, "brak modułów osoby")
 
     hook_info = _plan_hook(plan, root, mode, old.get("hook") or {})
-    merges = _plan_merges(plan, root, mode, adapters, old, recovering)
+    merges = _plan_merges(plan, root, mode, adapters, old, recovering, events)
     pointers = _plan_pointers(plan, root, mode, adapters, target, old, recovering)
 
     # Wpisy w .git/info/exclude. W trybie prywatnym ukrywamy każdy nieśledzony plik ustawień projektu, także
@@ -440,6 +446,7 @@ def plan_apply(root: Path, *, mode: str, adapters: list[str], detected: list[str
         "agents": agents_info,
         "hook": hook_info,
         "merges": merges,
+        "hooks": hook_list,
         "pointers": pointers,
         "modules": {m.name: {"version": m.version, "sha256": m.digest, "source": pin.get("source"),
                              "scope": pin.get("scope", "project")} for m, pin in mods},
@@ -660,11 +667,28 @@ def _plan_pointers(plan: Plan, root: Path, mode: str, adapters: list[str], targe
     return out
 
 
-def _plan_merges(plan: Plan, root: Path, mode: str, adapters: list[str], old: dict, recovering: bool = False) -> dict:
+def _hook_notes(adapters: list[str], events: dict, old_hooks: list, new_hooks: list) -> list[str]:
+    """Czego hooki modułów nie obejmą w danym narzędziu i kiedy narzędzie trzeba poprosić o ponowną zgodę."""
+    notes = []
+    pre = events.get("pre-tool")
+    for a in adapters:
+        missing = modhooks.missing_kinds(a, pre["kinds"]) if pre else []
+        if missing:
+            notes.append(f"{a}: hooki modułów przed użyciem narzędzia nie obejmą: {', '.join(missing)} "
+                         "(narzędzie nie ma takiego zdarzenia; np. Codex czyta pliki przez powłokę)")
+    sig = lambda hs: sorted((h.get("module"), h.get("event"), h.get("sha256")) for h in hs)  # noqa: E731
+    if "codex" in adapters and events and sig(old_hooks) != sig(new_hooks):
+        notes.append("codex: hooki modułów się zmieniły; zatwierdź je w Codex komendą /hooks, inaczej Codex ich "
+                     "nie uruchomi")
+    return notes
+
+
+def _plan_merges(plan: Plan, root: Path, mode: str, adapters: list[str], old: dict, recovering: bool = False,
+                 events: dict | None = None) -> dict:
     """Wpisy ck w plikach ustawień narzędzi (hooki guardów, kontekst Gemini): tylko nasze, reszta pliku zostaje."""
     prev: dict = old.get("merges") or {}
     out = {}
-    for m in tools.merges():
+    for m in tools.merges(events):
         enabled = m.adapter in adapters
         state = dict(prev.get(m.rel) or {})
         if not enabled and not state:

@@ -26,10 +26,11 @@ from importlib import resources
 from pathlib import Path
 from typing import Callable
 
-from ck import formats
+from ck import formats, modhooks
 
 ADAPTERS = ("claude", "codex", "gemini", "copilot")
-GUARD = "ck guard"                  # po tym prefiksie rozpoznajemy nasze wpisy w ustawieniach narzędzi
+GUARD = "ck guard"                  # po tych prefiksach rozpoznajemy nasze wpisy w ustawieniach narzędzi
+HOOK = "ck hook"                    # hooki modułów (ADR-0011)
 
 
 # ---------------------------------------------------------------- komendy
@@ -219,7 +220,7 @@ def agent_files(adapters: list[str], agents: list, tiers: dict | None = None,
 
 
 def files(adapters: list[str], skills: dict[str, bytes], mode: str,
-          commands: dict[str, tuple[dict, str]] | None = None) -> dict[str, bytes]:
+          commands: dict[str, tuple[dict, str]] | None = None, events: dict | None = None) -> dict[str, bytes]:
     """Zwykłe pliki generowane dla adapterów (ścieżki względne); `commands` to komendy modułów."""
     out: dict[str, bytes] = {}
     for a in adapters:
@@ -228,7 +229,7 @@ def files(adapters: list[str], skills: dict[str, bytes], mode: str,
         for rel, data in skills.items():
             out[".claude/" + rel[len(".agents/"):]] = data
     if "copilot" in adapters and (mode == "shared" or "claude" not in adapters):
-        out[COPILOT_HOOKS] = (json.dumps(copilot_hooks(), ensure_ascii=False, indent=2) + "\n").encode("utf-8")
+        out[COPILOT_HOOKS] = (json.dumps(copilot_hooks(events), ensure_ascii=False, indent=2) + "\n").encode("utf-8")
     return out
 
 
@@ -240,19 +241,60 @@ def shared_files(adapters: list[str], mode: str) -> set[str]:
     return {COPILOT_HOOKS} if mode == "shared" and "copilot" in adapters else set()
 
 
-def copilot_hooks() -> dict:
-    return {"version": 1, "hooks": {"preToolUse": [
+def copilot_hooks(events: dict | None = None) -> dict:
+    hooks = {"preToolUse": [
         {"type": "command", "command": f"{GUARD} bash --host copilot", "matcher": "bash|powershell", "timeoutSec": 10},
         {"type": "command", "command": f"{GUARD} paths --host copilot",
          "matcher": "create|edit|view|apply_patch|str_replace_editor|grep|glob", "timeoutSec": 10},
-    ]}}
+    ]}
+    events = events or {}
+    pre = events.get("pre-tool")
+    m = modhooks.matcher("copilot", pre["kinds"]) if pre else None
+    if m:
+        hooks["preToolUse"].append({"type": "command", "command": modhooks.command("pre-tool", "copilot"),
+                                    "matcher": m, "timeoutSec": pre["timeout"]})
+    if "stop" in events:
+        hooks[modhooks.STOP_EVENT["copilot"]] = [{"type": "command", "command": modhooks.command("stop", "copilot"),
+                                                  "timeoutSec": events["stop"]["timeout"]}]
+    return {"version": 1, "hooks": hooks}
+
+
+def hook_events(hooks: list[dict]) -> dict:
+    """Zdarzenia z hooków modułów: {"pre-tool": {"kinds", "timeout"}, "stop": {"timeout"}}. Limit czasu wpisu
+    narzędzia to suma limitów skryptów (`ck hook` woła je po kolei) plus zapas, najwyżej 600 s."""
+    out: dict = {}
+    for h in hooks:
+        e = out.setdefault(h["event"], {"kinds": set(), "timeout": 5})
+        e["kinds"] |= set(h.get("tools") or [])
+        e["timeout"] = min(600, e["timeout"] + int(h.get("timeoutSec") or 60))
+    return out
+
+
+def module_groups(adapter: str, events: dict) -> dict[str, list]:
+    """Grupy hooków modułów w formacie Claude, Codex i Gemini: zdarzenie narzędzia → grupy."""
+    out: dict[str, list] = {}
+    for event in modhooks.EVENTS:
+        spec = events.get(event)
+        if not spec:
+            continue
+        handler = {"type": "command", "command": modhooks.command(event, adapter),
+                   "timeout": modhooks.timeout(adapter, spec["timeout"])}
+        if adapter == "gemini":
+            handler = {"name": f"ck-hook-{event}", **handler}
+        if event == "pre-tool":
+            m = modhooks.matcher(adapter, spec["kinds"])
+            if m:
+                out[modhooks.PRE_EVENT[adapter]] = [{"matcher": m, "hooks": [handler]}]
+        else:
+            out[modhooks.STOP_EVENT[adapter]] = [{"hooks": [handler]}]
+    return out
 
 
 # ---------------------------------------------------------------- łączenie ustawień JSON
 
 
 def _ours(handler) -> bool:
-    return isinstance(handler, dict) and str(handler.get("command", "")).startswith(GUARD)
+    return isinstance(handler, dict) and str(handler.get("command", "")).startswith((GUARD, HOOK))
 
 
 def _strip_event(groups: list) -> list:
@@ -346,17 +388,30 @@ class Merge:
     strip: Callable[[dict, dict], dict]       # (dane, stan z manifestu) → dane bez naszych wpisów
 
 
-def _hooks_merge(adapter: str, rel: str, event: str, groups: Callable[[], list]) -> Merge:
-    return Merge(adapter, rel, lambda d, st: add_hooks(d, event, groups()), lambda d, st: strip_hooks(d, event))
+def _with_modules(d: dict, adapter: str, event: str, guard_groups: list, events: dict) -> dict:
+    """Wpisy guarda i hooków modułów; zdarzenia ck, których już nie ma, znikają."""
+    extra = module_groups(adapter, events)
+    d = add_hooks(d, event, guard_groups + extra.pop(event, []))
+    for ev in sorted({modhooks.PRE_EVENT[adapter], modhooks.STOP_EVENT[adapter]} - {event}):
+        d = strip_hooks(d, ev)
+    for ev, groups in extra.items():
+        d = add_hooks(d, ev, groups)
+    return d
 
 
-MERGES = [
-    _hooks_merge("claude", ".claude/settings.local.json", "PreToolUse", _claude_groups),
-    _hooks_merge("codex", ".codex/hooks.json", "PreToolUse", _codex_groups),
-]
+def _strip_all(d: dict, adapter: str) -> dict:
+    for ev in sorted({modhooks.PRE_EVENT[adapter], modhooks.STOP_EVENT[adapter]}):
+        d = strip_hooks(d, ev)
+    return d
 
 
-def gemini_merge() -> Merge:
+def _hooks_merge(adapter: str, rel: str, event: str, groups: Callable[[], list], events: dict) -> Merge:
+    return Merge(adapter, rel, lambda d, st: _with_modules(d, adapter, event, groups(), events),
+                 lambda d, st: _strip_all(d, adapter))
+
+
+def gemini_merge(events: dict | None = None) -> Merge:
+    events = events or {}
     def apply(d: dict, st: dict) -> dict:
         prev = list(st.get("context") or [])
         d = _gemini_uncontext(d, prev, bool(st.get("fileNameWasStr")))
@@ -365,16 +420,20 @@ def gemini_merge() -> Merge:
         d = _gemini_context(d, added)
         st["context"] = added
         st["fileNameWasStr"] = isinstance(cur, str)
-        return add_hooks(d, "BeforeTool", _gemini_groups())
+        return _with_modules(d, "gemini", "BeforeTool", _gemini_groups(), events)
 
     def strip(d: dict, st: dict) -> dict:
         d = _gemini_uncontext(d, list(st.get("context") or []), bool(st.get("fileNameWasStr")))
-        return strip_hooks(d, "BeforeTool")
+        return _strip_all(d, "gemini")
     return Merge("gemini", ".gemini/settings.json", apply, strip)
 
 
-def merges() -> list[Merge]:
-    return MERGES + [gemini_merge()]
+def merges(events: dict | None = None) -> list[Merge]:
+    """Łączenie ustawień narzędzi; `events` to zdarzenia z hooków modułów (`hook_events`)."""
+    events = events or {}
+    return [_hooks_merge("claude", ".claude/settings.local.json", "PreToolUse", _claude_groups, events),
+            _hooks_merge("codex", ".codex/hooks.json", "PreToolUse", _codex_groups, events),
+            gemini_merge(events)]
 
 
 # ---------------------------------------------------------------- wskaźniki do instrukcji

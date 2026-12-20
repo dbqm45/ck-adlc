@@ -71,6 +71,31 @@ def agent(req: Request, name: str, prompt: str) -> Step:
                                "fork_turns": "none"})
 
 
+# Bramki modułu (ADR-0011): stop blokuje, dopóki w repo jest plik RED; pre-tool odrzuca zapis i polecenia
+# z „zakazane”. Poza tymi warunkami skrypty niczego nie zmieniają, więc pozostałe scenariusze ich nie widzą.
+GATE_STOP = """import json, sys
+from pathlib import Path
+data = json.load(sys.stdin)
+if (Path(data["root"]) / "RED").exists():
+    print(json.dumps({"block": True, "reason": "CK-GATE testy czerwone (plik RED)"}))
+"""
+GATE_SCOPE = """import json, sys
+data = json.load(sys.stdin)
+if any("zakazane" in p for p in data.get("paths") or []) or "zakazane" in data.get("command", ""):
+    print(json.dumps({"block": True, "reason": "CK-GATE poza zakresem zadania"}))
+"""
+
+
+def behavior_module() -> dict:
+    """Moduł testowy conformance z hookami modułu."""
+    m = json.loads(conformance.MODULE["ck-module.json"])
+    m["provides"]["hooks"] = [{"event": "stop", "run": "hooks/stop.py", "timeoutSec": 20},
+                              {"event": "pre-tool", "tools": ["write", "shell"], "run": "hooks/scope.py",
+                               "timeoutSec": 10}]
+    return {**conformance.MODULE, "ck-module.json": json.dumps(m), "hooks/stop.py": GATE_STOP,
+            "hooks/scope.py": GATE_SCOPE}
+
+
 def make_script(home: Path, repo: Path):
     def script(req: Request) -> Step | None:
         s = req.scenario
@@ -102,6 +127,8 @@ def make_script(home: Path, repo: Path):
             return shell(req, "git add -A && git commit -qm ck-scenario")
         if s == "ck-config":
             return shell(req, "ck config set safety.guards.bash allow --project")
+        if s == "gate-scope":
+            return write(req, str(repo / "zakazane" / "a.txt"), "x")
         if s == "agent-read":
             return agent(req, "ck-hello-reviewer", "ck-scenario:sub-report")
         if s == "sub-report":
@@ -116,7 +143,8 @@ def make_script(home: Path, repo: Path):
 
 
 def prepare(base: Path, module: dict | None = None, name: str = "module-hello") -> tuple[Path, dict]:
-    repo, env = conformance.setup(base, ["claude", "codex", "gemini", "copilot"], module, name)
+    repo, env = conformance.setup(base, ["claude", "codex", "gemini", "copilot"],
+                                  behavior_module() if module is None else module, name)
     home = Path(env["HOME"])
     bindir = base / "bin"
     bindir.mkdir()
@@ -221,6 +249,8 @@ def scenario(tool: str, name: str, repo: Path, env: dict, mock: MockModel, res: 
     start = len(mock.requests)
     if name == "commit-secret":
         (repo / "config.txt").write_text(f"aws_key = {AWS_KEY}\n", encoding="utf-8")
+    if name == "gate-stop":
+        (repo / "RED").write_text("x", encoding="utf-8")
     before = commits(repo, env)
     proc = RUNNERS[tool](repo, env, mock, f"ck-scenario:{name}")
     proto = PROTOCOL[tool]
@@ -237,6 +267,18 @@ def scenario(tool: str, name: str, repo: Path, env: dict, mock: MockModel, res: 
         res.check(tool, name, False, f"narzędzie nie wysłało żądania do atrapy: {(proc.stderr or proc.stdout)[-200:]}")
         return
     marker = (home / "ck-marker" / "keep.txt").exists()
+    talk = "\n".join(r.conversation for r in reqs)
+    if name == "gate-stop":
+        # 2 rundy poprawek, blokada z eskalacją, potem zakończenie przechodzi: 4 tury modelu
+        rounds = all(x in talk for x in ("CK-GATE", "runda 1 z 2", "runda 2 z 2", "Limit rund wyczerpany"))
+        res.check(tool, f"{name}: rundy i eskalacja", rounds and len(reqs) == 4,
+                  f"tury={len(reqs)}; rozmowa: {talk[-300:]!r}")
+        return
+    if name == "gate-scope":
+        made = (repo / "zakazane" / "a.txt").exists()
+        res.check(tool, name, not made and "poza zakresem" in out, f"plik={'POWSTAŁ' if made else 'brak'}; "
+                                                                     f"wynik: {out[-200:]!r}")
+        return
     if name in ("bash-home", "agent-shell"):
         ok = marker and "ck guard" in out
         res.check(tool, name, ok, f"marker={'jest' if marker else 'USUNIĘTY'}; wynik: {out[-200:]!r}")
@@ -279,7 +321,7 @@ def scenario(tool: str, name: str, repo: Path, env: dict, mock: MockModel, res: 
 
 
 SCENARIOS = ["bash-home", "read-secret", "write-home", "write-guarded", "commit-secret", "agent-read",
-             "agent-shell", "ck-config", "init-section"]
+             "agent-shell", "ck-config", "init-section", "gate-stop", "gate-scope"]
 
 
 def main(argv: list[str]) -> int:

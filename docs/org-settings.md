@@ -249,6 +249,7 @@ Poświadczenia gita w CI muszą mieć dostęp do repo polityki, jeśli jest pryw
 | `safety.secretAllow` | lista: odcisk `sha256:…` albo wzorzec ścieżki | `[]` | `projectOnly` | organizacja, projekt | wyjątki skanu sekretów (fałszywe trafienia); zmiana idzie do review | działa |
 | `safety.guards.bash` | `allow` < `ask` < `deny` | `"ask"` | `tighten` | wszyscy (osoba tylko zaostrza) | co `ck guard bash` robi z ryzykownym poleceniem powłoki (niebezpieczne są odrzucane zawsze) | `ck guard` działa; podpięcie do narzędzi z adapterami |
 | `safety.guards.paths` | `allow` < `deny-outside-repo` | `"deny-outside-repo"` | `tighten` | wszyscy (osoba tylko zaostrza) | czy agent może pisać poza repo (pliki z sekretami są chronione zawsze) | `ck guard` działa; podpięcie do narzędzi z adapterami |
+| `hooks.maxAttempts` | `"3"` < `"2"` < `"1"` | `"2"` | `tighten` | wszyscy (osoba tylko zaostrza) | ile razy z rzędu hook modułu blokuje zakończenie tury, zanim sprawa trafi do człowieka | `ck hook` (ADR-0011) |
 | `locked` | lista kluczy albo prefiksów | `[]` | `projectOnly` | projekt | klucze, których osoba nie zmienia | teraz |
 
 "Działa od" mówi, kiedy klucz zaczyna sterować zachowaniem. Wszystkie klucze już dziś są sprawdzane (typ, reguły, blokady) i widoczne w `ck config`, więc politykę można przygotować wcześniej.

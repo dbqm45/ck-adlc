@@ -331,6 +331,11 @@ def cmd_init(args: argparse.Namespace) -> int:
     return EXIT_OK
 
 
+def cmd_hook(args: argparse.Namespace) -> int:
+    from ck import modhooks
+    return modhooks.main(args.event, args.host)
+
+
 def cmd_guard(args: argparse.Namespace) -> int:
     from ck import guard, secrets
     if args.kind in ("bash", "paths"):
@@ -743,6 +748,12 @@ def build_parser() -> argparse.ArgumentParser:
                    help="bash, paths: brak człowieka do zatwierdzenia (ask staje się odmową)")
     s.add_argument("--json", action="store_true", help="secrets: wynik jako JSON")
     s.set_defaults(run=cmd_guard)
+
+    s = sub.add_parser("hook", allow_abbrev=False, help="hooki modułów wołane przez narzędzia (ADR-0011)",
+                       description="Uruchamia hooki włączonych modułów dla zdarzenia; wejście JSON narzędzia na stdin.")
+    s.add_argument("event", choices=["pre-tool", "stop"])
+    s.add_argument("--host", choices=["claude", "codex", "gemini", "copilot"], required=True)
+    s.set_defaults(run=cmd_hook)
     return p
 
 

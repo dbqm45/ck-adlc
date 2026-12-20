@@ -36,5 +36,9 @@
     "type": "string", "choices": ["allow", "deny-outside-repo"], "default": "deny-outside-repo",
     "tighten": true, "help": "guard ścieżek; osoba może tylko zaostrzyć, organizacja wyznacza minimum"
   },
+  "hooks.maxAttempts": {
+    "type": "string", "choices": ["3", "2", "1"], "default": "2", "tighten": true,
+    "help": "ile razy z rzędu hook modułu może zablokować zakończenie tury, zanim sprawa trafi do człowieka (ADR-0011)"
+  },
   "locked": {"type": "list", "default": [], "projectOnly": true, "help": "klucze, których osoba nie zmienia"}
 }

@@ -307,6 +307,7 @@ class Module:
     commands: dict[str, tuple[dict, str]] = field(default_factory=dict)   # nazwa komendy → (frontmatter, treść)
     agents: dict[str, "Agent"] = field(default_factory=dict)              # nazwa w narzędziu (ck-…) → agent
     config: dict[str, dict] = field(default_factory=dict)                 # klucz `<prefiks>.…` → spec ustawienia
+    hooks: list[dict] = field(default_factory=list)                       # provides.hooks (ADR-0011)
     notes: list[str] = field(default_factory=list)
 
     @property
@@ -411,6 +412,48 @@ def unsafe_path(rel: str) -> bool:
     if not rel or "\\" in rel or ":" in rel or rel.startswith("/") or "\0" in rel:
         return True
     return any(part in ("", ".", "..") for part in rel.split("/"))
+
+
+HOOK_KEYS = {"event", "tools", "run", "timeoutSec"}
+
+
+def parse_hooks(raw, files: dict[str, bytes]) -> tuple[list[dict], list[str]]:
+    """`provides.hooks` (ADR-0011): neutralne zdarzenia, skrypty modułu w Pythonie."""
+    from ck import modhooks
+
+    if not isinstance(raw, list):
+        return [], ["provides.hooks: lista obiektów {event, run, tools, timeoutSec}"]
+    out, errors = [], []
+    for i, h in enumerate(raw):
+        where = f"provides.hooks[{i}]"
+        if not isinstance(h, dict):
+            errors.append(f"{where}: oczekiwany obiekt")
+            continue
+        extra = sorted(set(h) - HOOK_KEYS)
+        if extra:
+            errors.append(f"{where}: nieznane pola {', '.join(extra)}")
+        event, run, tools = h.get("event"), h.get("run"), h.get("tools")
+        if event not in modhooks.EVENTS:
+            errors.append(f"{where}: event {event!r}; dozwolone: {', '.join(modhooks.EVENTS)}")
+            continue
+        if not isinstance(run, str) or not run.endswith(".py") or unsafe_path(run) or run not in files:
+            errors.append(f"{where}: run {run!r}; skrypt modułu w Pythonie (.py), ścieżka względna wobec katalogu "
+                          "modułu")
+            continue
+        if event == "pre-tool":
+            if not isinstance(tools, list) or not tools or not all(t in modhooks.KINDS for t in tools):
+                errors.append(f"{where}: tools: niepusta lista z {', '.join(modhooks.KINDS)}")
+                continue
+        elif tools is not None:
+            errors.append(f"{where}: tools tylko dla pre-tool")
+            continue
+        t = h.get("timeoutSec", 60)
+        if not isinstance(t, int) or isinstance(t, bool) or not 1 <= t <= 600:
+            errors.append(f"{where}: timeoutSec: liczba całkowita 1–600")
+            continue
+        out.append({"event": event, "tools": sorted(set(tools or []), key=modhooks.KINDS.index), "run": run,
+                    "timeoutSec": t})
+    return out, errors
 
 
 def validate(files: dict[str, bytes], where: str = "moduł") -> Module:
@@ -561,6 +604,9 @@ def validate(files: dict[str, bytes], where: str = "moduł") -> Module:
             else:
                 mod.config, errs = config.module_schema(mod.name, raw)
                 errors += [f"{rel}: {e}" for e in errs]
+    if "hooks" in provides:
+        mod.hooks, errs = parse_hooks(provides["hooks"], files)
+        errors += errs
     if errors:
         raise ModuleError(f"{where} odrzucony:\n" + "\n".join(f"  - {e}" for e in errors))
     return mod

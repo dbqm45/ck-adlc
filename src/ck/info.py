@@ -5,7 +5,8 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from ck import __version__, adapters as tools, blocks, config, hooks, lifecycle, migrations, modules, repo, system
+from ck import (__version__, adapters as tools, blocks, config, fsutil, hooks, lifecycle, migrations, modhooks,
+                modules, repo, system)
 from ck.fsutil import JsonError, TextError, file_sha, read_json, read_text
 
 
@@ -116,6 +117,26 @@ def diagnose(root: Path | None, sysinfo: system.SystemInfo | None = None) -> dic
     for t in checks:
         if t.state == "untrusted":
             warnings.append(f"{t.adapter} nie ufa temu repo: {t.hint}")
+    module_hooks = [h for h in manifest.get("hooks") or [] if isinstance(h, dict)]
+    if module_hooks:
+        data["hooks"] = [{"module": h.get("module"), "event": h.get("event"), "tools": h.get("tools") or []}
+                         for h in module_hooks]
+        for h in module_hooks:
+            try:
+                same = fsutil.sha256((root / str(h.get("run"))).read_bytes()) == h.get("sha256")
+            except OSError:
+                same = False
+            if not same:
+                problems.append(f"hook modułu {h.get('module')} ({h.get('event')}): skrypt {h.get('run')} zmieniony "
+                                "albo usunięty; ck hook blokuje do czasu naprawy (ck update)")
+        kinds = {k for h in module_hooks if h.get("event") == "pre-tool" for k in h.get("tools") or []}
+        for a in data["adapters"]:
+            missing = modhooks.missing_kinds(a, kinds)
+            if missing:
+                warnings.append(f"{a}: hooki modułów przed użyciem narzędzia nie obejmą: {', '.join(missing)}")
+        if "codex" in data["adapters"]:
+            warnings.append("codex: hooki modułów (bramki) działają dopiero po zatwierdzeniu w Codex komendą /hooks; "
+                            "ck nie widzi tej zgody, sprawdź ją po każdej zmianie modułów")
     if "gemini" in data["adapters"]:
         pending = tools.gemini_unacknowledged(root)
         data["geminiAgentsPending"] = pending
@@ -210,6 +231,11 @@ def render(data: dict) -> list[str]:
             rows = [f"{r['name']} {r['version'] or ''}".strip() + ("" if r["state"] == "zainstalowany" else f" ({r['state']})")
                     for r in m.get("status") or []]
             out.append(f"moduły:   {', '.join(rows) or '-'}" + (f"; wymagane {', '.join(m['required'])}" if m["required"] else ""))
+            hk = data.get("hooks") or []
+            if hk:
+                out.append("hooki:    " + ", ".join(
+                    f"{h['event']}" + (f" [{','.join(h['tools'])}]" if h["tools"] else "") + f" ({h['module']})"
+                    for h in hk))
             agents = [a for r in m.get("status") or [] for a in r.get("agents") or []]
             if agents:
                 out.append(f"agenci:   {', '.join(agents)}")
