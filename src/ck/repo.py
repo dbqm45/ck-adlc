@@ -41,6 +41,43 @@ def git_path(root: Path, name: str) -> Path:
     return root / ".git" / name
 
 
+def git_works(root: Path) -> bool:
+    """Czy da się uruchomić gita w tym repo (bez gita w PATH ck nie wie, co jest śledzone)."""
+    r = _git(root, "rev-parse", "--git-dir")
+    return r is not None and r.returncode == 0
+
+
+def worktree_id(root: Path) -> str | None:
+    """Nazwa dodatkowego worktree (`git worktree add`) albo None dla głównego katalogu roboczego."""
+    r = _git(root, "rev-parse", "--absolute-git-dir", "--git-common-dir")
+    if r is None or r.returncode != 0:
+        return None
+    lines = r.stdout.strip().splitlines()
+    if len(lines) != 2:
+        return None
+    git_dir = Path(lines[0]).resolve()
+    common = Path(lines[1]) if Path(lines[1]).is_absolute() else root / lines[1]
+    return None if git_dir == common.resolve() else git_dir.name
+
+
+def common_dir(root: Path) -> Path:
+    r = _git(root, "rev-parse", "--git-common-dir")
+    if r is not None and r.returncode == 0 and r.stdout.strip():
+        p = Path(r.stdout.strip())
+        return (p if p.is_absolute() else root / p).resolve()
+    return (root / ".git").resolve()
+
+
+def other_worktrees(root: Path) -> list[Path]:
+    """Pozostałe katalogi robocze tego repo (`git worktree list`), które jeszcze istnieją."""
+    r = _git(root, "worktree", "list", "--porcelain")
+    if r is None or r.returncode != 0:
+        return []
+    me = root.resolve()
+    paths = [Path(line[len("worktree "):]) for line in r.stdout.splitlines() if line.startswith("worktree ")]
+    return [p for p in paths if p.is_dir() and p.resolve() != me]
+
+
 def exclude_path(root: Path) -> Path:
     return git_path(root, "info/exclude")
 

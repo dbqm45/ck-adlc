@@ -300,6 +300,8 @@ def plan_apply(root: Path, *, mode: str, adapters: list[str], detected: list[str
     adopted: dict[str, str] = dict(old.get("adopted") or {})   # pliki, które były przed ck: uninstall ich nie usuwa
     for rel, data in sorted(files.items()):
         cur, want = file_sha(root / rel), sha256(data)
+        if cur not in (None, want) and _eol_same(root / rel, data):
+            want = cur                       # ten sam tekst, inne końce linii (core.autocrlf na Windows)
         if cur == want:
             if rel not in old_files and cur is not None:
                 adopted.setdefault(rel, "same")
@@ -469,6 +471,11 @@ def _plan_hook(plan: Plan, root: Path, mode: str, prev: dict) -> dict:
                           f"`{hooks.COMMAND}` (albo zainstaluj w trybie zespołowym).")
         info["state"] = "tracked"
         return info
+    if _global_hooks(root, path):
+        plan.notes.append(f"hooki są w katalogu wspólnym dla wielu repo ({label}, core.hooksPath): nie zmieniam go. "
+                          f"Dopisz do jego pre-commit `{hooks.COMMAND}`.")
+        info["state"] = "global"
+        return info
     t = _read(path)
     if not t.exists:
         plan.add("hook", label, "skan sekretów (utworzony)", data=hooks.full_script().encode("utf-8"), path=path)
@@ -489,8 +496,19 @@ def _plan_hook(plan: Plan, root: Path, mode: str, prev: dict) -> dict:
     return info
 
 
+def _global_hooks(root: Path, path: Path) -> bool:
+    """Katalog hooków poza repo i poza jego katalogiem gita (np. `core.hooksPath=~/.githooks`)."""
+    real = path.parent.resolve()
+    return not any(real == b or b in real.parents for b in (root.resolve(), repo.common_dir(root)))
+
+
 def _plan_unhook(plan: Plan, root: Path, info: dict) -> None:
     if info.get("state") != "installed":
+        return
+    others = [p for p in repo.other_worktrees(root) if (p / MANIFEST).is_file()]
+    if others:
+        plan.notes.append(f"hook pre-commit zostaje: ck jest zainstalowany także w {', '.join(map(str, others))} "
+                          "(worktree mają wspólne hooki)")
         return
     path = hooks.path(root)
     label = hooks.label(root, path)
@@ -509,12 +527,21 @@ def _plan_unhook(plan: Plan, root: Path, info: dict) -> None:
         plan.add("hook", label, "- skan sekretów", data=t.encode(new), path=path)
 
 
+def exclude_markers(root: Path) -> tuple[str, str]:
+    """Znaczniki bloku w `info/exclude`. Worktree dzielą ten plik, więc każdy dodatkowy worktree ma własny blok."""
+    wt = repo.worktree_id(root)
+    if wt is None:
+        return EX_BEGIN, EX_END
+    return f"# ck-adlc:begin worktree {wt} (zarządzane przez ck, nie edytuj)", f"# ck-adlc:end worktree {wt}"
+
+
 def _plan_exclude(plan: Plan, root: Path, entries: list[str]) -> None:
     path = repo.exclude_path(root)
     t = _read(path)
+    begin, end = exclude_markers(root)
     try:
-        new = blocks.put(t.text, EX_BEGIN, EX_END, "\n".join(entries), t.eol)[0] if entries else \
-            blocks.drop(t.text, EX_BEGIN, EX_END, eol=t.eol)
+        new = blocks.put(t.text, begin, end, "\n".join(entries), t.eol)[0] if entries else \
+            blocks.drop(t.text, begin, end, eol=t.eol)
     except blocks.BlockError as e:
         raise LifecycleError(f"{EXCLUDE_LABEL}: {e}") from None
     if new != t.text:
@@ -549,6 +576,13 @@ def _plan_block(plan: Plan, root: Path, rel: str, body: str, prev: dict | None) 
     if new_text != t.text:
         plan.add("block" if t.exists else "create", rel, data=t.encode(new_text))
     return info
+
+
+def _eol_same(path: Path, data: bytes) -> bool:
+    try:
+        return path.read_bytes().replace(b"\r\n", b"\n") == data.replace(b"\r\n", b"\n")
+    except OSError:
+        return False
 
 
 def _plan_pointers(plan: Plan, root: Path, mode: str, adapters: list[str], target: str, old: dict) -> dict:
@@ -646,8 +680,12 @@ def _acquire(path: Path) -> bool:
 @contextlib.contextmanager
 def exclusive(root: Path):
     """Jedna komenda `ck` zmieniająca repo naraz. Blokada leży w katalogu gita (nie w drzewie roboczym), więc
-    nie pojawia się w `git status`; blokada starsza niż 10 minut to ślad po przerwanym procesie."""
-    path = repo.git_path(root, LOCK_NAME)
+    nie pojawia się w `git status`; blokada starsza niż 10 minut to ślad po przerwanym procesie. Leży we wspólnym
+    katalogu gita, bo worktree dzielą `info/exclude` i hooki."""
+    if not repo.git_works(root):
+        raise LifecycleError("nie mogę uruchomić gita w tym repo (brak git w PATH?); bez niego ck nie wie, które pliki "
+                             "są śledzone, więc nic nie zmieniam. Dodaj git do PATH i uruchom ponownie.")
+    path = repo.common_dir(root) / LOCK_NAME
     held = False
     if path.parent.is_dir():
         held = _acquire(path)

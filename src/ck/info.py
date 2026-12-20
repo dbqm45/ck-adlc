@@ -129,7 +129,7 @@ def diagnose(root: Path | None, sysinfo: system.SystemInfo | None = None) -> dic
     data["preCommit"] = {"path": label, "secretScan": ok}
     if not ok:
         state = (manifest.get("hook") or {}).get("state")
-        if state in ("tracked", "foreign"):
+        if state in ("tracked", "foreign", "global"):
             warnings.append(f"hook {label} nie wywołuje skanu sekretów; dopisz do niego: {hooks.COMMAND}")
         else:
             problems.append(f"brak skanu sekretów w hooku {label} (safety.secretScan); uruchom ck update")

@@ -91,5 +91,54 @@ class FileWriteTest(TempDirMixin, unittest.TestCase):
         self.assertEqual(leftovers(self.root), "")
 
 
+    def test_a5_worktrees_keep_their_own_exclude_and_shared_hook(self):
+        wt = self.base / "wt-b"
+        git(self.root, "worktree", "add", "-q", str(wt))
+        self.assertEqual(self.ck("install", "--private", "--adapter", "claude", "--yes").returncode, 0)
+        r = run_ck("install", "--private", "--adapter", "codex", "--yes", cwd=wt, home=self.home)
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertEqual(status(self.root), "")
+        self.assertEqual(status(wt), "")
+        r = run_ck("uninstall", cwd=wt, home=self.home)
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertEqual(status(self.root), "")
+        hook = (self.root / ".git" / "hooks" / "pre-commit").read_text(encoding="utf-8")
+        self.assertIn("ck guard secrets --staged", hook)
+        self.assertEqual(self.ck("uninstall").returncode, 0)
+        self.assertEqual(leftovers(self.root), "")
+        self.assertFalse((self.root / ".git" / "hooks" / "pre-commit").exists())
+
+    def test_a5_global_hooks_path_is_not_touched(self):
+        shared = self.base / "githooks"
+        shared.mkdir()
+        git(self.root, "config", "core.hooksPath", str(shared))
+        r = self.ck("install", "--private", "--adapter", "claude", "--yes")
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertEqual(list(shared.iterdir()), [])
+        self.assertIn("wspólnym dla wielu repo", r.stdout)
+
+    def test_b8_without_git_nothing_changes(self):
+        env_path = os.environ["PATH"]
+        try:
+            os.environ["PATH"] = str(self.base / "brak")
+            r = run_ck("install", "--private", "--adapter", "claude", "--yes", cwd=self.root, home=self.home)
+        finally:
+            os.environ["PATH"] = env_path
+        self.assertNotEqual(r.returncode, 0)
+        self.assertIn("nie mogę uruchomić gita", r.stdout + r.stderr)
+        self.assertEqual(status(self.root), "")
+
+    def test_b8_crlf_checkout_is_not_a_conflict(self):
+        self.assertEqual(self.ck("install", "--shared", "--adapter", "copilot", "--yes").returncode, 0)
+        git(self.root, "add", "-A")
+        git(self.root, "add", "-f", ".github/hooks/ck.json")
+        git(self.root, "commit", "-qm", "harness")
+        clone = self.base / "klon"
+        git(self.base, "-c", "core.autocrlf=true", "clone", "-q", str(self.root), str(clone))
+        self.assertIn(b"\r\n", (clone / ".github" / "hooks" / "ck.json").read_bytes())
+        r = run_ck("install", "--shared", "--adapter", "copilot", "--yes", cwd=clone, home=self.home)
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertNotIn("konflikt", r.stdout)
+
 if __name__ == "__main__":
     unittest.main()
