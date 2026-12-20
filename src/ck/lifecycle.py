@@ -25,7 +25,8 @@ from importlib import resources
 from pathlib import Path
 from typing import Callable
 
-from ck import __version__, adapters as tools, blocks, config, hooks, migrations, modhooks, modules, orgsource, repo
+from ck import (__version__, adapters as tools, blocks, budget, config, hooks, migrations, modhooks, modules,
+                orgsource, repo)
 from ck.blocks import EX_BEGIN, EX_END, MD_BEGIN, MD_END
 from ck.fsutil import (JsonError, Text, TextError, dump_json, file_sha, inside, prune_empty, read_json, read_text,
                        remove_tree, sha256, write_bytes, write_json)
@@ -192,6 +193,7 @@ class Plan:
     notes: list[str] = field(default_factory=list)
     manifest: dict | None = None
     commit: list[str] = field(default_factory=list)      # tryb zespołowy: pliki, które człowiek dodaje do commita
+    budget: list = field(default_factory=list)            # przekroczenia budżetu listy skilli (budget.Overflow)
 
     def add(self, op: str, rel: str, note: str = "", data: bytes | None = None, path: Path | None = None) -> None:
         self.steps.append(Step(op, rel, note, data, path))
@@ -255,9 +257,10 @@ def _models(root: Path) -> dict:
     try:
         r = config.load(root)
         return {"tiers": r.value("models.tiers") or {}, "allowed": r.value("models.allowed") or ["*"],
-                "nameOnly": r.value("skills.nameOnlyPrefixes") or []}
+                "nameOnly": r.value("skills.nameOnlyPrefixes") or [],
+                "budget": budget.settings(r.value("context.budget"))}
     except (JsonError, config.ConfigError, OSError):
-        return {"tiers": {}, "allowed": ["*"], "nameOnly": []}
+        return {"tiers": {}, "allowed": ["*"], "nameOnly": [], "budget": budget.settings(None)}
 
 
 def plan_apply(root: Path, *, mode: str, adapters: list[str], detected: list[str], sysinfo: SystemInfo,
@@ -301,6 +304,11 @@ def plan_apply(root: Path, *, mode: str, adapters: list[str], detected: list[str
     events = tools.hook_events(hook_list)
     files = {**skills, **module_files, **tools.files(adapters, skills, mode, commands, events)}
     plan.notes += _hook_notes(adapters, events, old.get("hooks") or [], hook_list)
+    listed = {(n if n == "ck" else f"ck:{n}"): str(meta.get("description") or "")
+              for n, (meta, _b) in {**tools.command_templates(), **commands}.items()}
+    plan.budget = budget.check(adapters, skills, listed, models.get("budget") or budget.settings(None))
+    plan.notes += [o.text() for o in plan.budget]
+    usage = {o.adapter: o.used for o in plan.budget}
     for m, _pin in mods:
         plan.notes += m.notes
     agents = [a for m, _pin in mods for a in m.agents.values()]
@@ -447,6 +455,7 @@ def plan_apply(root: Path, *, mode: str, adapters: list[str], detected: list[str
         "hook": hook_info,
         "merges": merges,
         "hooks": hook_list,
+        "budget": usage,
         "pointers": pointers,
         "modules": {m.name: {"version": m.version, "sha256": m.digest, "source": pin.get("source"),
                              "scope": pin.get("scope", "project")} for m, pin in mods},
@@ -1208,6 +1217,9 @@ def run_modules(root: Path, changes: list[tuple[str, str, dict | None]], *, dry:
                           mods=mods, lock_modules=lock_mods if "project" in touched else None,
                           me_lock={**me_lock, "modules": me_mods} if "me" in touched else None, settings=settings)
         plan.notes += mod_notes
+        grew = [o for o in plan.budget if o.used > int((old.get("budget") or {}).get(o.adapter) or 0)]
+        if grew and any(p is not None for _s, _n, p in changes):
+            raise LifecycleError("zmiana przekracza budżet listy skilli:\n" + "\n".join(f"  - {o.text()}" for o in grew))
         if dry:
             return Result(plan, notes=org.notes)
         preflight(plan, command)

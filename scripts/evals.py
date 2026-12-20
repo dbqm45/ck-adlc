@@ -204,6 +204,7 @@ ASPECTS = [("migracja", "migrację schematu bazy", "przygotować migrację schem
            ("monitoring", "monitoring i alerty", "ustawić monitoring i alerty")]
 FOREIGN = [("parking", "parkingu"), ("biblioteka", "biblioteki"), ("stolowka", "stołówki"), ("flota", "floty")]
 SKILL_PREFIX = "ck-p1-"
+NO_BUDGET = {"context.budget": {"skillChars": {"claude": None, "codex": None}}}
 COMMAND_BODY = "Wczytaj skill ck-p1-{{args}} narzędziem do skilli i postępuj według niego."
 
 
@@ -377,7 +378,8 @@ def p1(args, tools: list[str]) -> int:
     for n in sizes:
         base = Path(tempfile.mkdtemp(prefix=f"ck-evals-p1-{n}-"))
         try:
-            repo, env = behavior.prepare(base, catalog(n), "module-p1")
+            # P1 celowo przekracza budżet listy skilli: mierzy, co narzędzie utnie (ck nie odmawia)
+            repo, env = behavior.prepare(base, catalog(n), "module-p1", NO_BUDGET)
             oracle = P1Oracle()
             mock = MockModel(oracle)
             try:

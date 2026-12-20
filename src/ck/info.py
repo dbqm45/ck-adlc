@@ -5,7 +5,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from ck import (__version__, adapters as tools, blocks, config, fsutil, hooks, lifecycle, migrations, modhooks,
+from ck import (__version__, adapters as tools, blocks, budget, config, fsutil, hooks, lifecycle, migrations, modhooks,
                 modules, repo, system)
 from ck.fsutil import JsonError, TextError, file_sha, read_json, read_text
 
@@ -117,6 +117,22 @@ def diagnose(root: Path | None, sysinfo: system.SystemInfo | None = None) -> dic
     for t in checks:
         if t.state == "untrusted":
             warnings.append(f"{t.adapter} nie ufa temu repo: {t.hint}")
+    over = manifest.get("budget") or {}
+    if over:
+        data["budget"] = over
+        for a, used in sorted(over.items()):
+            warnings.append(f"{a}: lista skilli zajmuje {used} znaków, ponad budżet (context.budget); narzędzie utnie "
+                            "opisy od końca alfabetu (szczegóły: ck update --dry-run)")
+    try:
+        rules = budget.settings(resolved.value("context.budget") if resolved is not None else None)
+        agents_text = (root / ((manifest.get("agents") or {}).get("path") or "AGENTS.md")).read_text("utf-8")
+        lines = budget.rules_lines(agents_text)
+        data["rulesLines"] = lines
+        if lines > rules["rulesLines"]:
+            warnings.append(f"instrukcje zawsze ładowane mają {lines} linii, budżet {rules['rulesLines']} "
+                            "(context.budget.rulesLines); przenieś wiedzę do skilli ścieżek albo skryptów")
+    except (OSError, UnicodeDecodeError):
+        pass
     module_hooks = [h for h in manifest.get("hooks") or [] if isinstance(h, dict)]
     if module_hooks:
         data["hooks"] = [{"module": h.get("module"), "event": h.get("event"), "tools": h.get("tools") or []}

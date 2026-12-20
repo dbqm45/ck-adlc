@@ -308,6 +308,7 @@ class Module:
     agents: dict[str, "Agent"] = field(default_factory=dict)              # nazwa w narzędziu (ck-…) → agent
     config: dict[str, dict] = field(default_factory=dict)                 # klucz `<prefiks>.…` → spec ustawienia
     hooks: list[dict] = field(default_factory=list)                       # provides.hooks (ADR-0011)
+    path_skills: set[str] = field(default_factory=set)                    # invocation: path (bez listy narzędzi)
     notes: list[str] = field(default_factory=list)
 
     @property
@@ -412,6 +413,20 @@ def unsafe_path(rel: str) -> bool:
     if not rel or "\\" in rel or ":" in rel or rel.startswith("/") or "\0" in rel:
         return True
     return any(part in ("", ".", "..") for part in rel.split("/"))
+
+
+GENERIC = {"helper", "helpers", "util", "utils", "misc", "tool", "tools", "common", "general", "skill", "skills",
+           "base", "core", "main", "default", "stuff", "other", "agent", "assistant"}
+
+
+def name_notes(skill: str) -> list[str]:
+    """Nazwa ma mówić, do czego służy skill: Codex pokazuje modelowi same nazwy (pomiar P1), a Claude przy
+    przepełnionej liście ucina opisy od końca alfabetu."""
+    words = skill[len("ck-"):].split("-")
+    if len(words) == 1 and (words[0] in GENERIC or len(words[0]) < 4):
+        return [f"skill {skill}: nazwa nie mówi, do czego służy; Codex widzi tylko nazwę (np. ck-review-security "
+                "zamiast ck-helper)"]
+    return []
 
 
 HOOK_KEYS = {"event", "tools", "run", "timeoutSec"}
@@ -539,6 +554,14 @@ def validate(files: dict[str, bytes], where: str = "moduł") -> Module:
                 errors.append(f"{d}/SKILL.md: brak description (to czyta model, wybierając skill)")
             elif len(d_text) > 1024:
                 errors.append(f"{d}/SKILL.md: description ma {len(d_text)} znaków, limit 1024")
+            inv = meta.get("invocation", "model")
+            if inv not in ("model", "path"):
+                errors.append(f"{d}/SKILL.md: invocation {inv!r}; model (domyślnie) albo path (wczytuje go ścieżka "
+                              "zadania, nie ma go na liście skilli narzędzia)")
+            elif inv == "path":
+                mod.path_skills.add(skill)
+            else:
+                mod.notes += name_notes(skill)
             prefix = d + "/"
             mod.skills[skill] = {rel[len(prefix):]: data for rel, data in files.items() if rel.startswith(prefix)}
 
@@ -604,6 +627,11 @@ def validate(files: dict[str, bytes], where: str = "moduł") -> Module:
             else:
                 mod.config, errs = config.module_schema(mod.name, raw)
                 errors += [f"{rel}: {e}" for e in errs]
+    for ag in mod.agents.values():
+        bad = sorted(set(ag.skills) & mod.path_skills)
+        if bad:
+            errors.append(f"agent {ag.name}: skille {', '.join(bad)} mają invocation: path, więc nie ma ich na liście "
+                          "narzędzia; agent czyta je z .ck-adlc/modules/<moduł>/skills/<skill>/SKILL.md (wpisz to w treść)")
     if "hooks" in provides:
         mod.hooks, errs = parse_hooks(provides["hooks"], files)
         errors += errs
@@ -856,6 +884,8 @@ def generated(mods: list[Module], ck_dir: str) -> dict[str, bytes]:
         for rel, data in m.files.items():
             out[f"{ck_dir}/modules/{m.name}/{rel}"] = data
         for skill, files in m.skills.items():
+            if skill in m.path_skills:
+                continue                     # tylko w kopii modułu: krok ścieżki czyta go wprost (ADR-0010)
             for rel, data in files.items():
                 out[f".agents/skills/{skill}/{rel}"] = data
     return out

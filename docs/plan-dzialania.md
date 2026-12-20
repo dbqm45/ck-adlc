@@ -1,6 +1,6 @@
 # Plan działania: od rekomendacji do ścieżek zadań
 
-Stan: Etap 0 zrobiony 20 gru 2026 (ADR-0009–0014, tabela hooków w [adapters.md](adapters.md)); następny Etap 1. Podstawa: raport „Wnioski i rekomendacje dla ck-adlc” (rekomendacje 1–19, sekcje 6 i 7), wyniki P0 i P1 na atrapie ([evals/2026-12-20-p0-p1-atrapa.md](evals/2026-12-20-p0-p1-atrapa.md)) oraz [plan pomiarów](pomiary-plan.md).
+Stan: Etap 0 i Etap 1 zrobione 20 gru 2026 (ADR-0009–0014; hooki modułów, budżet listy skilli i skille ścieżek w rdzeniu, [modules.md](modules.md)); następny Etap 2 (`module-gates`). Podstawa: raport „Wnioski i rekomendacje dla ck-adlc” (rekomendacje 1–19, sekcje 6 i 7), wyniki P0 i P1 na atrapie ([evals/2026-12-20-p0-p1-atrapa.md](evals/2026-12-20-p0-p1-atrapa.md)) oraz [plan pomiarów](pomiary-plan.md).
 Numery w nawiasach, np. **(R1)**, to numery rekomendacji z raportu.
 
 ## 1. Zasada przewodnia
@@ -61,6 +61,18 @@ Ryzyko: jeśli któreś narzędzie nie ma blokującego hooka na zakończenie, ws
 Każdy etap kończy się wydaniem (minor), zielonym CI na Linuksie, macOS i Windows oraz evalem na atrapie dla każdego nowego mechanizmu. Etapy 1–3 to warunek dla reszty.
 
 ### Etap 1: fundament w rdzeniu (wydanie 0.5.0)
+
+**Zrobione 20 gru 2026:**
+
+- `provides.hooks` i `ck hook` (1.1): testy w `tests/test_modhooks.py`.
+- Test blokady na prawdziwych CLI (1.2): scenariusze `gate-stop` i `gate-scope` w `behavior.py`, ✓ w Claude, Codex i Gemini.
+- Budżet listy skilli i instrukcji (1.3): `ck.budget`, odmowa `module add`/`update`.
+- Uwagi o nazwach skilli (1.4).
+- `invocation: path` (1.5): skill tylko w kopii modułu, poza listą narzędzi; zamiast flagi `disable-model-invocation`, której narzędzia nie obsługują jednakowo.
+- CI (1.6): nowe pliki w wyzwalaczach `conformance.yml`.
+
+Ustalenie przy okazji: komendy rdzenia w Claude mają `disable-model-invocation`, więc nie zajmują budżetu opisów.
+Przy przepełnieniu listy opis straciłby jednak skill rdzenia `ck-harness`, bo w alfabecie leży za większością skilli modułów.
 
 | # | Zadanie | Rekomendacja | Gotowe, gdy |
 | --- | --- | --- | --- |

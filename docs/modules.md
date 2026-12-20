@@ -54,8 +54,11 @@ Flagi: `--project` (domyślnie: `adlc.config.json` i `adlc.lock.json`), `--me` (
 
 1. **Manifest** `ck-module.json`: `name` (`module-…`), `version` (SemVer), `type`, `core` (zakres wersji rdzenia,
    np. `>=0.1 <1.0`), `requires`, `provides.skills` (wzorce katalogów z `SKILL.md`), `provides.commands`,
-   `provides.agents` (wzorce plików, np. `agents/*.md`), `permissions` (`network`, `env`, `timeoutSec`).
-2. **Skille**: nazwa z prefiksem `ck-`, `name` równe nazwie katalogu, `description` do 1024 znaków.
+   `provides.agents` (wzorce plików, np. `agents/*.md`), `provides.hooks` (sekcja „Hooki modułu”),
+   `permissions` (`network`, `env`, `timeoutSec`).
+2. **Skille**: nazwa z prefiksem `ck-`, `name` równe nazwie katalogu, `description` do 1024 znaków,
+   `invocation` (`model` domyślnie albo `path`, sekcja „Skille ścieżek”). Nazwa bez treści (`ck-helper`,
+   `ck-pr`) dostaje uwagę: Codex pokazuje modelowi same nazwy.
    **Agenci** (format: [plan, sekcja 9a](plan.md); pliki narzędzi: [adapters.md](adapters.md#agenci-modułów)):
    `name` bez prefiksu i równe nazwie pliku (w narzędziu `ck-<name>`), `description` do 1024 znaków, `tier`
    (`fast`, `std`, `deep`), `skills` (`ck-…`), `capabilities` (`read`, `edit`, `shell`, `web`, `mcp:<serwer>`;
@@ -87,6 +90,54 @@ narzędziu agentowym: lista, opis wybranego modułu i włączenie na prośbę u�
 Agent nie zmienia modułów bez człowieka: `ck module add|remove|update`, `ck config set|unset`, `ck install`,
 `ck update` i `ck uninstall` uruchomione przez agenta zawsze wymagają zgody człowieka w narzędziu
 ([security.md](security.md)); podgląd z `--dry-run` przechodzi.
+
+## Hooki modułu
+
+Moduł może wymusić krok zamiast o nim przypominać ([ADR-0011](adr/0011-hooki-modulow.md)):
+
+```json
+{ "provides": { "hooks": [
+  {"event": "stop", "run": "hooks/stop.py", "timeoutSec": 120},
+  {"event": "pre-tool", "tools": ["write", "shell"], "run": "hooks/scope.py", "timeoutSec": 10}
+] } }
+```
+
+- `stop`: koniec tury modelu (Claude i Codex `Stop`, Gemini `AfterAgent`, Copilot `agentStop`). `pre-tool`: przed
+  użyciem narzędzia z `tools` (`shell`, `write`, `read`; Codex nie ma zdarzenia dla odczytu, czyta przez powłokę).
+- `run`: skrypt modułu w Pythonie. Dostaje na stdin JSON: `event`, `host`, `session_id`, `cwd`, `root`, dla `stop`
+  `last_message`, `attempt` i `max_attempts`, dla `pre-tool` `tool`, `tool_name`, `command`, `paths`.
+  Odpowiada `{}` albo `{"block": true, "reason": "…"}`; `"escalate": true` przekazuje sprawę człowiekowi od razu.
+- Narzędzie woła jeden wpis na zdarzenie: `ck hook stop --host …`. `ck hook` uruchamia skrypty modułów po kolei,
+  sprawdza ich sumy z manifestu instalacji i tłumaczy odpowiedź na format narzędzia.
+- Limit rund: po `hooks.maxAttempts` blokadach z rzędu (domyślnie 2) kolejna blokada każe zakończyć turę raportem,
+  a następne zakończenie przechodzi. Codex i Gemini nie mają własnego limitu.
+- Błąd skryptu, przekroczony czas i skrypt zmieniony po instalacji blokują. Przy ponownej próbie zakończenia błąd
+  przepuszcza, żeby uszkodzony hook nie zapętlił sesji.
+- Codex uruchamia zmienione hooki projektu dopiero po zgodzie (`/hooks`); `ck module add` i `ck info` o tym mówią.
+- Dziennik blokad i eskalacji: `.git/ck-adlc/hooks/log.jsonl` (lokalnie, nic nie jest wysyłane).
+
+## Skille ścieżek
+
+Skill z `invocation: path` we frontmatterze nie trafia na listę skilli żadnego narzędzia. Zostaje w kopii modułu
+`.ck-adlc/modules/<moduł>/skills/<skill>/SKILL.md`, a komenda albo agent ścieżki każe go przeczytać z tej
+ścieżki. Taki skill nie zajmuje budżetu listy, działa tak samo w czterech narzędziach i jest chroniony przed
+zmianą przez agenta (guard: `.ck-adlc/`). Agent nie może wymieniać skilla ścieżki w polu `skills`.
+
+## Budżet listy skilli
+
+Model widzi listę skilli z opisami przy każdej decyzji, a narzędzia przycinają ją po cichu. W pomiarze P1
+([evals](evals/2026-12-20-p0-p1-atrapa.md)) Claude Code przy 180 skillach pokazał 123 opisy i ukrył ostatnie
+nazwy w kolejności alfabetycznej; Codex pokazuje same nazwy. `ck` liczy listę dla narzędzi z budżetem
+(`context.budget.skillChars`, domyślnie 8000 znaków dla Claude i Codex, czyli ok. 1% okna 200 tys. tokenów):
+
+- `ck module add` i `ck module update` odmawiają, gdy zmiana przekracza budżet, i wypisują skille, które
+  straciłyby opis;
+- `ck install`, `ck update` i `ck info` ostrzegają;
+- `ck info` ostrzega też, gdy instrukcje zawsze ładowane (`AGENTS.md`) przekraczają `context.budget.rulesLines`
+  (domyślnie 200 linii).
+
+Wyjścia: `invocation: path` dla skilli ścieżek, `skills.nameOnlyPrefixes`, mniej modułów albo wyższy budżet,
+gdy zespół używa modelu z większym oknem.
 
 ## Skille widoczne tylko z nazwy
 

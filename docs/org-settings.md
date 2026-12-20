@@ -249,6 +249,7 @@ Poświadczenia gita w CI muszą mieć dostęp do repo polityki, jeśli jest pryw
 | `safety.secretAllow` | lista: odcisk `sha256:…` albo wzorzec ścieżki | `[]` | `projectOnly` | organizacja, projekt | wyjątki skanu sekretów (fałszywe trafienia); zmiana idzie do review | działa |
 | `safety.guards.bash` | `allow` < `ask` < `deny` | `"ask"` | `tighten` | wszyscy (osoba tylko zaostrza) | co `ck guard bash` robi z ryzykownym poleceniem powłoki (niebezpieczne są odrzucane zawsze) | `ck guard` działa; podpięcie do narzędzi z adapterami |
 | `safety.guards.paths` | `allow` < `deny-outside-repo` | `"deny-outside-repo"` | `tighten` | wszyscy (osoba tylko zaostrza) | czy agent może pisać poza repo (pliki z sekretami są chronione zawsze) | `ck guard` działa; podpięcie do narzędzi z adapterami |
+| `context.budget` | obiekt `{rulesLines, skillChars: {narzędzie: znaki}}` | `{"rulesLines": 200, "skillChars": {"claude": 8000, "codex": 8000}}` | obiekt (scalany) | wszyscy | budżet warstwy zawsze ładowanej: linie `AGENTS.md` i znaki listy skilli; `module add` odmawia, gdy zmiana go przekracza | teraz (plan działania 1.3) |
 | `hooks.maxAttempts` | `"3"` < `"2"` < `"1"` | `"2"` | `tighten` | wszyscy (osoba tylko zaostrza) | ile razy z rzędu hook modułu blokuje zakończenie tury, zanim sprawa trafi do człowieka | `ck hook` (ADR-0011) |
 | `locked` | lista kluczy albo prefiksów | `[]` | `projectOnly` | projekt | klucze, których osoba nie zmienia | teraz |
 

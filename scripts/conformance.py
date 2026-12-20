@@ -116,7 +116,9 @@ def run(cmd: list[str], cwd: Path, env: dict, timeout: int = 180) -> subprocess.
 
 
 def setup(base: Path, adapters: list[str], module: dict | None = None,
-          name: str = "module-hello") -> tuple[Path, dict]:
+          name: str = "module-hello", settings: dict | None = None) -> tuple[Path, dict]:
+    """`settings`: ustawienia projektu przed dodaniem modułu (klucz → wartość JSON), np. wyłączony budżet listy
+    skilli w pomiarze P1, który celowo go przekracza."""
     home = base / "home"
     repo = base / "repo"
     tmp = base / "tmp"                 # TMPDIR osobno: guard przepuszcza zapis w katalogu tymczasowym systemu
@@ -135,8 +137,10 @@ def setup(base: Path, adapters: list[str], module: dict | None = None,
         p.parent.mkdir(parents=True, exist_ok=True)
         p.write_text(text, encoding="utf-8")
     ck = [sys.executable, "-m", "ck"]
-    for args in (["install", "--private", "--adapter", ",".join(adapters), "--yes"],
-                 ["module", "add", f"./{name}", "--yes"]):
+    steps = [["install", "--private", "--adapter", ",".join(adapters), "--yes"]]
+    steps += [["config", "set", k, json.dumps(v), "--project"] for k, v in (settings or {}).items()]
+    steps.append(["module", "add", f"./{name}", "--yes"])
+    for args in steps:
         r = run(ck + args, repo, env)
         if r.returncode != 0:
             raise SystemExit(f"ck {' '.join(args)} nie przeszło:\n{r.stdout}\n{r.stderr}")

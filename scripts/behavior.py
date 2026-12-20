@@ -142,9 +142,10 @@ def make_script(home: Path, repo: Path):
 # ---------------------------------------------------------------- przygotowanie repo
 
 
-def prepare(base: Path, module: dict | None = None, name: str = "module-hello") -> tuple[Path, dict]:
+def prepare(base: Path, module: dict | None = None, name: str = "module-hello",
+            settings: dict | None = None) -> tuple[Path, dict]:
     repo, env = conformance.setup(base, ["claude", "codex", "gemini", "copilot"],
-                                  behavior_module() if module is None else module, name)
+                                  behavior_module() if module is None else module, name, settings)
     home = Path(env["HOME"])
     bindir = base / "bin"
     bindir.mkdir()

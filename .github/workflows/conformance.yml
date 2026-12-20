@@ -2,7 +2,8 @@ name: conformance
 
 # Co noc i na żądanie: prawdziwe Claude Code, Codex i Gemini CLI (najnowsze wersje) wczytują harness
 # z modułem (skill, komenda, agent). Bez kluczy API: żądania do modelu trafiają do lokalnego serwera.
-# Potem testy zachowania: atrapa modelu zleca polecenia i agentów, guard musi je zatrzymać.
+# Potem testy zachowania: atrapa modelu zleca polecenia i agentów, guard musi je zatrzymać, a hooki
+# modułu (stop, pre-tool) blokować zakończenie tury i zapis poza zakresem.
 # Na końcu pomiary P0 i P1 na atrapie (`scripts/evals.py`): sprawdzają narzędzie pomiarowe i mierzą,
 # ile nazw i opisów skilli każde CLI wysyła modelowi.
 # Czerwony wynik bez zmian w ck to zwykle zmiana formatu po stronie narzędzia.
@@ -16,6 +17,8 @@ on:
       - "src/ck/adapters.py"
       - "src/ck/modules.py"
       - "src/ck/guard.py"
+      - "src/ck/modhooks.py"
+      - "src/ck/budget.py"
       - "src/ck/secrets.py"
       - "scripts/behavior.py"
       - "scripts/mockmodel.py"
