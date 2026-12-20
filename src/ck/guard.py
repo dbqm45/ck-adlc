@@ -57,8 +57,12 @@ DANGEROUS = [
     (r"\bmshta(\.exe)?\s+\S", "mshta (typowe dla ClickFix)"),
     (r"(^|[;&|]\s*)(printenv|env|export(\s+-p)?|declare\s+-[a-zA-Z]*[px][a-zA-Z]*|Get-ChildItem\s+env:|gci\s+env:)\s*($|[;&|>])",
      "wypisanie wszystkich zmiennych środowiskowych (mogą zawierać sekrety)"),
-    (r"\b(cat|less|more|head|tail|bat|strings|xxd|od|hexdump|base64|source|type|gc|Get-Content)\s+[^;&|]*"
+    (r"\b(cat|less|more|head|tail|bat|strings|xxd|od|hexdump|base64|source|type|gc|Get-Content|"
+     r"vi|vim|nvim|view|nano|emacs|micro|code|subl|notepad|gedit)\s+[^;&|]*"
      + SECRET_FILE_ARG, "odczyt pliku z sekretami"),
+    (r"(^|[;&|(]\s*)\.\s+[^;&|]*" + SECRET_FILE_ARG, "wczytanie pliku z sekretami do powłoki (. .env)"),
+    (r"\bgit\s+(show|cat-file|log|blame|grep|archive)\b[^;&|]*[\s:/]" + SECRET_FILE_ARG,
+     "odczyt pliku z sekretami z historii gita"),
     (r"\b(cp|scp|rsync|copy|Copy-Item)\s+(?:[^;&|]*\s)?" + SECRET_FILE_ARG + r"\s+[^\s;&|]",
      "kopia pliku z sekretami"),
     (r"\b(grep|egrep|fgrep|rg|ag|awk|gawk|sed|tac|nl|sort|cut|diff|jq)\s+[^;&|]*(^|[\s/\"'=])" + SECRET_FILE_ARG,
@@ -129,8 +133,19 @@ INLINE_WRITES = [
     re.compile(r"\bopen\(\s*[rfbu]?['\"]([^'\"]+)['\"]\s*,\s*['\"][rbt]*[wax+]"),
     re.compile(r"Path\(\s*[rf]?['\"]([^'\"]+)['\"]\s*\)\s*\.\s*write_(?:text|bytes)\b"),
     re.compile(r"\b(?:writeFileSync|appendFileSync|writeFile|appendFile)\(\s*['\"`]([^'\"`]+)['\"`]"),
+    re.compile(r"\b(?:shutil\.(?:rmtree|move|copy\w*)|os\.(?:remove|unlink|rmdir|removedirs|rename|replace|makedirs|mkdir))"
+               r"\(\s*[rfbu]?['\"]([^'\"]+)['\"]"),
+    re.compile(r"(?:\bfs(?:\.promises)?\.(?:rm|unlink|rmdir|rename|mkdir|cp)|\.(?:rmSync|unlinkSync|rmdirSync|renameSync|"
+               r"mkdirSync|copyFileSync|cpSync))\(\s*['\"`]([^'\"`]+)['\"`]"),
     re.compile(r"\b(?:Set-Content|Add-Content|Out-File)\b[^;|]*?\s-(?:Path|FilePath|LiteralPath)\s+['\"]?([^'\"\s;|]+)", re.I),
 ]
+
+
+# Zapis w katalogu domowym z kodu: Path.home() / os.path.expanduser("~") razem z operacją zapisu albo usunięcia.
+HOME_WRITE = re.compile(
+    r"(?:Path\.home\(\)|expanduser\(\s*['\"]~['\"]?|os\.homedir\(\))[^;\n]*?"
+    r"(?:(?:/|joinpath\(|join\([^,]*,)\s*['\"]([^'\"]*)['\"])?[^;\n]*?"
+    r"\b(?:write_text|write_bytes|unlink|rmtree|mkdir|touch|rename|replace|writeFileSync|appendFileSync|rmSync|open)\b")
 
 
 def _strip_heredocs(cmd: str) -> str:
@@ -167,8 +182,32 @@ def write_targets(cmd: str) -> list[str]:
     return list(dict.fromkeys(found))
 
 
-def _write_targets(cmd: str) -> list[str]:
+SHELLS = {"sh", "bash", "zsh", "dash", "ksh", "fish"}
+PWSH = {"pwsh", "powershell"}
+
+
+def inner_script(name: str, args: list[str]) -> str | None:
+    """Polecenie dla innej powłoki: `bash -c "…"`, `eval …`, `pwsh -Command …`, `cmd /c …`."""
+    if name == "eval":
+        return " ".join(args)
+    if name in SHELLS:
+        for i, a in enumerate(args[:-1]):
+            if re.fullmatch(r"-[a-zA-Z]*c[a-zA-Z]*", a):
+                return args[i + 1]
+    if name in PWSH:
+        for i, a in enumerate(args[:-1]):
+            if a.lower() in ("-c", "-command", "-encodedcommand") or a.lower().startswith("-com"):
+                return " ".join(args[i + 1:])
+    if name == "cmd":
+        for i, a in enumerate(args):
+            if a.lower() in ("/c", "/k"):
+                return " ".join(args[i + 1:])
+    return None
+
+
+def _write_targets(cmd: str, depth: int = 0) -> list[str]:
     found = [m for r in INLINE_WRITES for m in r.findall(cmd)]
+    found += ["~/" + m.lstrip("/") if m else "~" for m in HOME_WRITE.findall(cmd)]
     segments, cur, redirect_next = [], [], False
     for t in _tokens(cmd):
         if redirect_next:
@@ -215,6 +254,9 @@ def _write_targets(cmd: str) -> list[str]:
             continue
         before = len(found)
         found += redirects
+        script = inner_script(name, args) if depth < 3 else None
+        if script:
+            found += _write_targets(script, depth + 1)       # zapisy w poleceniu dla innej powłoki
         _segment_targets(name, args, found)
         if base:
             found[before:] = [t if re.match(r"^(~|\$\{?HOME\}?|\$env:|%)", t, re.I) or _is_abs(t)
