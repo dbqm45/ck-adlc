@@ -83,7 +83,10 @@ def diagnose(root: Path | None, sysinfo: system.SystemInfo | None = None) -> dic
         present = False
         problems.append(f"{path}: {e}")
     data["agentsBlock"] = {"path": path, "present": present}
-    if not present:
+    if not present and path == "AGENTS.md" and manifest.get("mode") == "private" and repo.tracked(root, path):
+        problems.append("AGENTS.md jest teraz w gicie (np. po git pull) i zastąpił plik z blokiem ck; uruchom "
+                        "ck update: w trybie prywatnym blok trafi do .ck-adlc/AGENTS.md, plik zespołu zostaje bez zmian")
+    elif not present:
         problems.append(f"brak bloku ck-adlc w {path}; uruchom ck update")
 
     if manifest.get("mode") == "shared":

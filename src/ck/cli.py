@@ -215,7 +215,7 @@ def cmd_update(args: argparse.Namespace) -> int:
                 copies = lifecycle.backups(root)
                 out.say(f"--dry-run: rollback do {copies[-1].name}" if copies else "--dry-run: brak kopii")
                 return out.done(EXIT_OK)
-            restored = lifecycle.run_rollback(root)
+            restored = lifecycle.run_rollback(root, args.force)
             out.data["restored"] = restored
             out.say("Rollback:", *(f"  {line}" for line in restored), "✓ Przywrócono stan sprzed ostatniej zmiany.")
             return out.done(EXIT_OK)

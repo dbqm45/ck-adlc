@@ -102,7 +102,8 @@ ck update [--self] [--rollback] [--force] [--dry-run]
 - Kolejność: plan (sprawdza repo, nic nie zmienia) → sprawdzenie zapisu → kopia → migracje → wykonanie. Błąd w repo zatrzymuje wszystko przed migracjami, a `--rollback` cofa także zmiany migracji. Aktualizacja bez zmian nie robi kopii.
 - Przed zapisem robi kopię zmienianych plików do `.ck-adlc/backup/<znacznik-czasu>/`; trzymane są 3 ostatnie.
 - Plik, którego suma nie zgadza się z manifestem (zmieniony ręcznie), nie jest nadpisywany: zostaje na liście w wyniku, `--force` nadpisuje po kopii.
-- `--rollback`: przywraca ostatnią kopię i poprzedni manifest.
+- `--rollback`: przywraca ostatnią kopię i poprzedni manifest. Plik zmieniony już po aktualizacji zostaje (rollback go wypisuje), `--rollback --force` przywraca i jego. Kolejny `--rollback` sięga do wcześniejszej kopii.
+- Tryb prywatny i `AGENTS.md` zespołu: gdy `git pull` przyniesie `AGENTS.md` do gita, git zastępuje nim plik ukryty w `.git/info/exclude` (z blokiem ck). `ck info` to wykrywa, a `ck update` przenosi blok do `.ck-adlc/AGENTS.md`; plik zespołu zostaje bez zmian.
 - Migracje między wersjami (zmiana nazw plików, kluczy ustawień) w `migrations/`, uruchamiane automatycznie i wypisywane.
 
 ### 4.3 `ck info`
