@@ -321,8 +321,8 @@ def load_layers(root: Path | None) -> tuple[list[Layer], list[Issue], dict | Non
             lock = read_json(root / orgsource.LOCK_FILE, {})
         except JsonError as e:
             lock = {}
-            issues.append(Issue("adlc.lock.json", PROJECT, "org", f"{e}; przywróć plik z gita (git checkout -- "
-                                "adlc.lock.json) albo uruchom ck update"))
+            issues.append(Issue("adlc.lock.json", PROJECT, "org", str(e) if "konflikt" in str(e) else
+                                f"{e}; popraw plik albo przywróć go z gita (git checkout -- adlc.lock.json)"))
         lock = lock if isinstance(lock, dict) else {}
         why = orgsource.detached(project.get("extends"), lock)
         pin = lock.get("org") if isinstance(lock.get("org"), dict) else None

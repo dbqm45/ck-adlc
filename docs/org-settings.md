@@ -236,7 +236,7 @@ Poświadczenia gita w CI muszą mieć dostęp do repo polityki, jeśli jest pryw
 
 | Klucz | Typ | Domyślnie | Reguła | Kto ustawia | Do czego | Działa od |
 | --- | --- | --- | --- | --- | --- | --- |
-| `adapters` | lista: `claude`, `codex`, `gemini`, `copilot` | `["claude"]` | | wszyscy | narzędzia agentowe, dla których `ck` generuje pliki | zapis w manifeście teraz; pliki narzędzi w Fazie 3 |
+| `adapters` | lista: `claude`, `codex`, `gemini`, `copilot` | `["claude"]` | | wszyscy | narzędzia agentowe, dla których `ck` generuje pliki | `ck install` bez `--adapter` bierze listę z ustawień (projektu, organizacji, osoby), potem wykryte narzędzia; tryb zespołowy zapisuje wybór w `adlc.config.json`, więc klon repo dostaje te same narzędzia |
 | `language` | tekst | `"pl"` | | wszyscy | język odpowiedzi w komendach `/ck*` | Faza 4 |
 | `modules.enabled` | lista nazw modułów | `[]` | | wszyscy | włączone moduły (`ck module add` dopisuje) | działa ([modules.md](modules.md)) |
 | `modules.required` | lista nazw modułów | `[]` | `projectOnly`, `grow` | organizacja, projekt | moduły, których osoba nie wyłączy; `ck info` zgłasza brakujące | działa |

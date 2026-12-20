@@ -6,6 +6,7 @@ import codecs
 import hashlib
 import json
 import os
+import re
 import shutil
 import stat
 import sys
@@ -28,6 +29,9 @@ def file_sha(path: Path) -> str | None:
         return None
 
 
+CONFLICT = re.compile(r"^<{7} .*$[\s\S]*^>{7} ", re.M)
+
+
 def read_json(path: Path, default=None):
     """Zawartość pliku JSON; `default`, gdy pliku nie ma. Uszkodzony plik to JsonError (nie zgadujemy)."""
     try:
@@ -36,6 +40,9 @@ def read_json(path: Path, default=None):
         return default
     except UnicodeDecodeError as e:
         raise JsonError(f"{path}: plik nie jest w UTF-8 ({e.reason})") from None
+    if CONFLICT.search(text):
+        raise JsonError(f"{path}: konflikt merge'a w pliku (znaczniki <<<<<<< i >>>>>>>); rozwiąż go w gicie albo "
+                        f"przywróć wersję z gita (git checkout -- {path.name})")
     try:
         return json.loads(text)
     except ValueError as e:

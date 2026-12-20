@@ -132,6 +132,8 @@ Usuwa wszystko z manifestu, blok z `AGENTS.md`, wpisy z `.git/info/exclude`, sw�
 
 Nie usuwa plików, które były w repo przed instalacją (manifest: `adopted`); plik człowieka nadpisany przez `install --force` wraca z `.ck-adlc/originals/`. Link symboliczny (np. `CLAUDE.md -> AGENTS.md`) zostaje linkiem, a zapis, który przez link wyszedłby poza repo, zatrzymuje całą zmianę. W dodatkowym worktree (`git worktree add`) wpisy w `.git/info/exclude` mają własny blok, a hook `pre-commit` zostaje, dopóki ck jest zainstalowany w innym worktree; katalogu hooków wspólnego dla wielu repo (globalny `core.hooksPath`) ck nie zmienia. Bez działającego gita nic nie zmienia.
 
+Bez manifestu (przerwana instalacja, usunięty uszkodzony manifest) `ck install` rozpoznaje swoje pliki po treści: nieśledzony plik identyczny z tym, co generuje ck, plik zawierający tylko blok ck i ustawienia narzędzi z samymi wpisami ck są plikami ck, więc późniejszy `uninstall` je usuwa. Plik w commicie zostaje plikiem zespołu. Uszkodzony albo niepełny manifest, lock z konfliktem merge'a i uszkodzona ostatnia kopia kończą się odmową bez zmian i instrukcją (przypadki z `tf`, `tests/test_tf_edges.py`).
+
 ### 4.5 `ck config`
 
 ```

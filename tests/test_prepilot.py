@@ -6,7 +6,7 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from helpers import TempDirMixin, git, leftovers, make_repo, run_ck, status
+from helpers import TempDirMixin, git, leftovers, make_repo, run_ck, status, symlink_or_skip
 
 from ck import adapters, config, guard, modules, secrets
 
@@ -46,7 +46,7 @@ class FileWriteTest(TempDirMixin, unittest.TestCase):
         outside = self.base / "outside"
         outside.mkdir()
         (self.root / ".agents" / "skills").mkdir(parents=True, exist_ok=True)
-        os.symlink(outside, self.root / ".agents" / "skills" / "ck-sec")
+        symlink_or_skip(self, outside, self.root / ".agents" / "skills" / "ck-sec")
         r = self.ck("module", "add", str(self.base / "mods" / "module-sec"), "--yes")
         self.assertNotEqual(r.returncode, 0, r.stdout + r.stderr)
         self.assertIn("poza repo", r.stdout + r.stderr)
@@ -54,7 +54,7 @@ class FileWriteTest(TempDirMixin, unittest.TestCase):
 
     def test_a4_symlinked_claude_md_is_left_alone(self):
         (self.root / "AGENTS.md").write_text("# zespół\n", encoding="utf-8")
-        os.symlink("AGENTS.md", self.root / "CLAUDE.md")
+        symlink_or_skip(self, "AGENTS.md", self.root / "CLAUDE.md")
         git(self.root, "add", "-A")
         git(self.root, "commit", "-qm", "link")
         r = self.ck("install", "--shared", "--adapter", "claude", "--yes")

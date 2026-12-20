@@ -77,6 +77,15 @@ def _repo(out: Out) -> Path | None:
     return root
 
 
+def _configured_adapters(root: Path) -> list[str]:
+    """Adaptery ustawione w warstwie organizacji, projektu albo osoby (np. wybór zespołu w klonie repo)."""
+    try:
+        entry = config.load(root).entries["adapters"]
+    except (config.ConfigError, OSError, KeyError):
+        return []
+    return list(entry.value) if entry.source != config.CORE and entry.value else []
+
+
 def cmd_install(args: argparse.Namespace, input_fn=input, interactive: bool | None = None) -> int:
     out = Out(args.json)
     root = _repo(out)
@@ -89,7 +98,7 @@ def cmd_install(args: argparse.Namespace, input_fn=input, interactive: bool | No
         if args.adapter:
             adapters = lifecycle.parse_adapters(args.adapter)
         else:
-            adapters = (old or {}).get("adapters") or detected or ["claude"]
+            adapters = (old or {}).get("adapters") or _configured_adapters(root) or detected or ["claude"]
         if args.private or args.shared:
             mode = "shared" if args.shared else "private"
         elif old and old.get("mode"):
@@ -119,9 +128,10 @@ def cmd_install(args: argparse.Namespace, input_fn=input, interactive: bool | No
     if result.backup:
         out.say(f"Kopia: {result.backup.relative_to(root).as_posix()}")
     out.say("✓ Zainstalowano." if not old else "✓ Instalacja odświeżona.")
-    if mode == "shared" and result.plan.commit:
-        out.say(f"Tryb zespołowy: dodaj do commita {', '.join(result.plan.commit)} (ck nie commituje sam).")
-        out.data["commit"] = result.plan.commit
+    pending = repo.uncommitted(root, result.plan.commit) if mode == "shared" else []
+    if mode == "shared" and pending:
+        out.say(f"Tryb zespołowy: dodaj do commita {', '.join(pending)} (ck nie commituje sam).")
+        out.data["commit"] = pending
     if result.plan.conflicts:
         out.err("pliki w konflikcie zostały bez zmian (wyżej); --force nadpisze je po kopii")
         return out.done(EXIT_PROBLEM)

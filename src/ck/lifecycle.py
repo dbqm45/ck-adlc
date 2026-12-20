@@ -15,6 +15,7 @@ import contextlib
 import json
 import datetime
 import os
+import re
 import shutil
 import stat
 import tempfile
@@ -35,6 +36,7 @@ ORIGINALS = CK_DIR + "/originals"   # pliki człowieka nadpisane przez install -
 MANIFEST = ".ck-adlc/manifest.json"
 BACKUP_DIR = ".ck-adlc/backup"
 BACKUP_KEEP = 3
+BACKUP_NAME = re.compile(r"^\d{8}-\d{6}-v")
 AGENTS = "AGENTS.md"
 LOCAL_AGENTS = ".ck-adlc/AGENTS.md"
 CONFIG = config.PROJECT_FILE
@@ -221,6 +223,9 @@ def read_manifest(root: Path) -> dict | None:
         raise LifecycleError(f"{e}\nUsuń albo popraw manifest i uruchom ck install ponownie.") from None
     if data is not None and not isinstance(data, dict):
         raise LifecycleError(f"{root / MANIFEST}: oczekiwany obiekt JSON")
+    if data is not None and not (isinstance(data.get("version"), str) and isinstance(data.get("files"), dict)):
+        raise LifecycleError(f"{root / MANIFEST}: manifest jest niepełny (brak wersji albo listy plików)\n"
+                             "Usuń go i uruchom ck install ponownie: ck rozpozna swoje pliki po treści.")
     return data
 
 
@@ -265,6 +270,10 @@ def plan_apply(root: Path, *, mode: str, adapters: list[str], detected: list[str
     `settings`: nowa treść plików ustawień (adlc.config.json, .ck-adlc/me.json)."""
     plan = Plan(root)
     old = old or {}
+    # Bez manifestu (przerwana instalacja, usunięty uszkodzony manifest) ślady ck rozpoznajemy po treści:
+    # nieśledzony plik identyczny z tym, co ck generuje, albo zawierający tylko blok ck, jest plikiem ck.
+    recovering = not old
+    traces = False                           # znalezione pliki ck poza gitem: instalacja była, manifest zginął
     old_files: dict[str, str] = old.get("files") or {}
     prev_agents: dict = old.get("agents") or {}
     created: dict = dict(old.get("created") or {})
@@ -304,7 +313,10 @@ def plan_apply(root: Path, *, mode: str, adapters: list[str], detected: list[str
             want = cur                       # ten sam tekst, inne końce linii (core.autocrlf na Windows)
         if cur == want:
             if rel not in old_files and cur is not None:
-                adopted.setdefault(rel, "same")
+                if not recovering or repo.tracked(root, rel):
+                    adopted.setdefault(rel, "same")
+                else:
+                    traces = True
             new_files[rel] = want
         elif cur is None:
             plan.add("add", rel, data=data)
@@ -342,7 +354,8 @@ def plan_apply(root: Path, *, mode: str, adapters: list[str], detected: list[str
         if target == AGENTS:
             same = prev_agents.get("path") == AGENTS and blocks.span(t.text, MD_BEGIN, MD_END) is not None
             new_text, added = blocks.put(t.text, MD_BEGIN, MD_END, agents_block(), t.eol)
-            agents_info["created"] = prev_agents.get("created", False) if same else not t.exists
+            agents_info["created"] = prev_agents.get("created", False) if same else \
+                not t.exists or (recovering and _only_block(root, AGENTS, t.text))
             agents_info["addedNewline"] = prev_agents.get("addedNewline", False) if same else added
             if new_text != t.text:
                 plan.add("block" if t.exists else "create", AGENTS, data=t.encode(new_text))
@@ -354,9 +367,15 @@ def plan_apply(root: Path, *, mode: str, adapters: list[str], detected: list[str
     # Ustawienia projektu i lock: zapamiętujemy sumę z chwili utworzenia, żeby `uninstall` nie skasował zmian zespołu.
     settings = settings or {}
     if not (root / CONFIG).exists():
-        data = settings.pop(CONFIG, None) or dump_json(DEFAULT_PROJECT)
+        # W trybie zespołowym wybór adapterów trafia do ustawień projektu: klon repo instaluje te same narzędzia.
+        default = {**DEFAULT_PROJECT, "adapters": adapters} if mode == "shared" else DEFAULT_PROJECT
+        data = settings.pop(CONFIG, None) or dump_json(default)
         plan.add("create", CONFIG, data=data)
         created["config"] = sha256(data)
+    elif traces and _default_config(root / CONFIG) and not repo.tracked(root, CONFIG):
+        created["config"] = file_sha(root / CONFIG)
+    if traces and (root / LOCK).is_file() and not repo.tracked(root, LOCK):
+        created["lock"] = True
     for rel, data in sorted(settings.items()):
         if file_sha(root / rel) != sha256(data):
             plan.add("settings" if (root / rel).exists() else "create", rel, data=data)
@@ -371,8 +390,8 @@ def plan_apply(root: Path, *, mode: str, adapters: list[str], detected: list[str
             plan.add("delete", modules.ME_LOCK, "brak modułów osoby")
 
     hook_info = _plan_hook(plan, root, mode, old.get("hook") or {})
-    merges = _plan_merges(plan, root, mode, adapters, old)
-    pointers = _plan_pointers(plan, root, mode, adapters, target, old)
+    merges = _plan_merges(plan, root, mode, adapters, old, recovering)
+    pointers = _plan_pointers(plan, root, mode, adapters, target, old, recovering)
 
     # Wpisy w .git/info/exclude. W trybie prywatnym ukrywamy każdy nieśledzony plik ustawień projektu, także
     # zostawiony przez `uninstall --keep-config` (wtedy nie jest "nasz" i `uninstall` go nie usunie).
@@ -585,7 +604,29 @@ def _eol_same(path: Path, data: bytes) -> bool:
         return False
 
 
-def _plan_pointers(plan: Plan, root: Path, mode: str, adapters: list[str], target: str, old: dict) -> dict:
+def _default_config(path: Path) -> bool:
+    """Ustawienia projektu w postaci, w jakiej tworzy je ck (rozpoznanie bez manifestu)."""
+    try:
+        data = read_json(path)
+    except JsonError:
+        return False
+    if not isinstance(data, dict):
+        return False
+    rest = {k: v for k, v in data.items() if k != "adapters"}
+    return rest == DEFAULT_PROJECT and path.read_bytes() == dump_json(data)
+
+
+def _only_block(root: Path, rel: str, text: str) -> bool:
+    """Nieśledzony plik, w którym poza blokiem ck nie ma nic: utworzył go ck (rozpoznanie bez manifestu)."""
+    try:
+        span = blocks.span(text, MD_BEGIN, MD_END)
+    except blocks.BlockError:
+        return False
+    return span is not None and not blocks.drop(text, MD_BEGIN, MD_END).strip() and not repo.tracked(root, rel)
+
+
+def _plan_pointers(plan: Plan, root: Path, mode: str, adapters: list[str], target: str, old: dict,
+                   recovering: bool = False) -> dict:
     prev: dict = old.get("pointers") or {}
     want, notes = tools.pointers(adapters, target, lambda r: repo.tracked(root, r), mode)
     plan.notes.extend(notes)
@@ -598,7 +639,10 @@ def _plan_pointers(plan: Plan, root: Path, mode: str, adapters: list[str], targe
         outside = blocks.drop(text, MD_BEGIN, MD_END) if MD_BEGIN in text else text
         if f"@{target}" in outside or f"@./{target}" in outside:
             continue                         # człowiek już wskazał instrukcje; nie dublujemy
-        out[rel] = _plan_block(plan, root, rel, body, prev.get(rel))
+        info = _plan_block(plan, root, rel, body, prev.get(rel))
+        if recovering and rel not in prev and _only_block(root, rel, text):
+            info["created"] = True
+        out[rel] = info
     for rel, info in prev.items():
         if rel not in out and (root / rel).is_file():
             try:
@@ -608,7 +652,7 @@ def _plan_pointers(plan: Plan, root: Path, mode: str, adapters: list[str], targe
     return out
 
 
-def _plan_merges(plan: Plan, root: Path, mode: str, adapters: list[str], old: dict) -> dict:
+def _plan_merges(plan: Plan, root: Path, mode: str, adapters: list[str], old: dict, recovering: bool = False) -> dict:
     """Wpisy ck w plikach ustawień narzędzi (hooki guardów, kontekst Gemini): tylko nasze, reszta pliku zostaje."""
     prev: dict = old.get("merges") or {}
     out = {}
@@ -636,7 +680,11 @@ def _plan_merges(plan: Plan, root: Path, mode: str, adapters: list[str], old: di
         base = m.strip(current or {}, state)
         before = state.get("before")              # bajty pliku sprzed pierwszego łączenia (latin-1)
         if enabled:
-            if current is not None and not state:
+            if current is not None and not state and recovering and base != current:
+                state["created"] = not base and not tracked     # wpisy ck bez zapisu stanu: plik po ck
+                if base:
+                    state["before"] = dump_json(base).decode("latin-1")
+            elif current is not None and not state:
                 state["before"] = path.read_bytes().decode("latin-1")
             state["created"] = bool(state.get("created")) or current is None
             new = m.apply(base, state)
@@ -807,9 +855,11 @@ def backups(root: Path) -> list[Path]:
         return []
     found = []
     for d in base.iterdir():
+        if not d.is_dir():
+            continue                       # zabłąkany plik w katalogu kopii
         try:
             meta = read_json(d / "backup.json")
-        except JsonError:
+        except (JsonError, OSError):
             continue
         if isinstance(meta, dict):
             found.append((meta.get("createdNs", 0), d.name, d))
@@ -857,6 +907,11 @@ def rollback(root: Path) -> list[str]:
     if not copies:
         raise LifecycleError(f"brak kopii w {BACKUP_DIR}; nie ma do czego wrócić")
     src = copies[-1]
+    damaged = sorted(d.name for d in (root / BACKUP_DIR).iterdir()
+                     if d.is_dir() and BACKUP_NAME.match(d.name) and d.name > src.name and d not in copies)
+    if damaged:
+        raise LifecycleError(f"ostatnia kopia {damaged[-1]} jest uszkodzona (brak albo zły backup.json); nic nie "
+                             f"zmieniłem. Przenieś ją poza {BACKUP_DIR}, żeby wrócić do wcześniejszej ({src.name}).")
     meta = read_json(src / "backup.json")
     missing = [rel for rel in meta.get("files", []) if not (src / "files" / rel).is_file()]
     if missing:

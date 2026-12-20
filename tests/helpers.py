@@ -72,3 +72,13 @@ class TempDirMixin:
 
     def ck(self, root, *args):
         return run_ck(*args, cwd=root, home=self.home)
+
+
+def symlink_or_skip(test, target, link) -> None:
+    """Link symboliczny albo pominięcie testu: zwykłe konto Windows bez trybu dewelopera nie może tworzyć linków
+    (WinError 1314). Przypadek z `tf` (test_windows_paths)."""
+    import os
+    try:
+        os.symlink(target, link)
+    except OSError as e:
+        test.skipTest(f"brak prawa do linków symbolicznych: {e}")
