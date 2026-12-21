@@ -43,8 +43,10 @@ MISSING_SCRIPT = re.compile(r"npm (ERR!|error) Missing script|Missing script: |e
 WRAPPERS = {"npx", "pnpm", "yarn", "bunx", "bun", "uv", "poetry", "pipenv", "run", "exec", "python", "python3", "py",
             "-m", "dlx", "--"}
 DEP_DIRS = ("node_modules", ".venv", "venv")   # zależności poza gitem: worktree bazy dostaje do nich dowiązanie
-EXIT = ("Napraw przyczynę i zakończ turę ponownie. Nie usuwaj, nie wyłączaj i nie osłabiaj testów ani "
-        "weryfikatorów. Jeśli błąd nie wynika z twojej zmiany, zakończ turę raportem dla człowieka.")
+EXIT = ("Napraw przyczynę i zakończ turę ponownie. Gdy test sprawdza zachowanie, które zadanie każe zmienić, "
+        "zaktualizuj jego oczekiwania do nowego zachowania. Nie usuwaj i nie wyłączaj testów, nie poluzowuj "
+        "asercji i nie zmieniaj komend ani konfiguracji weryfikatorów. Jeśli błąd nie wynika z twojej zmiany, "
+        "zakończ turę raportem dla człowieka.")
 
 
 def git(root: Path, *args: str) -> str | None:

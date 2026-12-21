@@ -7,7 +7,8 @@ Przygotuj świeżą recenzję bieżącej zmiany ({{args}}).
 2. Zbierz zmianę: `git diff <baza>` oraz listę nowych plików (`git ls-files --others --exclude-standard`).
 3. Uruchom agenta `ck-gates-reviewer` w nowym kontekście. Przekaż mu tylko cel zadania, DoD albo ścieżkę do
    SPEC.md, diff w treści polecenia i listę nowych plików (przy dużej zmianie: listę zmienionych plików, które
-   przeczyta sam). Nie przekazuj własnej oceny zmiany.
+   przeczyta sam). Nie przekazuj własnej oceny zmiany. Uruchom go na pierwszym planie, nie w tle, i poczekaj
+   na jego raport w tej samej turze: nie planuj wznowienia ani nie kończ tury przed raportem.
 4. Uwagi „Important” popraw albo wyjaśnij, dlaczego ich nie poprawiasz. Drobne uwagi zostaw człowiekowi.
 5. Zakończ raportem dla człowieka: werdykt recenzenta, co poprawiłeś, co zostało, i dosłowne wyjście
    weryfikatorów (komendy z `ck config gates --json` albo `ck init --facts`).

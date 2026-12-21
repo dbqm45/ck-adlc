@@ -153,7 +153,7 @@ class VerifierTest(GatesBase):
         self.assertIn("module-gates: weryfikatory nie przechodzą", reason)
         self.assertIn("python -m unittest discover -s tests", reason)
         self.assertIn("AssertionError: 2 != 1", reason)
-        self.assertIn("Nie usuwaj, nie wyłączaj", reason)
+        self.assertIn("Nie usuwaj i nie wyłączaj testów", reason)
         self.assertIn("runda 1 z 2", reason)
 
     def test_rounds_escalation_then_pass(self):

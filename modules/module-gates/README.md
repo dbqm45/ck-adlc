@@ -28,7 +28,8 @@ Komendy pochodzą z `ck init --facts` (np. `npm test`, `python -m pytest`, `go t
   idzie raz do człowieka, a wpis trafia do `.git/ck-adlc/gates/flaky.jsonl`. Czerwony dwa razy idzie dalej
   jak zwykły czerwony wynik.
 - **Czerwony wynik blokuje zakończenie.** Powód zawiera komendę, kod wyjścia i koniec wyjścia (40 linii), a
-  do tego drogę wyjścia: napraw, nie osłabiaj testów, a gdy błąd nie wynika ze zmiany, zakończ raportem.
+  do tego drogę wyjścia: napraw; oczekiwania testu dopasuj tylko do zachowania, które zadanie każe zmienić;
+  nie usuwaj i nie wyłączaj testów; a gdy błąd nie wynika ze zmiany, zakończ raportem.
   Po `hooks.maxAttempts` blokadach z rzędu (domyślnie 2) `ck hook` każe zakończyć turę raportem dla
   człowieka, a następne zakończenie przechodzi.
 - **Błąd zastany.** Przy czerwonym wyniku ta sama komenda uruchamia się na commicie bazy w tymczasowym
