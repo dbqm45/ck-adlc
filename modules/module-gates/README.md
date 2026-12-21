@@ -13,21 +13,50 @@ ck module add github:dbqm45/ck-adlc/modules/module-gates@v0.6.0
 Gdy model kończy turę, hook `stop` uruchamia weryfikatory projektu: domyślnie `lint`, `typecheck` i `test`.
 Komendy pochodzą z `ck init --facts` (np. `npm test`, `python -m pytest`, `go test ./...`) albo z ustawień.
 
-- Czerwony wynik blokuje zakończenie. Powód zawiera komendę, kod wyjścia i koniec wyjścia (40 linii), a do
-  tego drogę wyjścia: napraw, nie osłabiaj testów, a gdy błąd nie wynika ze zmiany, zakończ raportem.
-- Po `hooks.maxAttempts` blokadach z rzędu (domyślnie 2) `ck hook` każe zakończyć turę raportem dla
+- **Co jest sprawdzane.** Zmiany w drzewie roboczym i commity spoza bazy. Baza to gałąź śledzona, a bez
+  niej gałąź domyślna (`origin/HEAD`, `main`, `master`). Commit na nowej gałęzi bez upstreamu też jest
+  sprawdzany. Bez żadnej bazy (np. lokalna `main` bez zdalnego repo) każdy nowy HEAD jest sprawdzany raz.
+- **Czerwony wynik blokuje zakończenie.** Powód zawiera komendę, kod wyjścia i koniec wyjścia (40 linii), a
+  do tego drogę wyjścia: napraw, nie osłabiaj testów, a gdy błąd nie wynika ze zmiany, zakończ raportem.
+  Po `hooks.maxAttempts` blokadach z rzędu (domyślnie 2) `ck hook` każe zakończyć turę raportem dla
   człowieka, a następne zakończenie przechodzi.
-- Weryfikator, który nie może ruszyć (brak narzędzia, kod 127 lub 9009), od razu kieruje sprawę do
-  człowieka: kolejne rundy niczego nie zmienią.
-- Weryfikatory działają tylko, gdy jest co sprawdzać: zmiany w drzewie roboczym albo commity, których nie ma
-  na gałęzi śledzonej. Zielony wynik jest zapamiętany dla stanu repo i listy weryfikatorów
-  (`.git/ck-adlc/gates/green.json`), więc zakończenie bez zmian nie uruchamia testów drugi raz.
-- Wszystkie weryfikatory mają razem 530 s. Uruchamiają się wszystkie, żeby jedna runda pokazała wszystkie
-  błędy.
-- Repo bez wykrytych komend nie ma weryfikatorów: bramka przepuszcza.
+- **Błąd zastany.** Przy czerwonym wyniku ta sama komenda uruchamia się na commicie bazy w tymczasowym
+  `git worktree` (dostaje dowiązania do `node_modules`, `.venv` i `venv`). Ten sam wynik na bazie, po
+  pominięciu liczb, czasów i ścieżek, to błąd zastany: idzie raz do człowieka i nie blokuje kolejnych tur.
+  Inny wynik, np. nowy czerwony test obok starego, albo brak porównania blokuje jak zwykle. Wynik bazy jest
+  zapamiętany dla jej commita (`.git/ck-adlc/gates/baseline.json`).
+- **Problem środowiska** od razu kieruje sprawę do człowieka, bo kolejne rundy niczego nie zmienią:
+  - brak komendy (kod 127 lub 9009, „command not found”, „is not recognized”);
+  - brak skryptu (`npm` „Missing script”, brak `package.json`, `make` „No rule to make target”);
+  - brak samego narzędzia uruchamiającego (`No module named pytest`, `Cannot find module 'jest'`). Brak
+    modułu importowanego przez kod projektu to zwykły czerwony wynik.
+  - przekroczony czas.
+- **Środowisko narzędzia.** Weryfikatory dostają całe środowisko narzędzia (`permissions.env: ["*"]`), więc
+  testy widzą `JAVA_HOME`, `VIRTUAL_ENV` czy `DATABASE_URL` tak jak agent. Audyt przy instalacji pokazuje to
+  jako `env-all`.
+- **Pamięć.** Zielony wynik i sprawa przekazana człowiekowi są zapamiętane dla stanu repo i listy
+  weryfikatorów (`.git/ck-adlc/gates/`), więc zakończenie bez zmian nie uruchamia testów drugi raz. Sprawa
+  u człowieka wraca dopiero, gdy zmieni się jej przyczyna.
+- Wszystkie weryfikatory i porównanie z bazą mają razem 530 s. Uruchamiają się wszystkie, żeby jedna runda
+  pokazała wszystkie błędy.
+- Repo bez wykrytych komend nie ma weryfikatorów: bramka przepuszcza, a `ck info` o tym ostrzega.
 
-Audyt przy `ck module add` zgłasza `dynamic-exec` w `hooks/stop.py`. To zamierzone: moduł uruchamia komendy
-projektu w powłoce.
+Audyt przy `ck module add` zgłasza `dynamic-exec` w `hooks/stop.py` (moduł uruchamia komendy projektu w
+powłoce) i `env-all`. Oba są zamierzone.
+
+## Konfiguracja weryfikatorów
+
+Agent nie zmienia tego, czym sprawdza się jego pracę. Zmiana w zmianie względem bazy od razu kieruje sprawę
+do człowieka (raz dla danego zestawu plików):
+- pliki konfiguracji: `pytest.ini`, `tox.ini`, `setup.cfg`, `conftest.py` w korzeniu, `jest.config.*`,
+  `vitest.config.*`, `.mocharc*`, `karma.conf.*`, `phpunit.xml`, `.eslintrc*`, `eslint.config.*`,
+  `.golangci.yml`, `ruff.toml`, `mypy.ini`, `.flake8`, `pyrightconfig.json`, `biome.json`, `.rubocop.yml`,
+  `Makefile`, `justfile`, `Taskfile.yml`;
+- `package.json`: tylko `scripts`, `jest`, `eslintConfig`, `mocha` (wersja i zależności nie);
+- `pyproject.toml`: tylko sekcje `[tool.pytest]`, `[tool.ruff]`, `[tool.mypy]`, `[tool.pyright]`,
+  `[tool.coverage]`, `[tool.flake8]`.
+
+Własne komendy w `gates.verify.commands` leżą w `adlc.config.json`, który guard rdzenia chroni przed agentem.
 
 ## Kontrola zakresu
 
@@ -49,8 +78,9 @@ Działa zawsze, bez ustawienia, które ją wyłącza.
 - Przed zapisem: odmowa dopisania znacznika wyłączającego test do istniejącego pliku testów. Znaczniki
   wbudowane to m.in. `@pytest.mark.skip`, `xfail`, `@unittest.skip`, `it.skip`, `xit`, `.only`, `@Disabled`,
   `@Ignore`, `t.Skip`, `#[ignore]`. Nowy plik testów może je mieć.
-- Przy zakończeniu tury: usunięty plik testów, mniej definicji testów w pliku albo nowy znacznik w diffie
-  blokuje zakończenie. Po limicie rund sprawa idzie do człowieka i nie wraca, dopóki zestaw problemów się
+- Przy zakończeniu tury: mniej definicji testów łącznie we wszystkich plikach zmiany (także usuniętych i
+  nowych) albo nowy znacznik w diffie blokuje zakończenie. Przeniesienie testu do innego pliku i usunięcie
+  pliku pomocniczego bez testów nie są problemem. Po limicie rund sprawa idzie do człowieka i nie wraca, dopóki zestaw problemów się
   nie zmieni.
 - `gates.tests.markers` dodaje własne wyrażenia regularne (lista `grow`).
 - Pliki testów rozpoznaje po ścieżce: `tests/`, `test_*.py`, `*_test.go`, `*.test.ts`, `*.spec.js`,
@@ -97,8 +127,11 @@ pozwala albo człowiek zatwierdza odruchowo.
 
 ## Ograniczenia
 
-- Weryfikatory uruchamiają całe komendy projektu, a nie tylko testy dotkniętego modułu.
-- Agent, który zmieni definicję komendy (np. skrypt `test` w `package.json`), zmienia też weryfikator.
-  Pliki z definicjami można dodać do `gates.scope.protectedPaths`.
+- Weryfikatory uruchamiają całe komendy projektu, a nie tylko testy dotkniętego modułu. Zestaw dłuższy niż
+  530 s trafia do człowieka; wtedy ustaw szybszą komendę w `gates.verify.commands`.
+- Porównanie z bazą widzi tylko wynik komend. Gdy worktree bazy nie ma czegoś, co jest tylko w drzewie
+  roboczym (np. `.env`, wygenerowane pliki), wynik bazy będzie inny, a bramka zablokuje jak przy zwykłym
+  czerwonym wyniku.
+- Niestabilny test daje różne wyniki, więc nie zostanie uznany za błąd zastany.
 - Ochrona testów liczy definicje testów i znaczniki w diffie. Nie wykryje osłabienia asercji wewnątrz
-  testu; to zadanie świeżego recenzenta (2.5).
+  testu; to zadanie świeżego recenzenta.

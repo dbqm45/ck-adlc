@@ -178,8 +178,12 @@ def module_settings(root: Path) -> dict[str, dict]:
 
 
 def _env(entry: dict) -> dict:
-    keep = ENV_KEEP | {k for k in entry.get("env") or [] if isinstance(k, str)}
-    env = {k: v for k, v in os.environ.items() if k in keep or k.startswith("CK_")}
+    """Środowisko skryptu modułu: krótka lista zmiennych i `permissions.env` modułu. `"*"` to całe środowisko
+    narzędzia (np. weryfikatory module-gates uruchamiają testy projektu, które potrzebują JAVA_HOME,
+    VIRTUAL_ENV czy DATABASE_URL); audyt pokazuje to przy instalacji."""
+    wanted = {k for k in entry.get("env") or [] if isinstance(k, str)}
+    keep = ENV_KEEP | wanted
+    env = {k: v for k, v in os.environ.items() if "*" in wanted or k in keep or k.startswith("CK_")}
     env["PYTHONIOENCODING"] = "utf-8"
     return env
 

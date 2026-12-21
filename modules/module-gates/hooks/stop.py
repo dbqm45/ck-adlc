@@ -2,28 +2,47 @@
 
 Wejście (JSON na stdin, od `ck hook stop`): `root`, `settings` (ustawienia `gates.*` po scaleniu warstw),
 `commands` (komendy wykryte jak w `ck init --facts`), `attempt`, `max_attempts`.
-Wyjście: `{}` albo `{"block": true, "reason": …}`; `"escalate": true`, gdy weryfikator nie może ruszyć.
+Wyjście: `{}`, `{"block": true, "reason": …}` albo `{"escalate": true, "reason": …}`.
 
 Kolejne blokady i eskalację po limicie rund liczy `ck hook` (`hooks.maxAttempts`).
 
-Weryfikatory działają tylko, gdy jest co sprawdzać: zmiany w drzewie roboczym albo commity, których nie ma
-na gałęzi śledzonej. Wynik zielony jest zapamiętany dla stanu repo, więc kolejne zakończenie bez zmian
-nie uruchamia testów drugi raz.
+- Co sprawdzać: zmiany w drzewie roboczym i commity spoza bazy. Baza to gałąź śledzona, a bez niej gałąź
+  domyślna (`origin/HEAD`, `main`, `master`). Bez żadnej z nich każdy nowy HEAD jest sprawdzany raz.
+- Wynik zielony jest zapamiętany dla stanu repo i listy weryfikatorów.
+- Czerwony wynik: ta sama komenda na bazie (tymczasowy `git worktree`). Ten sam wynik także tam (po
+  pominięciu liczb, czasów i ścieżek) to błąd zastany: idzie raz do człowieka zamiast blokować każdą turę.
+  Inny wynik albo brak porównania blokuje.
+- Problem środowiska (brak narzędzia, brak modułu uruchamiającego, przekroczony czas) idzie od razu do
+  człowieka: kolejne rundy poprawek go nie rozwiążą.
+- Sprawa przekazana człowiekowi nie wraca, dopóki się nie zmieni (`.git/ck-adlc/gates/ack.json`).
 """
 
 from __future__ import annotations
 
 import hashlib
 import json
+import os
+import re
+import shlex
+import shutil
 import subprocess
 import sys
+import tempfile
 import time
 from pathlib import Path
 
 ORDER = ("lint", "typecheck", "test", "build")
-BUDGET = 530                 # sekundy na wszystkie weryfikatory; hook ma 560 s
+BUDGET = 530                 # sekundy na weryfikatory i porównanie z bazą; hook ma 560 s
 TAIL_LINES, TAIL_CHARS = 40, 2500
 NOT_FOUND = {127, 9009}      # powłoka POSIX i cmd.exe: komenda nie istnieje
+SHELL_MISSING = re.compile(r"command not found|is not recognized as an internal or external command"
+                           r"|^(/bin/)?(ba|z|da)?sh(: line \d+)?: (\d+: )?\S+: not found", re.M | re.I)
+MISSING_SCRIPT = re.compile(r"npm (ERR!|error) Missing script|Missing script: |error Command \"\S+\" not found"
+                            r"|ERR_PNPM_NO_SCRIPT|No rule to make target|Could not read package\.json"
+                            r"|ENOENT[^\n]*package\.json", re.I)
+WRAPPERS = {"npx", "pnpm", "yarn", "bunx", "bun", "uv", "poetry", "pipenv", "run", "exec", "python", "python3", "py",
+            "-m", "dlx", "--"}
+DEP_DIRS = ("node_modules", ".venv", "venv")   # zależności poza gitem: worktree bazy dostaje do nich dowiązanie
 EXIT = ("Napraw przyczynę i zakończ turę ponownie. Nie usuwaj, nie wyłączaj i nie osłabiaj testów ani "
         "weryfikatorów. Jeśli błąd nie wynika z twojej zmiany, zakończ turę raportem dla człowieka.")
 
@@ -36,16 +55,31 @@ def git(root: Path, *args: str) -> str | None:
     return r.stdout.decode("utf-8", "replace") if r.returncode == 0 else None
 
 
-def fingerprint(root: Path, todo: list) -> str | None:
-    """Stan do sprawdzenia albo None, gdy nie ma zmian: czyste drzewo i brak commitów spoza gałęzi śledzonej."""
+def base_ref(root: Path) -> tuple[str, str]:
+    """(commit bazy, skąd): `upstream`, `default` (gałąź domyślna) albo `head` (brak bazy, baza = HEAD)."""
+    head = (git(root, "rev-parse", "HEAD") or "").strip()
+    up = (git(root, "merge-base", "HEAD", "@{upstream}") or "").strip()
+    if up:
+        return up, "upstream"
+    current = (git(root, "rev-parse", "--abbrev-ref", "HEAD") or "").strip()
+    origin = (git(root, "symbolic-ref", "--quiet", "--short", "refs/remotes/origin/HEAD") or "").strip()
+    for ref in dict.fromkeys(r for r in (origin, "origin/main", "origin/master", "main", "master") if r):
+        if ref == current:                        # lokalna gałąź główna, na której stoimy, nie jest bazą
+            continue
+        mb = (git(root, "merge-base", "HEAD", ref) or "").strip()
+        if mb:
+            return mb, "default"
+    return head, "head"
+
+
+def fingerprint(root: Path, todo: list, base: tuple[str, str]) -> str | None:
+    """Stan do sprawdzenia albo None, gdy nie ma czego sprawdzać: czyste drzewo i HEAD na bazie."""
     status = git(root, "status", "--porcelain=v1", "--untracked-files=all")
     head = (git(root, "rev-parse", "HEAD") or "").strip()
     if status is None:
         return "bez-gita"
-    if not status.strip():
-        upstream = git(root, "rev-parse", "--verify", "--quiet", "@{upstream}")
-        if upstream is None or upstream.strip() == head:
-            return None
+    if not status.strip() and base[1] != "head" and base[0] == head:
+        return None
     h = hashlib.sha256()
     h.update(json.dumps(todo).encode())                 # inne weryfikatory: wynik zielony nie obowiązuje
     h.update(head.encode())
@@ -62,15 +96,146 @@ def fingerprint(root: Path, todo: list) -> str | None:
     return h.hexdigest()
 
 
-def state_file(root: Path) -> Path | None:
-    rel = (git(root, "rev-parse", "--git-path", "ck-adlc/gates/green.json") or "").strip()
+# ---------------------------------------------------------------- stan w .git/ck-adlc/gates
+
+
+def state_path(root: Path, name: str) -> Path | None:
+    rel = (git(root, "rev-parse", "--git-path", f"ck-adlc/gates/{name}") or "").strip()
     return (root / rel) if rel else None
+
+
+def load(root: Path, name: str) -> dict:
+    p = state_path(root, name)
+    try:
+        data = json.loads(p.read_text(encoding="utf-8")) if p else {}
+        return data if isinstance(data, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
+def save(root: Path, name: str, data: dict) -> None:
+    p = state_path(root, name)
+    if not p:
+        return
+    try:
+        p.parent.mkdir(parents=True, exist_ok=True)
+        p.write_bytes(json.dumps(data).encode("utf-8"))
+    except OSError:
+        pass
+
+
+def escalate_once(root: Path, kind: str, key_parts: list[str], reason: str) -> dict:
+    key = hashlib.sha256("\n".join(sorted(key_parts)).encode()).hexdigest()
+    ack = load(root, "ack.json")
+    if ack.get(kind) == key:
+        return {}
+    ack[kind] = key
+    save(root, "ack.json", ack)
+    return {"escalate": True, "reason": reason}
+
+
+# ---------------------------------------------------------------- uruchamianie
 
 
 def tail(text: str) -> str:
     lines = text.strip().splitlines()[-TAIL_LINES:]
-    out = "\n".join(lines)
-    return out[-TAIL_CHARS:]
+    return "\n".join(lines)[-TAIL_CHARS:]
+
+
+def runner(cmd: str) -> str | None:
+    """Narzędzie, które komenda uruchamia (`pytest` w `uv run pytest`, `jest` w `npx jest`)."""
+    try:
+        words = shlex.split(cmd)
+    except ValueError:
+        words = cmd.split()
+    for w in words:
+        if "=" in w and not w.startswith("-"):
+            continue
+        name = Path(w).name.lower()
+        if name in WRAPPERS or name.startswith("-"):
+            continue
+        return re.sub(r"\.(exe|cmd|bat)$", "", name)
+    return None
+
+
+def env_problem(cmd: str, code: int, out: str) -> bool:
+    """Weryfikator nie ruszył z powodu środowiska, a nie błędu w kodzie."""
+    if code in NOT_FOUND or SHELL_MISSING.search(out) or MISSING_SCRIPT.search(out):
+        return True
+    tool = runner(cmd)
+    if not tool:
+        return False
+    t = re.escape(tool)
+    return bool(re.search(rf"No module named ['\"]?{t}\b|Cannot find module ['\"][^'\"]*\b{t}\b"
+                          rf"|ModuleNotFoundError: No module named ['\"]{t}['\"]", out))
+
+
+def run(cmd: str, cwd: Path, timeout: float) -> tuple[str, str]:
+    """("ok" | "red" | "env" | "timeout", wyjście)."""
+    if timeout < 5:
+        return "timeout", ""
+    try:
+        r = subprocess.run(cmd, shell=True, cwd=cwd, capture_output=True, timeout=timeout)
+    except subprocess.TimeoutExpired:
+        return "timeout", ""
+    except OSError as e:
+        return "env", str(e)
+    out = tail((r.stdout + b"\n" + r.stderr).decode("utf-8", "replace"))
+    if r.returncode == 0:
+        return "ok", out
+    return ("env" if env_problem(cmd, r.returncode, out) else "red"), f"kodem {r.returncode}\n{out}"
+
+
+def signature(out: str, root: Path) -> str:
+    """Wynik bez tego, co zmienia się między uruchomieniami: ścieżki katalogu, liczby, czasy, adresy."""
+    text = out.replace(str(root), "<repo>")
+    text = re.sub(r"\S*ck-gates-base-\w+/wt", "<repo>", text)
+    text = re.sub(r"0x[0-9a-fA-F]+|\d+(\.\d+)?", "N", text)
+    return "\n".join(line.strip() for line in text.splitlines() if line.strip())
+
+
+def baseline(root: Path, base: str, kind: str, cmd: str, deadline: float) -> tuple[str, str]:
+    """Wynik komendy na commicie bazy: ("red", podpis wyniku), ("ok", "") albo ("unknown", "")."""
+    cache = load(root, "baseline.json")
+    key = f"{base}|{cmd}"
+    if isinstance(cache.get(key), list):
+        return cache[key][0], cache[key][1]
+    tmp = Path(tempfile.mkdtemp(prefix="ck-gates-base-"))
+    wt = tmp / "wt"
+    state, out = "unknown", ""
+    try:
+        if git(root, "worktree", "add", "--detach", "--quiet", str(wt), base) is None:
+            return "unknown", ""
+        for d in DEP_DIRS:
+            if (root / d).is_dir() and not (wt / d).exists():
+                try:
+                    (wt / d).symlink_to(root / d, target_is_directory=True)
+                except OSError:
+                    pass
+        state, out = run(cmd, wt, deadline - time.monotonic())
+        out = signature(out.replace(str(wt), str(root)), root)
+    finally:
+        git(root, "worktree", "remove", "--force", str(wt))
+        shutil.rmtree(tmp, ignore_errors=True)
+        git(root, "worktree", "prune")
+    if state not in ("ok", "red"):
+        return "unknown", ""
+    cache = {k: v for k, v in load(root, "baseline.json").items() if k.startswith(base)}   # tylko bieżąca baza
+    cache[key] = [state, out if state == "red" else ""]
+    save(root, "baseline.json", cache)
+    return state, (out if state == "red" else "")
+
+
+CACHE_PART = re.compile(r"(^|/)(__pycache__|\.pytest_cache|\.mypy_cache|\.ruff_cache|\.tox|node_modules|coverage"
+                        r"|\.coverage|htmlcov)(/|$)|\.py[co]$")
+
+
+def own_changes(root: Path) -> bool:
+    """Zmiany względem HEAD poza plikami, które zostawiają same weryfikatory (__pycache__, .pytest_cache…)."""
+    if (git(root, "diff", "HEAD", "--name-only") or "").strip():
+        return True
+    untracked = (git(root, "ls-files", "--others", "--exclude-standard") or "").splitlines()
+    return any(u and not CACHE_PART.search(u) for u in untracked)
 
 
 def verifiers(data: dict) -> list[tuple[str, str]]:
@@ -88,59 +253,68 @@ def verifiers(data: dict) -> list[tuple[str, str]]:
     return out
 
 
+def decide(root: Path, todo: list[tuple[str, str]], base: tuple[str, str]) -> tuple[dict, bool]:
+    """(odpowiedź, czy zielono)."""
+    deadline = time.monotonic() + BUDGET
+    red, env = [], []
+    for kind, cmd in todo:
+        state, out = run(cmd, root, deadline - time.monotonic())
+        if state == "red":
+            red.append((kind, cmd, out))
+        elif state == "env":
+            env.append(f"{kind}: `{cmd}` zakończył się {out[:300]}" if out.startswith("kodem")
+                       else f"{kind}: `{cmd}` nie ruszył ({out[:200]})")
+        elif state == "timeout":
+            env.append(f"{kind}: `{cmd}` nie zmieścił się w czasie (weryfikatory mają razem {BUDGET} s; ustaw "
+                       "szybszą komendę w gates.verify.commands)")
+    # Błąd zastany to tylko ten sam wynik co na bazie. Inny wynik (np. nowy czerwony test obok starego) albo
+    # brak porównania blokuje jak zwykły czerwony wynik.
+    new, old = [], []
+    head = (git(root, "rev-parse", "HEAD") or "").strip()
+    comparable = base[0] != head or own_changes(root)      # baza = sprawdzany stan: porównanie nic nie da
+    for kind, cmd, out in red:
+        state, sig = baseline(root, base[0], kind, cmd, deadline) if comparable else ("unknown", "")
+        same = state == "red" and sig == signature(out, root)
+        (old if same else new).append((kind, cmd, out))
+    notes = []
+    if old:
+        notes.append("Czerwone także na bazie (błąd zastany, nie z tej zmiany): "
+                     + ", ".join(f"{k} `{c}`" for k, c, _ in old) + ".")
+    if env:
+        notes.append("Nie ruszyły z powodu środowiska: " + "; ".join(env) + ".")
+    if new:
+        body = "\n\n".join(f"{k}: `{c}` zakończył się {o}" for k, c, o in new)
+        return {"block": True, "reason": "weryfikatory nie przechodzą.\n" + body + "\n\n"
+                + "".join(n + "\n" for n in notes) + EXIT}, False
+    if env:
+        return escalate_once(root, "env", [e.split("`")[1] for e in env] + [base[0]],
+                             "weryfikator nie uruchomił się; to sprawa środowiska, nie twojej zmiany. "
+                             + " ".join(notes)), False
+    if old:
+        return escalate_once(root, "baseline", [f"{k}|{c}" for k, c, _ in old] + [base[0]],
+                             f"weryfikatory czerwone także na bazie ({base[0][:10]}), więc ich wynik nie mówi nic "
+                             "o tej zmianie. Nie naprawiaj błędu zastanego w tym zadaniu. " + " ".join(notes)), False
+    return {}, True
+
+
 def main() -> int:
     data = json.load(sys.stdin)
     root = Path(data["root"])
     todo = verifiers(data)
     if not todo:
         return 0                                  # nic do uruchomienia: ck info mówi, że bramka nie ma komend
-    fp = fingerprint(root, todo)
-    if fp is None:
+    base = base_ref(root)
+    fp = fingerprint(root, todo, base)
+    if fp is None or load(root, "green.json").get("fingerprint") == fp:
         return 0
-    green = state_file(root)
-    try:
-        if green and json.loads(green.read_text(encoding="utf-8")).get("fingerprint") == fp:
-            return 0
-    except (OSError, ValueError):
-        pass
-    deadline = time.monotonic() + BUDGET
-    failed, missing = [], []
-    for kind, cmd in todo:
-        left = deadline - time.monotonic()
-        if left < 5:
-            failed.append(f"{kind}: `{cmd}` nie zdążył (budżet {BUDGET} s na weryfikatory)")
-            continue
-        try:
-            r = subprocess.run(cmd, shell=True, cwd=root, capture_output=True, timeout=left)
-        except subprocess.TimeoutExpired:
-            failed.append(f"{kind}: `{cmd}` przekroczył czas")
-            continue
-        except OSError as e:
-            missing.append(f"{kind}: `{cmd}` ({e})")
-            continue
-        if r.returncode == 0:
-            continue
-        out = tail((r.stdout + b"\n" + r.stderr).decode("utf-8", "replace"))
-        if r.returncode in NOT_FOUND:
-            missing.append(f"{kind}: `{cmd}` (kod {r.returncode}): {out[-300:]}")
-        else:
-            failed.append(f"{kind}: `{cmd}` zakończył się kodem {r.returncode}\n{out}")
-    if missing:
-        print(json.dumps({"escalate": True, "reason": "weryfikator nie uruchomił się, to sprawa środowiska, nie "
-                          "twojej zmiany: " + "; ".join(missing)}, ensure_ascii=False))
-        return 0
-    if failed:
-        print(json.dumps({"block": True, "reason": "weryfikatory nie przechodzą.\n" + "\n\n".join(failed)
-                          + "\n\n" + EXIT}, ensure_ascii=False))
-        return 0
-    if green:
-        # stan po weryfikatorach: same testy mogą zostawić pliki (np. __pycache__ bez .gitignore)
-        after = fingerprint(root, todo) or fp
-        try:
-            green.parent.mkdir(parents=True, exist_ok=True)
-            green.write_bytes(json.dumps({"fingerprint": after, "t": int(time.time())}).encode("utf-8"))
-        except OSError:
-            pass
+    res, green = decide(root, todo, base)
+    if res:
+        print(json.dumps(res, ensure_ascii=False))
+    if green or not res.get("block"):
+        # zielono albo sprawa u człowieka: ten stan nie wymaga kolejnego uruchomienia; stan po weryfikatorach,
+        # bo same testy mogą zostawić pliki (np. __pycache__ bez .gitignore)
+        save(root, "green.json", {"fingerprint": fingerprint(root, todo, base) or fp, "t": int(time.time()),
+                                  "green": green})
     return 0
 
 

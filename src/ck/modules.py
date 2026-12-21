@@ -708,6 +708,9 @@ def audit(mod: Module) -> list[Finding]:
                 out.append(Finding("medium", "dynamic-exec", rel, i, "wykonanie kodu zbudowanego w locie"))
             if BASE64_RE.search(line):
                 out.append(Finding("medium", "long-base64", rel, i, "długi ciąg base64: może ukrywać treść"))
+    if "*" in (mod.permissions.get("env") or []):
+        out.append(Finding("medium", "env-all", "ck-module.json", 0,
+                           "permissions.env = [\"*\"]: hooki modułu widzą całe środowisko, także tokeny i klucze"))
     for skill, files in mod.skills.items():
         meta, _ = formats.split_frontmatter(files["SKILL.md"].decode("utf-8"))
         if "hooks" in meta:

@@ -73,6 +73,9 @@ Flagi: `--project` (domyślnie: `adlc.config.json` i `adlc.lock.json`), `--me` (
    binarny, wykonanie kodu w locie, długi base64, hooki we frontmatterze, szerokie `allowed-tools`, agent z powłoką
    i siecią) wymaga zgody.
 6. **Uprawnienia**: `permissions.network` i `permissions.env` człowiek zatwierdza (`--yes` albo pytanie).
+   `permissions.env` to nazwy zmiennych, które dostają hooki modułu obok krótkiej listy (PATH, HOME…).
+   `["*"]` daje całe środowisko narzędzia (np. weryfikatory `module-gates` uruchamiają testy projektu), a audyt
+   pokazuje to jako `env-all`.
 
 ## Katalog modułów
 

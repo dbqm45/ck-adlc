@@ -15,6 +15,8 @@ from helpers import SRC, TempDirMixin, git, make_repo
 
 from ck import modules
 
+# weryfikator czerwony tylko wtedy, gdy zmiana dodała plik nowy.txt (na bazie zielony)
+FAIL3 = "python -c \"import os,sys; sys.exit(3 if os.path.exists('nowy.txt') else 0)\""
 GATES = Path(__file__).resolve().parents[1] / "modules" / "module-gates"
 TEST = """import unittest
 from pathlib import Path
@@ -22,8 +24,10 @@ from pathlib import Path
 
 class T(unittest.TestCase):
     def test_value(self):
-        with open(Path(__file__).parent.parent / ".git" / "runs.txt", "a") as f:
-            f.write("x")
+        git = Path(__file__).parent.parent / ".git"
+        if git.is_dir():                           # w worktree bazy .git to plik
+            with open(git / "runs.txt", "a") as f:
+                f.write("x")
         from calc import value
         self.assertEqual(value(), 1)
 """
@@ -42,6 +46,17 @@ class ModuleTest(unittest.TestCase):
         self.assertEqual(list(mod.agents), ["ck-gates-reviewer"])
         self.assertEqual(mod.agents["ck-gates-reviewer"].capabilities, ["read"])
         self.assertEqual(list(mod.commands), ["review"])
+        self.assertIn("env-all", {f.code for f in modules.audit(mod)})   # całe środowisko: widoczne w audycie
+
+    def test_env_all_passes_whole_environment(self):
+        from ck import modhooks
+        os.environ["CK_GATES_PROBE_X"] = "1"
+        os.environ["GATES_PROBE_Y"] = "2"
+        try:
+            self.assertIn("GATES_PROBE_Y", modhooks._env({"env": ["*"]}))
+            self.assertNotIn("GATES_PROBE_Y", modhooks._env({"env": []}))
+        finally:
+            del os.environ["CK_GATES_PROBE_X"], os.environ["GATES_PROBE_Y"]
 
 
 class GatesBase(TempDirMixin, unittest.TestCase):
@@ -63,6 +78,8 @@ class GatesBase(TempDirMixin, unittest.TestCase):
         if git(self.root, "status", "--porcelain").stdout.strip():
             git(self.root, "commit", "-qm", "ck")
         self.assertEqual(git(self.root, "status", "--porcelain").stdout, "")
+        self.main = git(self.root, "rev-parse", "--abbrev-ref", "HEAD").stdout.strip()
+        git(self.root, "checkout", "-qb", "feature")     # praca na gałęzi bez upstreamu; baza: gałąź główna
 
     def ok(self, *args):
         r = self.ck(self.root, *args)
@@ -70,7 +87,8 @@ class GatesBase(TempDirMixin, unittest.TestCase):
         return r
 
     def hook(self, event, data):
-        env = dict(os.environ, PYTHONPATH=str(SRC), PYTHONIOENCODING="utf-8", CK_HOME=str(self.home))
+        env = dict(os.environ, PYTHONPATH=str(SRC), PYTHONIOENCODING="utf-8", CK_HOME=str(self.home),
+                   CK_TEST_JAVA_HOME="/opt/jdk")
         payload = {"cwd": str(self.root), "session_id": "s1", **data}
         return subprocess.run([sys.executable, "-m", "ck", "hook", event, "--host", "claude"], cwd=self.root,
                               env=env, input=json.dumps(payload), capture_output=True, text=True, encoding="utf-8")
@@ -90,7 +108,8 @@ class GatesBase(TempDirMixin, unittest.TestCase):
         return len(p.read_text()) if p.exists() else 0
 
     def break_code(self):
-        (self.root / "calc.py").write_text("def value():\n    return 2\n", encoding="utf-8")
+        # inny rozmiar niż oryginał: Python porównuje .pyc po rozmiarze i czasie w sekundach
+        (self.root / "calc.py").write_text("def value():\n    return 2  # zepsute\n", encoding="utf-8")
 
 
 
@@ -100,6 +119,33 @@ class VerifierTest(GatesBase):
     def test_clean_tree_runs_nothing(self):
         self.assertIsNone(self.stop())
         self.assertEqual(self.runs(), 0)
+
+    def test_commit_on_branch_without_upstream_is_verified(self):
+        self.break_code()
+        git(self.root, "commit", "-qam", "zepsute")
+        self.assertIn("weryfikatory nie przechodzą", self.stop())
+
+    def test_without_any_base_each_head_is_verified_once(self):
+        git(self.root, "checkout", "-q", self.main)
+        git(self.root, "branch", "-qD", "feature")
+        self.assertIsNone(self.stop())
+        self.assertEqual(self.runs(), 1)
+        self.assertIsNone(self.stop())
+        self.assertEqual(self.runs(), 1)
+        self.break_code()
+        git(self.root, "commit", "-qam", "zepsute")
+        self.assertIn("weryfikatory nie przechodzą", self.stop())
+
+    def test_tool_environment_reaches_verifiers(self):
+        check = "python -c \"import os,sys; sys.exit(0 if os.environ.get('CK_TEST_JAVA_HOME') and " \
+                "os.environ.get('JAVA_HOME_LIKE') else 5)\""
+        self.ok("config", "set", "gates.verify.commands", json.dumps({"test": check}), "--project")
+        (self.root / "nowy.txt").write_text("x", encoding="utf-8")
+        os.environ["JAVA_HOME_LIKE"] = "1"
+        try:
+            self.assertIsNone(self.stop())
+        finally:
+            del os.environ["JAVA_HOME_LIKE"]
 
     def test_red_blocks_with_output_and_exit_route(self):
         self.break_code()
@@ -144,12 +190,12 @@ class VerifierTest(GatesBase):
         self.assertIn("weryfikatory nie przechodzą", self.stop())
 
     def test_own_command_from_settings(self):
-        self.ok("config", "set", "gates.verify.commands", json.dumps({"lint": "python -c \"raise SystemExit(3)\""}),
+        self.ok("config", "set", "gates.verify.commands", json.dumps({"lint": FAIL3}),
                 "--project")
         (self.root / "nowy.txt").write_text("x", encoding="utf-8")
         reason = self.stop()
         self.assertIn("lint: `python -c", reason)
-        self.assertIn("kodem 3", reason)
+        self.assertIn("zakończył się kodem 3", reason)
 
     def test_missing_tool_escalates(self):
         self.ok("config", "set", "gates.verify.commands", json.dumps({"test": "ck-nie-ma-takiej-komendy"}),
@@ -159,9 +205,61 @@ class VerifierTest(GatesBase):
         self.assertIn("Moduł zgłasza sprawę do człowieka", reason)
         self.assertIn("weryfikator nie uruchomił się", reason)
         self.assertIsNone(self.stop(active=True))
+        self.assertIsNone(self.stop())                   # ta sama sprawa: człowiek już wie
+        (self.root / "inny.txt").write_text("x", encoding="utf-8")
+        self.assertIsNone(self.stop())                   # nowy stan, ta sama przyczyna: nie wraca
+
+    def test_missing_runner_module_is_environment(self):
+        cmds = ["python -m ck_brak_runnera"] + (["npm run ck-brak-skryptu"] if shutil.which("npm") else [])
+        for cmd in cmds:
+            with self.subTest(cmd):
+                self.ok("config", "set", "gates.verify.commands", json.dumps({"test": cmd}), "--project")
+                (self.root / f"{len(cmd)}.txt").write_text("x", encoding="utf-8")
+                self.assertIn("weryfikator nie uruchomił się", self.stop() or "")
+                self.stop(active=True)
+
+    def test_import_error_in_code_is_red_not_environment(self):
+        (self.root / "calc.py").write_text("import ck_nie_ma_modulu\n", encoding="utf-8")
+        reason = self.stop()
+        self.assertIn("weryfikatory nie przechodzą", reason)
+        self.assertIn("No module named 'ck_nie_ma_modulu'", reason)
+
+    def test_red_on_base_escalates_once(self):
+        git(self.root, "checkout", "-q", self.main)
+        self.break_code()
+        git(self.root, "commit", "-qam", "czerwona baza")
+        git(self.root, "checkout", "-q", "feature")
+        git(self.root, "merge", "-q", "--ff-only", self.main)
+        (self.root / "README.md").write_text("opis\n", encoding="utf-8")
+        reason = self.stop()
+        self.assertIn("Moduł zgłasza sprawę do człowieka", reason)
+        self.assertIn("czerwone także na bazie", reason)
+        self.assertIsNone(self.stop(active=True))
+        (self.root / "README.md").write_text("opis 2\n", encoding="utf-8")
+        self.assertIsNone(self.stop())                   # błąd zastany już zgłoszony
+        self.assertEqual(git(self.root, "worktree", "list").stdout.count("\n"), 1)
+
+    def test_new_failure_blocks_even_with_base_green(self):
+        self.break_code()
+        reason = self.stop()
+        self.assertIn("weryfikatory nie przechodzą", reason)
+        self.assertNotIn("także na bazie", reason)
+
+    def test_new_failure_next_to_old_one_blocks(self):
+        git(self.root, "checkout", "-q", self.main)
+        self.break_code()
+        git(self.root, "commit", "-qam", "czerwona baza")
+        git(self.root, "checkout", "-q", "feature")
+        git(self.root, "merge", "-q", "--ff-only", self.main)
+        (self.root / "tests" / "test_more.py").write_text(
+            "import unittest\n\n\nclass M(unittest.TestCase):\n    def test_more(self):\n"
+            "        self.assertEqual('a', 'b')\n", encoding="utf-8")
+        reason = self.stop()
+        self.assertIn("weryfikatory nie przechodzą", reason)
+        self.assertIn("test_more", reason)
 
     def test_kinds_select_verifiers(self):
-        self.ok("config", "set", "gates.verify.commands", json.dumps({"build": "python -c \"raise SystemExit(4)\""}),
+        self.ok("config", "set", "gates.verify.commands", json.dumps({"build": FAIL3}),
                 "--project")
         (self.root / "nowy.txt").write_text("x", encoding="utf-8")
         self.assertIsNone(self.stop())                   # build nie jest w domyślnych rodzajach
@@ -203,6 +301,40 @@ class ScopeTest(GatesBase):
         self.assertIn("ci/a.yml, ci/b.yml", self.stop())
 
 
+
+class VerifierConfigTest(GatesBase):
+    """Zmiana tego, czym sprawdza się pracę, idzie do człowieka."""
+
+    def test_runner_config_escalates_once(self):
+        (self.root / "pytest.ini").write_text("[pytest]\naddopts = -k nic\n", encoding="utf-8")
+        reason = self.stop()
+        self.assertIn("zmieniona konfiguracja weryfikatorów: pytest.ini", reason)
+        self.assertIn("Moduł zgłasza sprawę do człowieka", reason)
+        self.assertIsNone(self.stop(active=True))
+        # pytest.ini zmienia też komendę testów (python -m pytest), a odfiltrowane testy to kod 5: czerwono
+        self.assertIn("zakończył się kodem 5", self.stop())
+
+    def test_package_scripts_and_pyproject_sections(self):
+        git(self.root, "checkout", "-q", self.main)
+        (self.root / "package.json").write_text(json.dumps({"name": "x", "scripts": {"lint": "true"}}), "utf-8")
+        (self.root / "pyproject.toml").write_text("[project]\nname = 'x'\n", "utf-8")
+        git(self.root, "add", "-A")
+        git(self.root, "commit", "-qm", "pliki")
+        git(self.root, "checkout", "-q", "feature")
+        git(self.root, "merge", "-q", "--ff-only", self.main)
+        self.ok("config", "set", "gates.verify.commands", json.dumps({"lint": "python -c pass"}), "--project")
+        (self.root / "package.json").write_text(json.dumps({"name": "x", "version": "2", "scripts": {"lint": "true"}}),
+                                                "utf-8")
+        (self.root / "pyproject.toml").write_text("[project]\nname = 'x'\ndependencies = ['a']\n", "utf-8")
+        self.assertIsNone(self.stop())                   # wersja i zależności to nie weryfikatory
+        (self.root / "package.json").write_text(json.dumps({"name": "x", "scripts": {"lint": "exit 0"}}), "utf-8")
+        self.assertIn("package.json (scripts)", self.stop())
+        self.stop(active=True)
+        with open(self.root / "pyproject.toml", "a", encoding="utf-8") as f:
+            f.write("[tool.pytest.ini_options]\naddopts = '-k nic'\n")
+        self.assertIn("pyproject.toml ([tool.*] weryfikatorów)", self.stop())
+
+
 class TestProtectionTest(GatesBase):
     """2.4: wyłączanie, usuwanie i ubywanie testów."""
 
@@ -234,7 +366,18 @@ class TestProtectionTest(GatesBase):
 
     def test_deleted_test_file(self):
         (self.root / self.TEST_FILE).unlink()
-        self.assertIn("tests/test_calc.py: plik testów usunięty", self.stop())
+        self.assertIn("ubyło testów (1): tests/test_calc.py", self.stop())
+
+    def test_moved_test_and_deleted_helper_pass(self):
+        git(self.root, "checkout", "-q", self.main)
+        (self.root / "tests" / "helpers.py").write_text("X = 1\n", encoding="utf-8")
+        git(self.root, "add", "-A")
+        git(self.root, "commit", "-qm", "helper")
+        git(self.root, "checkout", "-q", "feature")
+        git(self.root, "merge", "-q", "--ff-only", self.main)
+        git(self.root, "mv", self.TEST_FILE, "tests/test_value.py")
+        (self.root / "tests" / "helpers.py").unlink()
+        self.assertIsNone(self.stop())
 
     def test_removed_test_function(self):
         self.edit_test("    def test_value(self):", "    def helper(self):")
@@ -250,7 +393,6 @@ class MergeTest(GatesBase):
     """2.7: merge i wypchnięcie na gałąź główną robi człowiek."""
 
     def test_push_and_merge_to_main_are_blocked(self):
-        git(self.root, "checkout", "-qb", "feature")
         for cmd in ("git push origin main", "git push -u origin HEAD:master", "git push --all",
                     "npm test && git push origin +feature:refs/heads/main", "gh pr merge 7 --squash",
                     "gh api -X PUT repos/a/b/pulls/7/merge"):

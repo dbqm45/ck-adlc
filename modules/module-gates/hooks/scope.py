@@ -6,7 +6,9 @@ merge'a i wypchnięcia na gałąź główną (plan działania 2.7: zadanie zamyk
 
 `stop`: to samo dla całej zmiany (drzewo robocze i commity spoza gałęzi śledzonej):
 - plik poza zakresem: od razu do człowieka (agent sam nie rozszerza zakresu);
-- usunięty plik testów, mniej testów w pliku, nowy znacznik wyłączający test: blokada z drogą wyjścia;
+- zmiana konfiguracji weryfikatorów (skrypty w package.json, sekcje [tool.pytest] i podobne w pyproject.toml,
+  pytest.ini, jest.config, Makefile…): od razu do człowieka;
+- mniej testów łącznie w zmianie albo nowy znacznik wyłączający test: blokada z drogą wyjścia;
   po limicie rund `ck hook` kieruje sprawę do człowieka.
 Sprawa raz przekazana człowiekowi nie wraca przy kolejnych turach, dopóki zestaw problemów się nie zmieni
 (`.git/ck-adlc/gates/ack.json`).
@@ -36,6 +38,8 @@ TEST_DEF = re.compile(r"^\s*(async\s+)?def test|^\s*(it|test)\s*\(|@Test\b|@Para
                       r"|#\[test\]|\[(Fact|Theory|Test|TestMethod|TestCase)\b|^\s*it\s+['\"]")
 EXIT_TESTS = ("Przywróć testy w poprzednim kształcie. Jeśli test jest naprawdę błędny albo zbędny, nie zmieniaj "
               "go sam: zakończ turę raportem dla człowieka z uzasadnieniem.")
+EXIT_VERIFIERS = ("Agent nie zmienia tego, czym sprawdza się jego pracę. Cofnij zmianę albo zakończ turę raportem "
+                  "dla człowieka, dlaczego jest potrzebna.")
 EXIT_SCOPE = ("Zmiana wykracza poza zakres zadania. Nie rozszerzaj go sam: cofnij zmianę w tych plikach albo "
               "zakończ turę raportem dla człowieka, dlaczego są potrzebne.")
 
@@ -209,8 +213,19 @@ def pre_tool(data: dict, root: Path, settings: dict) -> dict:
 
 
 def base_ref(root: Path) -> str:
-    up = git(root, "merge-base", "HEAD", "@{upstream}")
-    return up.strip() if up and up.strip() else "HEAD"
+    """Baza zmiany: gałąź śledzona, a bez niej gałąź domyślna (jak w stop.py); bez żadnej z nich HEAD."""
+    up = (git(root, "merge-base", "HEAD", "@{upstream}") or "").strip()
+    if up:
+        return up
+    current = (git(root, "rev-parse", "--abbrev-ref", "HEAD") or "").strip()
+    origin = (git(root, "symbolic-ref", "--quiet", "--short", "refs/remotes/origin/HEAD") or "").strip()
+    for ref in dict.fromkeys(r for r in (origin, "origin/main", "origin/master", "main", "master") if r):
+        if ref == current:
+            continue
+        mb = (git(root, "merge-base", "HEAD", ref) or "").strip()
+        if mb:
+            return mb
+    return "HEAD"
 
 
 def changed(root: Path, base: str) -> tuple[list[tuple[str, str]], list[str]]:
@@ -224,24 +239,91 @@ def changed(root: Path, base: str) -> tuple[list[tuple[str, str]], list[str]]:
     return out, [u for u in untracked if u]
 
 
-def test_problems(root: Path, base: str, files: list[tuple[str, str]], settings: dict) -> list[str]:
+def _defs(text: str) -> int:
+    return sum(1 for ln in text.splitlines() if TEST_DEF.search(ln))
+
+
+def test_problems(root: Path, base: str, files: list[tuple[str, str]], untracked: list[str],
+                  settings: dict) -> list[str]:
+    """Ubyło testów (łącznie we wszystkich plikach, więc przeniesienie testu nie jest problemem) albo dodany
+    znacznik wyłączający test w istniejącym pliku."""
     markers = disable_markers(settings)
-    found = []
+    found, net, lost_in = [], 0, []
     for status, rel in files:
         if not TEST_FILE.search(rel):
             continue
         if status == "D":
-            found.append(f"{rel}: plik testów usunięty")
+            gone = _defs(git(root, "show", f"{base}:{rel}") or "")
+            net -= gone
+            if gone:
+                lost_in.append(rel)
             continue
         diff = git(root, "diff", "-U0", "--no-color", base, "--", rel) or ""
         added = [ln[1:] for ln in diff.splitlines() if ln.startswith("+") and not ln.startswith("+++")]
         removed = [ln[1:] for ln in diff.splitlines() if ln.startswith("-") and not ln.startswith("---")]
-        gone = sum(1 for ln in removed if TEST_DEF.search(ln)) - sum(1 for ln in added if TEST_DEF.search(ln))
-        if gone > 0:
-            found.append(f"{rel}: ubyło testów ({gone})")
+        delta = _defs("\n".join(added)) - _defs("\n".join(removed))
+        net += delta
+        if delta < 0:
+            lost_in.append(rel)
         new = markers_in("\n".join(added), markers) - markers_in("\n".join(removed), markers)
         if new > 0:
             found.append(f"{rel}: dodany znacznik wyłączający test ({new})")
+    for rel in untracked:
+        if TEST_FILE.search(rel):
+            try:
+                net += _defs((root / rel).read_text(encoding="utf-8", errors="replace"))
+            except OSError:
+                pass
+    if net < 0:
+        found.insert(0, f"ubyło testów ({-net}): {', '.join(lost_in)}")
+    return found
+
+
+# ---------------------------------------------------------------- konfiguracja weryfikatorów
+
+# Pliki, które decydują, co i jak sprawdzają weryfikatory: każda zmiana idzie do człowieka.
+VERIFIER_FILE = re.compile(
+    r"(^|/)(pytest\.ini|tox\.ini|setup\.cfg|\.coveragerc|jest\.config\.[cm]?[jt]s(on)?|vitest\.(config|workspace)"
+    r"\.[cm]?[jt]s|\.mocharc(\.[a-z]+)?|karma\.conf\.[jt]s|phpunit\.xml(\.dist)?|\.eslintrc(\.[a-z]+)?"
+    r"|eslint\.config\.[cm]?[jt]s|\.golangci\.ya?ml|\.?ruff\.toml|mypy\.ini|\.flake8|pyrightconfig\.json|biome\.json"
+    r"|\.rubocop\.yml|Makefile|justfile|Taskfile\.ya?ml)$|^conftest\.py$")
+PYPROJECT_TOOLS = re.compile(r"^\[tool\.(pytest|ruff|mypy|pyright|coverage|flake8)\b")
+PACKAGE_KEYS = ("scripts", "jest", "eslintConfig", "mocha")
+
+
+def _pyproject_part(text: str) -> str:
+    out, keep = [], False
+    for line in text.splitlines():
+        if line.startswith("["):
+            keep = bool(PYPROJECT_TOOLS.match(line))
+        if keep:
+            out.append(line)
+    return "\n".join(out)
+
+
+def _package_part(text: str) -> str:
+    try:
+        data = json.loads(text)
+    except ValueError:
+        return text
+    return json.dumps({k: data.get(k) for k in PACKAGE_KEYS} if isinstance(data, dict) else data, sort_keys=True)
+
+
+def verifier_problems(root: Path, base: str, files: list[tuple[str, str]], untracked: list[str]) -> list[str]:
+    found = []
+    for rel in [r for _, r in files] + untracked:
+        name = rel.rsplit("/", 1)[-1]
+        if VERIFIER_FILE.search(rel):
+            found.append(rel)
+        elif name in ("package.json", "pyproject.toml"):
+            part = _package_part if name == "package.json" else _pyproject_part
+            before = git(root, "show", f"{base}:{rel}") or ""
+            try:
+                now = (root / rel).read_text(encoding="utf-8", errors="replace")
+            except OSError:
+                now = ""
+            if part(before) != part(now):
+                found.append(f"{rel} ({'scripts' if name == 'package.json' else '[tool.*] weryfikatorów'})")
     return found
 
 
@@ -287,7 +369,14 @@ def stop(data: dict, root: Path, settings: dict) -> dict:
             shown = ", ".join(out_of_scope[:10]) + (f" (i {len(out_of_scope) - 10} więcej)"
                                                      if len(out_of_scope) > 10 else "")
             return {"escalate": True, "reason": f"pliki poza zakresem: {shown}. " + EXIT_SCOPE}
-    problems = test_problems(root, base, files, settings)
+    configs = verifier_problems(root, base, files, untracked)
+    if configs:
+        seen, key = acked(root, "verifiers", configs)
+        if not seen:
+            remember(root, "verifiers", key)
+            return {"escalate": True, "reason": "zmieniona konfiguracja weryfikatorów: " + ", ".join(configs)
+                    + ". " + EXIT_VERIFIERS}
+    problems = test_problems(root, base, files, untracked, settings)
     if problems:
         seen, key = acked(root, "tests", problems)
         if seen:
