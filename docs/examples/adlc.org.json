@@ -3,11 +3,46 @@
   "description": "Polityka organizacji dla ck-adlc (ADR-0006). Zalecenia w defaults, granice w enforced.",
   "defaults": {
     "language": "pl",
-    "models": {"tiers": {"claude": {"fast": "haiku", "std": "sonnet", "deep": "opus"}}}
+    "models": {
+      "tiers": {
+        "claude": {
+          "fast": "haiku",
+          "std": "sonnet",
+          "deep": "opus"
+        }
+      }
+    }
   },
   "enforced": {
-    "models": {"allowed": ["claude-*", "gpt-*", "gemini-*"]},
-    "modules": {"sources": ["git:github.com/circlek-global/*"]},
-    "safety": {"guards": {"bash": "ask", "paths": "deny-outside-repo"}}
+    "models": {
+      "allowed": [
+        "claude-*",
+        "gpt-*",
+        "gemini-*"
+      ]
+    },
+    "modules": {
+      "sources": [
+        "git:github.com/circlek-global/*"
+      ],
+      "required": [
+        "module-gates"
+      ]
+    },
+    "safety": {
+      "guards": {
+        "bash": "ask",
+        "paths": "deny-outside-repo"
+      }
+    },
+    "gates": {
+      "verify": {
+        "kinds": [
+          "lint",
+          "typecheck",
+          "test"
+        ]
+      }
+    }
   }
 }

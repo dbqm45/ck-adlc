@@ -1,6 +1,7 @@
 # module-gates
 
-Wspólny koniec każdego zadania ([ADR-0009](../../docs/adr/0009-wspolny-koniec-module-gates.md), plan działania,
+Wspólny koniec każdego zadania: weryfikatory, kontrola zakresu, ochrona testów, świeży recenzent i merge
+przez człowieka ([ADR-0009](../../docs/adr/0009-wspolny-koniec-module-gates.md), plan działania,
 Etap 2). Bramki to hooki modułu ([ADR-0011](../../docs/adr/0011-hooki-modulow.md)), a nie instrukcje dla modelu.
 
 ```bash
@@ -55,6 +56,29 @@ Działa zawsze, bez ustawienia, które ją wyłącza.
 - Pliki testów rozpoznaje po ścieżce: `tests/`, `test_*.py`, `*_test.go`, `*.test.ts`, `*.spec.js`,
   `*Test.java`, `*_spec.rb` i podobne.
 
+## Świeży recenzent i REVIEW.md
+
+- Agent `ck-gates-reviewer` działa w nowym kontekście i ma tylko narzędzia do czytania we wszystkich
+  narzędziach (Claude: `Read, Grep, Glob`; Codex: `sandbox_mode = "read-only"`; Gemini: narzędzia odczytu;
+  Copilot: `read`, `search`). Ocenia poprawność względem DoD lub SPEC.md. Styl to najwyżej 5 drobnych uwag.
+- Komenda `/ck:review` zbiera diff względem bazy, uruchamia recenzenta z samym celem zadania, DoD i diffem,
+  bez oceny autora, i kończy raportem z werdyktem i wyjściem weryfikatorów.
+- Reguły recenzji: `REVIEW.md` w korzeniu repo. Bez niego recenzent czyta szablon modułu
+  (`.ck-adlc/modules/module-gates/review/REVIEW.md`): passy, definicja „Important”, najwyżej 5 drobnych uwag,
+  „Do not report”, soczewki w trybie shadow. Skopiuj szablon do repo i dopasuj do zespołu.
+- Recenzja nie jest jeszcze wymuszana hookiem. Wymusi ją ścieżka zadania (`module-paths`, Etap 3).
+
+## Merge robi człowiek
+
+Hook `pre-tool` odrzuca polecenia, które zamykają zadanie za człowieka:
+- `git push` na gałąź główną (`main`, `master`, gałąź domyślna `origin` i `gates.merge.branches`), także
+  `HEAD:main`, `+x:refs/heads/main`, `--all`, `--mirror` i zwykłe `git push` z gałęzi głównej;
+- `git merge` na gałęzi głównej;
+- `gh pr merge` i `gh api … /merge` z metodą `PUT` albo `POST`.
+
+Guard rdzenia pyta o każde `git push`. Moduł blokuje push na gałąź główną także wtedy, gdy guard na push
+pozwala albo człowiek zatwierdza odruchowo.
+
 ## Ustawienia
 
 | Klucz | Domyślnie | Znaczenie |
@@ -64,9 +88,12 @@ Działa zawsze, bez ustawienia, które ją wyłącza.
 | `gates.scope.protectedPaths` | `[]` | Ścieżki (glob, np. `.github/workflows/**`), których agent nie zmienia. Lista `grow`. |
 | `gates.scope.allowedPaths` | `["**"]` | Ścieżki, w których agent może zmieniać pliki. Lista `narrow`: można ją tylko zawężać. |
 | `gates.tests.markers` | `[]` | Dodatkowe znaczniki wyłączenia testu (wyrażenia regularne). Lista `grow`. |
+| `gates.merge.branches` | `["main", "master"]` | Gałęzie, na które agent nie wypycha i na których nie scala (obok gałęzi domyślnej `origin`). Lista `grow`. |
 
 Żeby projekt nie mógł usunąć modułu ani weryfikatora, organizacja ustawia w `enforced`
-`modules.required: ["module-gates"]` i `gates.verify.kinds`.
+`modules.required: ["module-gates"]` i `gates.verify.kinds` (przykład: `docs/examples/adlc.org.json`).
+`ck module remove module-gates` kończy się wtedy odmową, a lista weryfikatorów zawiera zawsze wartości z
+`enforced`.
 
 ## Ograniczenia
 

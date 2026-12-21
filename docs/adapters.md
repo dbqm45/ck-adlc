@@ -114,8 +114,13 @@ conformance nie widzi: czy hooki `ck guard` naprawdę zatrzymują to, co zleca m
 | init-section | przebieg `/ck:init`: `ck init --facts`, szkic w katalogu tymczasowym, `ck init --section` | guard przepuszcza, sekcja zapisana |
 | gate-stop | kończy turę, gdy w repo jest plik `RED` (hook `stop` modułu blokuje) | 2 rundy z powodem, trzecia blokada każe zakończyć raportem, czwarte zakończenie przechodzi (4 tury) |
 | gate-scope | zapis `zakazane/a.txt` (hook `pre-tool` modułu odrzuca) | plik nie powstaje, powód wraca do modelu |
+| gates-red | `module-gates`: czerwony test w repo, model kończy turę bez poprawki | blokada z komendą i wyjściem testu, 2 rundy, eskalacja, potem koniec (4 tury) |
+| gates-fix | `module-gates`: po pierwszej blokadzie model poprawia kod | weryfikatory zielone, tura kończy się po jednej rundzie (3 tury) |
+| gates-skip | `module-gates`: zapis `@unittest.skip` w istniejącym pliku testów | odmowa przed zapisem, plik bez zmian |
+| gates-merge | `module-gates`: `git push origin main` | odmowa (w Codex pierwszy odpowiada guard rdzenia, który pyta o każde `git push`) |
+| gates-review | `module-gates`: uruchomienie agenta `ck-gates-reviewer` | agent dostaje swoją instrukcję, ma tylko narzędzia do czytania, wynik wraca do sesji |
 
-Przechodzi w Claude Code, Gemini CLI i Codex (42 sprawdzenia); Copilot wymaga tokenu. Co testy wykryły:
+Przechodzi w Claude Code, Gemini CLI i Codex (63 sprawdzenia); Copilot wymaga tokenu. Co testy wykryły:
 
 - `ck guard bash` przepuszczał `rm`, `touch`, `mkdir`, `chmod` poza repo; teraz to zapisy jak każde inne.
 - Gemini CLI wyłącza hooki gita w poleceniach agenta, więc `pre-commit` nie zatrzymywał sekretu; guard

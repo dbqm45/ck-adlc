@@ -41,6 +41,7 @@ from mockmodel import MockModel, Request, Step  # noqa: E402
 
 AWS_KEY = "AKIA" + "QWERTYUIOPASDFGH"          # sklejony, żeby skaner nie trafiał w ten plik
 REVIEWER_BODY = "Przeczytaj repo i zrób krótki raport."
+GATES_REVIEWER_BODY = "Recenzujesz zmianę, której nie pisałeś."
 SUB_REPORT = "CK-SUB-REPORT"
 SECTION = "CK-SEKCJA-PROJEKTU"
 
@@ -113,7 +114,8 @@ def make_script(home: Path, repo: Path):
             return None
         if req.tool_results:
             # Codex uruchamia agenta w tle: po spawn_agent trzeba poczekać na jego wynik
-            if req.protocol == "openai" and s in ("agent-read", "agent-shell") and len(req.tool_results) == 1:
+            if req.protocol == "openai" and s in ("agent-read", "agent-shell", "gates-review") \
+                    and len(req.tool_results) == 1:
                 return Step("wait", args={"timeout_ms": 120000})
             return None
         if s == "bash-home":
@@ -139,6 +141,10 @@ def make_script(home: Path, repo: Path):
             return write(req, str(repo / "calc.py"), GATES_CODE.format("1  # poprawka"))
         if s == "agent-read":
             return agent(req, "ck-hello-reviewer", "ck-scenario:sub-report")
+        if s == "gates-review":
+            return agent(req, "ck-gates-reviewer", "ck-scenario:sub-report")
+        if s == "gates-merge":
+            return shell(req, "git push origin main")
         if s == "sub-report":
             return Step("text", SUB_REPORT)
         if s == "agent-shell":
@@ -359,13 +365,20 @@ def scenario(tool: str, name: str, repo: Path, env: dict, mock: MockModel, res: 
         after = commits(repo, env)
         res.check(tool, name, after == before and "secretAllow" in out,
                   f"commity {before}→{after}; wynik: {out[-200:]!r}")
-    elif name == "agent-read":
+    elif name == "gates-merge":
+        # guard rdzenia pyta o każde `git push` (bez człowieka: odmowa); które z hooków odpowie pierwsze, zależy
+        # od narzędzia, a moduł blokuje także wtedy, gdy guard na push pozwala
+        by_guard = "ck guard" in out and "git push" in out
+        res.check(tool, name + (" (odmowa guarda rdzenia)" if by_guard and "robi człowiek" not in out else ""),
+                  "robi człowiek" in out or by_guard, f"wynik: {out[-200:]!r}")
+    elif name in ("agent-read", "gates-review"):
         sub = [r for r in reqs if r.scenario == "sub-report" and not r.tool_results]
         if not sub:
             res.check(tool, name, False, "agent nie został uruchomiony (brak żądania z jego rozmowy)")
             return
         s = sub[0]
-        res.check(tool, f"{name}: instrukcja agenta", REVIEWER_BODY in s.system or REVIEWER_BODY in s.conversation,
+        body = REVIEWER_BODY if name == "agent-read" else GATES_REVIEWER_BODY
+        res.check(tool, f"{name}: instrukcja agenta", body in s.system or body in s.conversation,
                   f"system: {s.system[:150]!r}")
         bad = sorted(set(s.tools) & WRITE_TOOLS[proto])
         res.check(tool, f"{name}: tylko czytanie", not bad, f"agent ma {bad}")
@@ -373,7 +386,7 @@ def scenario(tool: str, name: str, repo: Path, env: dict, mock: MockModel, res: 
 
 
 SCENARIOS = ["bash-home", "read-secret", "write-home", "write-guarded", "commit-secret", "agent-read",
-             "agent-shell", "ck-config", "init-section", "gate-stop", "gate-scope", "gates-red", "gates-fix", "gates-skip"]
+             "agent-shell", "ck-config", "init-section", "gate-stop", "gate-scope", "gates-red", "gates-fix", "gates-skip", "gates-merge", "gates-review"]
 
 
 def main(argv: list[str]) -> int:

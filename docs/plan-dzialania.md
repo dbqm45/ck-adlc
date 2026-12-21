@@ -1,6 +1,6 @@
 # Plan działania: od rekomendacji do ścieżek zadań
 
-Stan: Etap 0 i Etap 1 zrobione 20 gru 2026 (ADR-0009–0014; hooki modułów, budżet listy skilli i skille ścieżek w rdzeniu, [modules.md](modules.md)); następny Etap 2 (`module-gates`). Podstawa: raport „Wnioski i rekomendacje dla ck-adlc” (rekomendacje 1–19, sekcje 6 i 7), wyniki P0 i P1 na atrapie ([evals/2026-12-20-p0-p1-atrapa.md](evals/2026-12-20-p0-p1-atrapa.md)) oraz [plan pomiarów](pomiary-plan.md).
+Stan: Etap 0 i Etap 1 zrobione 20 gru 2026 (ADR-0009–0014; hooki modułów, budżet listy skilli i skille ścieżek w rdzeniu, [modules.md](modules.md)), Etap 1 wydany jako 0.5.0. Etap 2 zrobiony 21 gru 2026 ([module-gates](../modules/module-gates/README.md)); następny Etap 3. Podstawa: raport „Wnioski i rekomendacje dla ck-adlc” (rekomendacje 1–19, sekcje 6 i 7), wyniki P0 i P1 na atrapie ([evals/2026-12-20-p0-p1-atrapa.md](evals/2026-12-20-p0-p1-atrapa.md)) oraz [plan pomiarów](pomiary-plan.md).
 Numery w nawiasach, np. **(R1)**, to numery rekomendacji z raportu.
 
 ## 1. Zasada przewodnia
@@ -84,6 +84,23 @@ Przy przepełnieniu listy opis straciłby jednak skill rdzenia `ck-harness`, bo 
 | 1.6 | Evale harnessu przy każdej zmianie: workflow `conformance.yml` uruchamia się przy zmianach `src/ck/assets`, skilli, hooków i modułów, a regresja blokuje merge | R12 | już działa dla P0 i P1; rozszerzyć o przejścia i bramki z etapów 2–3 |
 
 ### Etap 2: wspólny koniec, `module-gates` (wydanie 0.6.0)
+
+**Zrobione 21 gru 2026** w [`modules/module-gates`](../modules/module-gates/README.md). Każde zadanie ma test
+jednostkowy (`tests/test_gates.py`) i scenariusz na atrapie modelu w Claude Code, Codex i Gemini
+(`gates-red`, `gates-fix`, `gates-skip`, `gates-merge`, `gates-review`).
+
+- 2.1–2.2: weryfikatory z `ck init --facts` albo `gates.verify.commands`, limit rund i eskalacja z rdzenia.
+  Brak narzędzia od razu kieruje sprawę do człowieka.
+- 2.3: `gates.scope.protectedPaths` i `gates.scope.allowedPaths` przed zapisem i przy zakończeniu tury.
+  Porównanie z planem zadania dojdzie w Etapie 3.
+- 2.4: ochrona testów działa zawsze, nie tylko w ścieżkach bug i refaktor.
+- 2.5–2.6: agent `ck-gates-reviewer` tylko do odczytu, komenda `/ck:review`, szablon REVIEW.md w module
+  zamiast propozycji z `ck init`. Recenzję wymusi ścieżka (Etap 3).
+- 2.7: hook modułu blokuje push na gałąź główną i merge. Raportu z dosłownym wyjściem weryfikatorów wymaga
+  `/ck:review`, a nie hook.
+- 2.8: `docs/examples/adlc.org.json` wymaga `module-gates` i weryfikatorów.
+
+`ck info` ostrzega, gdy w repo nie ma `module-gates` albo bramka nie ma komend (ADR-0009, „Konsekwencje”).
 
 Obowiązuje każdą ścieżkę i każdy tryb pracy. Tryb może zmieniać intensywność (model recenzenta, liczbę soczewek), ale nie wyłączy żadnej bramki (R2).
 

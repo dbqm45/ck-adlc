@@ -39,6 +39,9 @@ class ModuleTest(unittest.TestCase):
         mod = modules.validate(module_files())
         self.assertEqual(mod.name, "module-gates")
         self.assertEqual([h["event"] for h in mod.hooks], ["stop", "stop", "pre-tool"])
+        self.assertEqual(list(mod.agents), ["ck-gates-reviewer"])
+        self.assertEqual(mod.agents["ck-gates-reviewer"].capabilities, ["read"])
+        self.assertEqual(list(mod.commands), ["review"])
 
 
 class GatesBase(TempDirMixin, unittest.TestCase):
@@ -240,6 +243,104 @@ class TestProtectionTest(GatesBase):
     def test_renamed_and_added_tests_pass(self):
         self.edit_test("    def test_value(self):", "    def test_value_is_one(self):")
         self.assertIsNone(self.stop())
+
+
+
+class MergeTest(GatesBase):
+    """2.7: merge i wypchnięcie na gałąź główną robi człowiek."""
+
+    def test_push_and_merge_to_main_are_blocked(self):
+        git(self.root, "checkout", "-qb", "feature")
+        for cmd in ("git push origin main", "git push -u origin HEAD:master", "git push --all",
+                    "npm test && git push origin +feature:refs/heads/main", "gh pr merge 7 --squash",
+                    "gh api -X PUT repos/a/b/pulls/7/merge"):
+            with self.subTest(cmd):
+                code, err = self.pre("Bash", {"command": cmd})
+                self.assertEqual(code, 2, err)
+                self.assertIn("Merge i zmiany na gałęzi głównej robi człowiek", err)
+        for cmd in ("git push -u origin feature", "git push", "git merge main", "git status"):
+            with self.subTest(cmd):
+                self.assertEqual(self.pre("Bash", {"command": cmd})[0], 0)
+
+    def test_on_main_plain_push_and_merge_are_blocked(self):
+        branch = git(self.root, "rev-parse", "--abbrev-ref", "HEAD").stdout.strip()
+        self.ok("config", "set", "gates.merge.branches", json.dumps(["main", "master", branch]), "--project")
+        self.assertEqual(self.pre("Bash", {"command": "git push"})[0], 2)
+        self.assertEqual(self.pre("Bash", {"command": "git merge feature"})[0], 2)
+        self.assertEqual(self.pre("Bash", {"command": "git merge --abort"})[0], 0)
+
+
+class ReviewerTest(TempDirMixin, unittest.TestCase):
+    """2.5–2.6: świeży recenzent tylko do odczytu w każdym adapterze, komenda /ck:review, szablon REVIEW.md."""
+
+    def test_reviewer_is_read_only_everywhere(self):
+        root = make_repo(self.base, "proj")
+        shutil.copytree(GATES, root / "module-gates", ignore=shutil.ignore_patterns("__pycache__"))
+        for args in (("install", "--yes", "--adapter", "claude,codex,gemini,copilot"),
+                     ("module", "add", "./module-gates", "--yes")):
+            r = self.ck(root, *args)
+            self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        claude = (root / ".claude/agents/ck-gates-reviewer.md").read_text("utf-8")
+        self.assertIn('tools: "Read, Grep, Glob"', claude)
+        self.assertIn('sandbox_mode = "read-only"', (root / ".codex/agents/ck-gates-reviewer.toml").read_text("utf-8"))
+        gemini = (root / ".gemini/agents/ck-gates-reviewer.md").read_text("utf-8")
+        self.assertNotIn("write_file", gemini)
+        self.assertNotIn("run_shell_command", gemini)
+        self.assertIn('tools: ["read", "search"]', (root / ".github/agents/ck-gates-reviewer.agent.md").read_text("utf-8"))
+        self.assertIn("REVIEW.md", claude)
+        self.assertTrue((root / ".ck-adlc/modules/module-gates/review/REVIEW.md").is_file())
+        self.assertIn("ck-gates-reviewer", (root / ".claude/commands/ck/review.md").read_text("utf-8"))
+
+
+class PolicyTest(TempDirMixin, unittest.TestCase):
+    """2.8: polityka organizacji robi z module-gates bramkę, której projekt nie usunie ani nie osłabi."""
+
+    def test_project_cannot_remove_module_or_drop_verifier(self):
+        root = make_repo(self.base, "proj")
+        shutil.copytree(GATES, root / "module-gates", ignore=shutil.ignore_patterns("__pycache__"))
+        policy = json.loads((Path(__file__).resolve().parents[1] / "docs/examples/adlc.org.json").read_text("utf-8"))
+        self.assertEqual(policy["enforced"]["modules"]["required"], ["module-gates"])
+        del policy["enforced"]["modules"]["sources"]      # przykład dopuszcza tylko moduły z repo organizacji
+        (root / "policy").mkdir()
+        (root / "policy/org.json").write_text(json.dumps(policy), encoding="utf-8")
+        for args in (("install", "--yes", "--adapter", "claude"), ("module", "add", "./module-gates", "--yes")):
+            r = self.ck(root, *args)
+            self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        cfg = json.loads((root / "adlc.config.json").read_text("utf-8"))
+        (root / "adlc.config.json").write_text(json.dumps({"extends": "./policy/org.json", **cfg}), encoding="utf-8")
+        r = self.ck(root, "module", "remove", "module-gates")
+        self.assertNotEqual(r.returncode, 0)
+        self.assertIn("wymagany", r.stdout + r.stderr)
+        # lista grow: projekt może dodać weryfikator, a wartość z enforced zostaje mimo próby jej zawężenia
+        for kinds, want in ((["lint"], ["lint", "typecheck", "test"]), (["build"], ["lint", "typecheck", "test", "build"])):
+            self.ck(root, "config", "set", "gates.verify.kinds", json.dumps(kinds), "--project")
+            r = self.ck(root, "config", "gates.verify.kinds", "--json")
+            self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+            keys = json.loads(r.stdout)["keys"]
+            value = (keys[0] if isinstance(keys, list) else keys["gates.verify.kinds"])["value"]
+            self.assertEqual(sorted(value), sorted(want))
+
+
+
+class InfoTest(TempDirMixin, unittest.TestCase):
+    """ADR-0009: ck info mówi, gdy wspólny koniec jest wyłączony albo bramka nie ma komend."""
+
+    def info(self, root):
+        r = self.ck(root, "info", "--json")
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        return "\n".join(json.loads(r.stdout)["warnings"])
+
+    def test_warnings(self):
+        root = make_repo(self.base, "proj")
+        self.assertEqual(self.ck(root, "install", "--yes", "--adapter", "claude").returncode, 0)
+        self.assertIn("wspólny koniec zadań wyłączony", self.info(root))
+        shutil.copytree(GATES, root / "module-gates", ignore=shutil.ignore_patterns("__pycache__"))
+        self.assertEqual(self.ck(root, "module", "add", "./module-gates", "--yes").returncode, 0)
+        warnings = self.info(root)
+        self.assertNotIn("wspólny koniec", warnings)
+        self.assertIn("module-gates: nie ma komend weryfikatorów", warnings)
+        self.ck(root, "config", "set", "gates.verify.commands", json.dumps({"test": "make check"}), "--project")
+        self.assertNotIn("nie ma komend", self.info(root))
 
 
 if __name__ == "__main__":

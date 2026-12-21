@@ -39,5 +39,14 @@
     "default": [],
     "grow": true,
     "help": "dodatkowe wyrażenia regularne oznaczające wyłączenie testu (obok wbudowanych skip, xfail, @Disabled…)"
+  },
+  "merge.branches": {
+    "type": "list",
+    "default": [
+      "main",
+      "master"
+    ],
+    "grow": true,
+    "help": "gałęzie, na które agent nie wypycha i na których nie scala (obok gałęzi domyślnej origin)"
   }
 }

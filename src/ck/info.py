@@ -10,6 +10,10 @@ from ck import (__version__, adapters as tools, blocks, budget, config, fsutil, 
 from ck.fsutil import JsonError, TextError, file_sha, read_json, read_text
 
 
+GATES = "module-gates"                    # wspólny koniec zadań (ADR-0009)
+GATES_SOURCE = "github:dbqm45/ck-adlc/modules/module-gates"
+
+
 def diagnose(root: Path | None, sysinfo: system.SystemInfo | None = None) -> dict:
     sysinfo = sysinfo or system.detect()
     data: dict = {
@@ -153,6 +157,16 @@ def diagnose(root: Path | None, sysinfo: system.SystemInfo | None = None) -> dic
         if "codex" in data["adapters"]:
             warnings.append("codex: hooki modułów (bramki) działają dopiero po zatwierdzeniu w Codex komendą /hooks; "
                             "ck nie widzi tej zgody, sprawdź ją po każdej zmianie modułów")
+    if GATES not in {h.get("module") for h in module_hooks}:
+        warnings.append(f"wspólny koniec zadań wyłączony: brak {GATES} (weryfikatory, kontrola zakresu, merge przez "
+                        f"człowieka); dodaj go: ck module add {GATES_SOURCE}@v{__version__}")
+    elif resolved is not None:
+        from ck import facts
+
+        own = resolved.entries.get("gates.verify.commands")
+        if not (own and own.value) and not facts.detect(root)[1]:
+            warnings.append(f"{GATES}: nie ma komend weryfikatorów (ck init --facts ich nie wykrył); ustaw je: "
+                            "ck config set gates.verify.commands '{\"test\": \"…\"}' --project")
     if "gemini" in data["adapters"]:
         pending = tools.gemini_unacknowledged(root)
         data["geminiAgentsPending"] = pending

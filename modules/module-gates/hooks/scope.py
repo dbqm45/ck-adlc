@@ -1,7 +1,8 @@
 """module-gates: kontrola zakresu i ochrona testów (plan działania 2.3 i 2.4, ADR-0009).
 
-`pre-tool` (zapis i powłoka): odmowa zapisu w `scope.protectedPaths` i poza `scope.allowedPaths` oraz
-dopisania znacznika wyłączającego test (`skip`, `xfail`, `@Disabled`…) do istniejącego pliku testów.
+`pre-tool` (zapis i powłoka): odmowa zapisu w `scope.protectedPaths` i poza `scope.allowedPaths`,
+dopisania znacznika wyłączającego test (`skip`, `xfail`, `@Disabled`…) do istniejącego pliku testów oraz
+merge'a i wypchnięcia na gałąź główną (plan działania 2.7: zadanie zamyka człowiek).
 
 `stop`: to samo dla całej zmiany (drzewo robocze i commity spoza gałęzi śledzonej):
 - plik poza zakresem: od razu do człowieka (agent sam nie rozszerza zakresu);
@@ -17,6 +18,7 @@ import hashlib
 import json
 import os
 import re
+import shlex
 import subprocess
 import sys
 from pathlib import Path
@@ -104,11 +106,83 @@ def scope_problem(rel: str, settings: dict) -> str | None:
     return None
 
 
+# ---------------------------------------------------------------- merge (2.7)
+
+SEGMENT = re.compile(r"&&|\|\||[;|\n&]")
+EXIT_MERGE = ("Merge i zmiany na gałęzi głównej robi człowiek. Wypchnij zmianę na własną gałąź i zakończ turę "
+              "raportem z wynikiem weryfikatorów.")
+
+
+def main_branches(root: Path, settings: dict) -> set[str]:
+    out = {b for b in settings.get("merge.branches") or ["main", "master"] if isinstance(b, str)}
+    head = (git(root, "symbolic-ref", "--quiet", "--short", "refs/remotes/origin/HEAD") or "").strip()
+    if head.startswith("origin/"):
+        out.add(head[len("origin/"):])
+    return out
+
+
+def _words(segment: str) -> list[str]:
+    try:
+        return shlex.split(segment)
+    except ValueError:
+        return segment.split()
+
+
+def _git_args(words: list[str]) -> list[str] | None:
+    """Argumenty po `git` bez opcji globalnych (`-C katalog`, `-c klucz=wartość`)."""
+    while words and ("=" in words[0] and not words[0].startswith("-") or words[0] in ("sudo", "command", "env")):
+        words = words[1:]
+    if not words or Path(words[0]).name not in ("git", "git.exe"):
+        return None
+    rest = words[1:]
+    while rest and rest[0].startswith("-"):
+        rest = rest[2:] if rest[0] in ("-C", "-c", "--git-dir", "--work-tree") else rest[1:]
+    return rest
+
+
+def merge_problem(command: str, root: Path, settings: dict) -> str | None:
+    branches = main_branches(root, settings)
+    current = (git(root, "rev-parse", "--abbrev-ref", "HEAD") or "").strip()
+    for segment in SEGMENT.split(command or ""):
+        words = _words(segment)
+        if words[:3] == ["gh", "pr", "merge"]:
+            return "gh pr merge scala pull request"
+        if words[:2] == ["gh", "api"] and re.search(r"/merges?\b", segment) and \
+                re.search(r"(-X|--method)\s*['\"]?(PUT|POST)", segment, re.I):
+            return "gh api scala gałęzie albo pull request"
+        args = _git_args(words)
+        if not args:
+            continue
+        if args[0] == "merge" and current in branches and not {"--abort", "--quit"} & set(args):
+            return f"git merge na gałęzi {current}"
+        if args[0] != "push":
+            continue
+        opts = [a for a in args[1:] if a.startswith("-")]
+        if {"--all", "--mirror"} & set(opts):
+            return "git push --all/--mirror wypycha też gałąź główną"
+        pos = [a for a in args[1:] if not a.startswith("-")]
+        specs = pos[1:]
+        if not specs and current in branches:
+            return f"git push z gałęzi {current}"
+        for spec in specs:
+            dst = spec.lstrip("+").split(":")[-1]
+            dst = dst[len("refs/heads/"):] if dst.startswith("refs/heads/") else dst
+            if dst == "HEAD":
+                dst = current
+            if dst in branches:
+                return f"git push na gałąź {dst}"
+    return None
+
+
 # ---------------------------------------------------------------- pre-tool
 
 
 def pre_tool(data: dict, root: Path, settings: dict) -> dict:
     cwd = data.get("cwd") or str(root)
+    if data.get("tool") == "shell":
+        merge = merge_problem(data.get("command") or "", root, settings)
+        if merge:
+            return {"block": True, "reason": f"{merge}. " + EXIT_MERGE}
     problems = []
     for raw in data.get("paths") or []:
         rel = relative(root, raw, cwd)

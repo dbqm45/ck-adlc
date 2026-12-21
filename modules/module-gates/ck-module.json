@@ -9,6 +9,12 @@
     "config": {
       "schema": "config.schema.json"
     },
+    "agents": [
+      "agents/*.md"
+    ],
+    "commands": [
+      "review"
+    ],
     "hooks": [
       {
         "event": "stop",
