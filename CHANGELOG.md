@@ -2,6 +2,16 @@
 
 All notable changes to ck-adlc. Format: Keep a Changelog; versions: SemVer.
 
+## [0.5.0] — 2026-12-21
+Moduły mogą wymuszać kroki hookami, a `ck` pilnuje, żeby lista skilli mieściła się w tym, co model widzi.
+### Added
+- **hooks:** moduł deklaruje skrypty w `provides.hooks` (`stop`, `pre-tool`), a `ck hook` uruchamia je w Claude Code, Codex, Gemini i Copilot. Blokada zakończenia tury działa przez `hooks.maxAttempts` rund (domyślnie 2), potem eskalacja do człowieka. Błąd skryptu albo skrypt zmieniony po instalacji blokuje.
+- **budget:** budżet listy skilli `context.budget` (domyślnie 8000 znaków dla Claude i Codex). `ck module add` i `update` odmawiają, gdy zmiana go przekracza; `ck info` ostrzega też o zbyt długim `AGENTS.md`.
+- **skills:** `invocation: path` — skill tylko w kopii modułu, wczytywany przez krok ścieżki, poza listą narzędzi. Uwagi o nazwach skilli bez treści.
+- **evals:** pomiary P0 i P1 na atrapie modelu, próbnik hooków zakończenia tury (`scripts/hookprobe.py`).
+### Docs
+- ADR-0009–0014 i plan działania według rekomendacji z badań.
+
 ## [0.4.0] — 2026-12-20
 Moduły mają własne ustawienia.
 ### Added
