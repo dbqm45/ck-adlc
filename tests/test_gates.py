@@ -15,8 +15,8 @@ from helpers import SRC, TempDirMixin, git, make_repo
 
 from ck import modules
 
-# weryfikator czerwony tylko wtedy, gdy zmiana dodała plik nowy.txt (na bazie zielony)
-FAIL3 = "python -c \"import os,sys; sys.exit(3 if os.path.exists('nowy.txt') else 0)\""
+# weryfikator czerwony tylko wtedy, gdy zmiana dodała plik nowy.dat (na bazie zielony)
+FAIL3 = "python -c \"import os,sys; sys.exit(3 if os.path.exists('nowy.dat') else 0)\""
 GATES = Path(__file__).resolve().parents[1] / "modules" / "module-gates"
 TEST = """import unittest
 from pathlib import Path
@@ -140,7 +140,7 @@ class VerifierTest(GatesBase):
         check = "python -c \"import os,sys; sys.exit(0 if os.environ.get('CK_TEST_JAVA_HOME') and " \
                 "os.environ.get('JAVA_HOME_LIKE') else 5)\""
         self.ok("config", "set", "gates.verify.commands", json.dumps({"test": check}), "--project")
-        (self.root / "nowy.txt").write_text("x", encoding="utf-8")
+        (self.root / "nowy.dat").write_text("x", encoding="utf-8")
         os.environ["JAVA_HOME_LIKE"] = "1"
         try:
             self.assertIsNone(self.stop())
@@ -163,7 +163,7 @@ class VerifierTest(GatesBase):
         self.assertIn("runda 2 z 2", out[1])
         self.assertIn("Limit rund wyczerpany", out[2])
         self.assertIsNone(out[3])
-        self.assertEqual(self.runs(), 3)
+        self.assertEqual(self.runs(), 6)                 # czerwony test uruchamiany drugi raz (niestabilność)
 
     def test_fix_passes_and_green_is_remembered(self):
         self.break_code()
@@ -173,7 +173,7 @@ class VerifierTest(GatesBase):
         runs = self.runs()
         self.assertIsNone(self.stop())                   # ten sam stan: bez ponownego uruchomienia
         self.assertEqual(self.runs(), runs)
-        (self.root / "nowy.txt").write_text("x", encoding="utf-8")
+        (self.root / "nowy.dat").write_text("x", encoding="utf-8")
         self.assertIsNone(self.stop())                   # nowy stan: testy jeszcze raz
         self.assertEqual(self.runs(), runs + 1)
 
@@ -192,7 +192,7 @@ class VerifierTest(GatesBase):
     def test_own_command_from_settings(self):
         self.ok("config", "set", "gates.verify.commands", json.dumps({"lint": FAIL3}),
                 "--project")
-        (self.root / "nowy.txt").write_text("x", encoding="utf-8")
+        (self.root / "nowy.dat").write_text("x", encoding="utf-8")
         reason = self.stop()
         self.assertIn("lint: `python -c", reason)
         self.assertIn("zakończył się kodem 3", reason)
@@ -200,13 +200,13 @@ class VerifierTest(GatesBase):
     def test_missing_tool_escalates(self):
         self.ok("config", "set", "gates.verify.commands", json.dumps({"test": "ck-nie-ma-takiej-komendy"}),
                 "--project")
-        (self.root / "nowy.txt").write_text("x", encoding="utf-8")
+        (self.root / "nowy.dat").write_text("x", encoding="utf-8")
         reason = self.stop()
         self.assertIn("Moduł zgłasza sprawę do człowieka", reason)
         self.assertIn("weryfikator nie uruchomił się", reason)
         self.assertIsNone(self.stop(active=True))
         self.assertIsNone(self.stop())                   # ta sama sprawa: człowiek już wie
-        (self.root / "inny.txt").write_text("x", encoding="utf-8")
+        (self.root / "inny.dat").write_text("x", encoding="utf-8")
         self.assertIsNone(self.stop())                   # nowy stan, ta sama przyczyna: nie wraca
 
     def test_missing_runner_module_is_environment(self):
@@ -214,7 +214,7 @@ class VerifierTest(GatesBase):
         for cmd in cmds:
             with self.subTest(cmd):
                 self.ok("config", "set", "gates.verify.commands", json.dumps({"test": cmd}), "--project")
-                (self.root / f"{len(cmd)}.txt").write_text("x", encoding="utf-8")
+                (self.root / f"{len(cmd)}.dat").write_text("x", encoding="utf-8")
                 self.assertIn("weryfikator nie uruchomił się", self.stop() or "")
                 self.stop(active=True)
 
@@ -230,12 +230,12 @@ class VerifierTest(GatesBase):
         git(self.root, "commit", "-qam", "czerwona baza")
         git(self.root, "checkout", "-q", "feature")
         git(self.root, "merge", "-q", "--ff-only", self.main)
-        (self.root / "README.md").write_text("opis\n", encoding="utf-8")
+        (self.root / "dane.dat").write_text("opis\n", encoding="utf-8")
         reason = self.stop()
         self.assertIn("Moduł zgłasza sprawę do człowieka", reason)
         self.assertIn("czerwone także na bazie", reason)
         self.assertIsNone(self.stop(active=True))
-        (self.root / "README.md").write_text("opis 2\n", encoding="utf-8")
+        (self.root / "dane.dat").write_text("opis 2\n", encoding="utf-8")
         self.assertIsNone(self.stop())                   # błąd zastany już zgłoszony
         self.assertEqual(git(self.root, "worktree", "list").stdout.count("\n"), 1)
 
@@ -261,11 +261,109 @@ class VerifierTest(GatesBase):
     def test_kinds_select_verifiers(self):
         self.ok("config", "set", "gates.verify.commands", json.dumps({"build": FAIL3}),
                 "--project")
-        (self.root / "nowy.txt").write_text("x", encoding="utf-8")
+        (self.root / "nowy.dat").write_text("x", encoding="utf-8")
         self.assertIsNone(self.stop())                   # build nie jest w domyślnych rodzajach
         self.ok("config", "set", "gates.verify.kinds", json.dumps(["lint", "typecheck", "test", "build"]),
                 "--project")
         self.assertIn("build: `python -c", self.stop())
+
+
+
+OTHER_TEST = """import unittest
+from pathlib import Path
+
+
+class O(unittest.TestCase):
+    def test_other(self):
+        git = Path(__file__).parent.parent / ".git"
+        if git.is_dir():
+            with open(git / "other.txt", "a") as f:
+                f.write("o")
+        from other import name
+        self.assertEqual(name(), "x")
+"""
+FLAKY_TEST = """import unittest
+from pathlib import Path
+
+
+class F(unittest.TestCase):
+    def test_flaky(self):
+        mark = Path(__file__).parent.parent / ".git" / "flaky-mark"
+        first = not mark.exists()
+        mark.write_text("x")
+        self.assertFalse(first, "pierwsze uruchomienie czerwone")
+"""
+
+
+class DailyWorkTest(GatesBase):
+    """Koszt codziennej pracy: szybkie komendy na koniec tury, pełny zestaw przy commicie, dokumentacja bez
+    weryfikatorów, niestabilny test bez blokady."""
+
+    def setUp(self):
+        super().setUp()
+        git(self.root, "checkout", "-q", self.main)
+        (self.root / "other.py").write_text("def name():\n    return 'x'\n", encoding="utf-8")
+        (self.root / "tests" / "test_other.py").write_text(OTHER_TEST, encoding="utf-8")
+        git(self.root, "add", "-A")
+        git(self.root, "commit", "-qm", "other")
+        git(self.root, "checkout", "-q", "feature")
+        git(self.root, "merge", "-q", "--ff-only", self.main)
+
+    def other_runs(self) -> int:
+        p = self.root / ".git" / "other.txt"
+        return len(p.read_text()) if p.exists() else 0
+
+    def test_turn_uses_quick_commands_and_commit_runs_all(self):
+        self.ok("config", "set", "gates.verify.quick",
+                json.dumps({"test": "python -m unittest discover -s tests -p test_other.py"}), "--project")
+        (self.root / "other.py").write_text("def name():\n    return 'x'  # zmiana\n", encoding="utf-8")
+        self.assertIsNone(self.stop())
+        self.assertEqual((self.runs(), self.other_runs()), (0, 1))        # komenda z verify.quick
+        git(self.root, "commit", "-qam", "zmiana")
+        self.assertIsNone(self.stop())
+        self.assertEqual((self.runs(), self.other_runs()), (1, 2))        # commit: pełny zestaw
+        self.assertIsNone(self.stop())
+        self.assertEqual((self.runs(), self.other_runs()), (1, 2))        # ten sam commit: bez powtórki
+
+    def test_turn_without_quick_runs_full_commands(self):
+        (self.root / "other.py").write_text("def name():\n    return 'y'  # zepsute\n", encoding="utf-8")
+        reason = self.stop()
+        self.assertIn("weryfikatory nie przechodzą", reason)
+        self.assertIn("test_other", reason)
+        self.assertEqual(self.runs(), 2)                                   # pełna komenda (2×: niestabilność)
+
+    def test_docs_only_change_runs_nothing_until_commit(self):
+        (self.root / "docs").mkdir()
+        (self.root / "docs" / "opis.md").write_text("# opis\n", encoding="utf-8")
+        self.assertIsNone(self.stop())
+        self.assertEqual((self.runs(), self.other_runs()), (0, 0))
+        git(self.root, "add", "-A")
+        git(self.root, "commit", "-qm", "docs")
+        self.assertIsNone(self.stop())
+        self.assertEqual((self.runs(), self.other_runs()), (1, 1))
+
+    def test_when_commit_skips_turns(self):
+        self.ok("config", "set", "gates.verify.when", "commit", "--project")
+        self.break_code()
+        self.assertIsNone(self.stop())
+        self.assertEqual(self.runs(), 0)
+        git(self.root, "commit", "-qam", "zepsute")
+        self.assertIn("weryfikatory nie przechodzą", self.stop())
+
+    def test_quick_command_red_blocks(self):
+        self.ok("config", "set", "gates.verify.quick", json.dumps({"test": FAIL3}), "--project")
+        (self.root / "nowy.dat").write_text("x", encoding="utf-8")
+        self.assertIn("test: `python -c", self.stop())
+
+    def test_flaky_test_does_not_block(self):
+        (self.root / "tests" / "test_flaky.py").write_text(FLAKY_TEST, encoding="utf-8")
+        reason = self.stop()
+        self.assertIn("Moduł zgłasza sprawę do człowieka", reason)
+        self.assertIn("test niestabilny", reason)
+        self.assertIn("test_flaky", reason)
+        self.assertIsNone(self.stop(active=True))
+        log = (self.root / ".git" / "ck-adlc" / "gates" / "flaky.jsonl").read_text("utf-8")
+        self.assertIn("test_flaky", log + reason)
 
 
 class ScopeTest(GatesBase):

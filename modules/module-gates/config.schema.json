@@ -20,6 +20,21 @@
     "default": {},
     "help": "komendy weryfikatorów {rodzaj: komenda}; rodzaj bez wpisu bierze komendę z ck init --facts"
   },
+  "verify.when": {
+    "type": "string",
+    "choices": [
+      "commit",
+      "turn"
+    ],
+    "default": "turn",
+    "tighten": true,
+    "help": "kiedy weryfikatory działają bez nowego commita: turn — na koniec każdej tury ze zmianą (szybki zestaw), commit — tylko przy nowym commicie (pełny zestaw)"
+  },
+  "verify.quick": {
+    "type": "object",
+    "default": {},
+    "help": "szybsze komendy na koniec tury bez nowego commita {rodzaj: komenda}, np. testy dotkniętego kodu; pełne komendy działają przy nowym commicie"
+  },
   "scope.protectedPaths": {
     "type": "list",
     "default": [],

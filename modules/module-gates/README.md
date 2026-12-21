@@ -16,6 +16,17 @@ Komendy pochodzą z `ck init --facts` (np. `npm test`, `python -m pytest`, `go t
 - **Co jest sprawdzane.** Zmiany w drzewie roboczym i commity spoza bazy. Baza to gałąź śledzona, a bez
   niej gałąź domyślna (`origin/HEAD`, `main`, `master`). Commit na nowej gałęzi bez upstreamu też jest
   sprawdzany. Bez żadnej bazy (np. lokalna `main` bez zdalnego repo) każdy nowy HEAD jest sprawdzany raz.
+- **Kiedy i co.** Nowy commit (spoza bazy, jeszcze niesprawdzony) dostaje pełne komendy. Koniec tury bez
+  nowego commita zależy od `gates.verify.when`:
+  - `turn` (domyślnie): uruchamia komendy z `gates.verify.quick`, a dla rodzaju bez wpisu pełną komendę.
+    W `quick` zespół ustawia szybszy wariant na swoje narzędzia, np. testy dotkniętego kodu. Moduł nie
+    zgaduje go sam, więc działa tak samo w każdym środowisku.
+  - `commit`: nic; weryfikatory działają tylko przy nowym commicie.
+  Zmiana samej dokumentacji (`*.md`, `*.txt`, `docs/`, obrazy) nie uruchamia weryfikatorów na koniec tury,
+  tylko przy commicie. Stan, który przeszedł pełny zestaw, nie jest sprawdzany drugi raz.
+- **Niestabilny test.** Czerwony test uruchamia się drugi raz. Zielony za drugim razem nie blokuje: sprawa
+  idzie raz do człowieka, a wpis trafia do `.git/ck-adlc/gates/flaky.jsonl`. Czerwony dwa razy idzie dalej
+  jak zwykły czerwony wynik.
 - **Czerwony wynik blokuje zakończenie.** Powód zawiera komendę, kod wyjścia i koniec wyjścia (40 linii), a
   do tego drogę wyjścia: napraw, nie osłabiaj testów, a gdy błąd nie wynika ze zmiany, zakończ raportem.
   Po `hooks.maxAttempts` blokadach z rzędu (domyślnie 2) `ck hook` każe zakończyć turę raportem dla
@@ -115,6 +126,8 @@ pozwala albo człowiek zatwierdza odruchowo.
 | --- | --- | --- |
 | `gates.verify.kinds` | `["lint", "typecheck", "test"]` | Które weryfikatory uruchamiać. `build` trzeba dodać. Lista `grow`: wartość z `enforced` organizacji można tylko rozszerzać. |
 | `gates.verify.commands` | `{}` | Własne komendy `{rodzaj: komenda}`. Rodzaj bez wpisu bierze komendę z `ck init --facts`. |
+| `gates.verify.when` | `turn` | `turn`: weryfikatory na koniec każdej tury ze zmianą; `commit`: tylko przy nowym commicie. `tighten`: organizacja może wymusić `turn`. |
+| `gates.verify.quick` | `{}` | Szybsze komendy na koniec tury bez nowego commita `{rodzaj: komenda}`. Pełne komendy działają przy commicie. |
 | `gates.scope.protectedPaths` | `[]` | Ścieżki (glob, np. `.github/workflows/**`), których agent nie zmienia. Lista `grow`. |
 | `gates.scope.allowedPaths` | `["**"]` | Ścieżki, w których agent może zmieniać pliki. Lista `narrow`: można ją tylko zawężać. |
 | `gates.tests.markers` | `[]` | Dodatkowe znaczniki wyłączenia testu (wyrażenia regularne). Lista `grow`. |
@@ -127,8 +140,9 @@ pozwala albo człowiek zatwierdza odruchowo.
 
 ## Ograniczenia
 
-- Weryfikatory uruchamiają całe komendy projektu, a nie tylko testy dotkniętego modułu. Zestaw dłuższy niż
-  530 s trafia do człowieka; wtedy ustaw szybszą komendę w `gates.verify.commands`.
+- Bez `gates.verify.quick` koniec tury uruchamia pełne komendy projektu. Zestaw dłuższy niż 530 s trafia do
+  człowieka; wtedy ustaw szybszą komendę w `gates.verify.quick` albo `gates.verify.when: commit`.
+- Czerwony test jest uruchamiany dwa razy, więc runda z prawdziwym błędem trwa dłużej.
 - Porównanie z bazą widzi tylko wynik komend. Gdy worktree bazy nie ma czegoś, co jest tylko w drzewie
   roboczym (np. `.env`, wygenerowane pliki), wynik bazy będzie inny, a bramka zablokuje jak przy zwykłym
   czerwonym wyniku.

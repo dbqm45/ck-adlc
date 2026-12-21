@@ -253,12 +253,46 @@ def verifiers(data: dict) -> list[tuple[str, str]]:
     return out
 
 
+# ---------------------------------------------------------------- koniec tury
+
+DOCS_ONLY = re.compile(r"\.(md|markdown|rst|txt|adoc|png|jpe?g|gif|svg|webp)$|(^|/)(docs?|LICENSE[^/]*|CHANGELOG[^/]*)(/|$)",
+                       re.I)
+
+
+def changed_files(root: Path, base: str) -> list[str]:
+    """Pliki zmiany względem bazy razem z nieśledzonymi, bez plików zostawianych przez weryfikatory."""
+    names = (git(root, "-c", "core.quotePath=false", "diff", "--name-only", base) or "").splitlines()
+    names += (git(root, "-c", "core.quotePath=false", "ls-files", "--others", "--exclude-standard") or "").splitlines()
+    return sorted({n for n in names if n and not CACHE_PART.search(n)})
+
+
+def turn_list(root: Path, todo: list[tuple[str, str]], settings: dict, base: str) -> list[tuple[str, str]]:
+    """Weryfikatory na koniec tury bez nowego commita: komenda z `verify.quick`, a bez niej pełna; dla zmiany
+    samej dokumentacji nic."""
+    files = changed_files(root, base)
+    if files and all(DOCS_ONLY.search(f) for f in files):
+        return []
+    quick = settings.get("verify.quick") or {}
+    return [(kind, quick[kind].strip() if isinstance(quick.get(kind), str) and quick[kind].strip() else cmd)
+            for kind, cmd in todo]
+
+
+# ---------------------------------------------------------------- decyzja
+
+
 def decide(root: Path, todo: list[tuple[str, str]], base: tuple[str, str]) -> tuple[dict, bool]:
     """(odpowiedź, czy zielono)."""
     deadline = time.monotonic() + BUDGET
-    red, env = [], []
+    red, env, flaky = [], [], []
     for kind, cmd in todo:
         state, out = run(cmd, root, deadline - time.monotonic())
+        if state == "red" and kind == "test":
+            # drugie uruchomienie: zielone oznacza test niestabilny, a nie błąd zmiany
+            again, _ = run(cmd, root, deadline - time.monotonic())
+            if again == "ok":
+                flaky.append((kind, cmd, out))
+                log_flaky(root, cmd, out)
+                continue
         if state == "red":
             red.append((kind, cmd, out))
         elif state == "env":
@@ -266,7 +300,7 @@ def decide(root: Path, todo: list[tuple[str, str]], base: tuple[str, str]) -> tu
                        else f"{kind}: `{cmd}` nie ruszył ({out[:200]})")
         elif state == "timeout":
             env.append(f"{kind}: `{cmd}` nie zmieścił się w czasie (weryfikatory mają razem {BUDGET} s; ustaw "
-                       "szybszą komendę w gates.verify.commands)")
+                       "szybszą komendę w gates.verify.commands albo gates.verify.quick)")
     # Błąd zastany to tylko ten sam wynik co na bazie. Inny wynik (np. nowy czerwony test obok starego) albo
     # brak porównania blokuje jak zwykły czerwony wynik.
     new, old = [], []
@@ -282,6 +316,9 @@ def decide(root: Path, todo: list[tuple[str, str]], base: tuple[str, str]) -> tu
                      + ", ".join(f"{k} `{c}`" for k, c, _ in old) + ".")
     if env:
         notes.append("Nie ruszyły z powodu środowiska: " + "; ".join(env) + ".")
+    if flaky:
+        notes.append("Niestabilne (czerwone, a przy drugim uruchomieniu zielone): "
+                     + "; ".join(f"{k} `{c}`: {first_failure(o)}" for k, c, o in flaky) + ".")
     if new:
         body = "\n\n".join(f"{k}: `{c}` zakończył się {o}" for k, c, o in new)
         return {"block": True, "reason": "weryfikatory nie przechodzą.\n" + body + "\n\n"
@@ -294,18 +331,57 @@ def decide(root: Path, todo: list[tuple[str, str]], base: tuple[str, str]) -> tu
         return escalate_once(root, "baseline", [f"{k}|{c}" for k, c, _ in old] + [base[0]],
                              f"weryfikatory czerwone także na bazie ({base[0][:10]}), więc ich wynik nie mówi nic "
                              "o tej zmianie. Nie naprawiaj błędu zastanego w tym zadaniu. " + " ".join(notes)), False
+    if flaky:
+        return escalate_once(root, "flaky", [f"{c}|{signature(o, root)}" for _, c, o in flaky],
+                             "test niestabilny: nie blokuje, ale człowiek powinien o nim wiedzieć. Nie naprawiaj go "
+                             "w tym zadaniu; wspomnij o nim w raporcie. " + " ".join(notes)), True
     return {}, True
+
+
+def first_failure(out: str) -> str:
+    lines = [ln for ln in out.splitlines()[1:] if re.search(r"FAIL|Error|assert|failed", ln)]
+    return (lines[0] if lines else out.splitlines()[-1] if out else "")[:200]
+
+
+def log_flaky(root: Path, cmd: str, out: str) -> None:
+    p = state_path(root, "flaky.jsonl")
+    if not p:
+        return
+    try:
+        p.parent.mkdir(parents=True, exist_ok=True)
+        with p.open("a", encoding="utf-8") as f:
+            f.write(json.dumps({"t": int(time.time()), "command": cmd, "failure": first_failure(out)},
+                               ensure_ascii=False) + "\n")
+    except OSError:
+        pass
 
 
 def main() -> int:
     data = json.load(sys.stdin)
     root = Path(data["root"])
-    todo = verifiers(data)
-    if not todo:
+    settings = data.get("settings") or {}
+    full = verifiers(data)
+    if not full:
         return 0                                  # nic do uruchomienia: ck info mówi, że bramka nie ma komend
     base = base_ref(root)
+    head = (git(root, "rev-parse", "HEAD") or "").strip()
+    # Nowy commit (spoza bazy, jeszcze nie sprawdzony pełnym zestawem) dostaje pełne komendy. Koniec tury bez
+    # nowego commita: `verify.when` = turn — szybki zestaw; commit — nic.
+    commit = head != base[0] or base[1] == "head"
+    done = load(root, "full.json")
+    pending = commit and done.get("head") != head
+    if not pending and done.get("state") and done.get("state") == fingerprint(root, [], base):
+        return 0                                  # ten sam stan przeszedł już pełny zestaw
+    if pending:
+        todo = full
+    elif settings.get("verify.when", "turn") == "turn":
+        todo = turn_list(root, full, settings, base[0])
+    else:
+        return 0
+    if not todo:
+        return 0
     fp = fingerprint(root, todo, base)
-    if fp is None or load(root, "green.json").get("fingerprint") == fp:
+    if fp is None and not pending or fp is not None and load(root, "green.json").get("fingerprint") == fp:
         return 0
     res, green = decide(root, todo, base)
     if res:
@@ -315,6 +391,8 @@ def main() -> int:
         # bo same testy mogą zostawić pliki (np. __pycache__ bez .gitignore)
         save(root, "green.json", {"fingerprint": fingerprint(root, todo, base) or fp, "t": int(time.time()),
                                   "green": green})
+        if pending:
+            save(root, "full.json", {"head": head, "state": fingerprint(root, [], base), "t": int(time.time())})
     return 0
 
 
