@@ -53,7 +53,7 @@ def probe(tool: str, mode: str, base: Path) -> dict:
     import behavior
     from mockmodel import MockModel, Step
 
-    repo, env = behavior.prepare(base)
+    repo, env = behavior.prepare(base, gates=False)
     log = base / "hook.log"
     rel, event, timeout = EVENT[tool]
     p = repo / rel

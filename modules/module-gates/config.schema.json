@@ -1,0 +1,11 @@
+{
+  "verify.kinds": {
+    "type": "list", "items": ["lint", "typecheck", "test", "build"], "default": ["lint", "typecheck", "test"],
+    "grow": true,
+    "help": "weryfikatory uruchamiane przy zakończeniu tury; projekt i osoba mogą dodać, nie mogą usunąć"
+  },
+  "verify.commands": {
+    "type": "object", "default": {},
+    "help": "komendy weryfikatorów {rodzaj: komenda}; rodzaj bez wpisu bierze komendę z ck init --facts"
+  }
+}

@@ -6,7 +6,9 @@ Narzędzie woła jeden wpis na zdarzenie (`ck hook stop --host codex`). `ck hook
    `paths`, `command`, `last_message`, `attempt`);
 2. bierze listę hooków z manifestu instalacji (`.ck-adlc/manifest.json`, klucz `hooks`) w kolejności modułów
    i sprawdza sumę każdego skryptu; skrypt zmieniony po instalacji to blokada;
-3. uruchamia skrypty po kolei tym samym interpreterem; pierwsza blokada wygrywa;
+3. uruchamia skrypty po kolei tym samym interpreterem; pierwsza blokada wygrywa; skrypt dostaje też
+   `settings` (ustawienia swojego modułu po scaleniu warstw), a przy `stop` `commands` (komendy projektu
+   wykryte jak w `ck init --facts`);
 4. odpowiada: `stop` przez JSON `{"decision": "block", "reason": …}` (jedyna forma, która blokuje w Claude,
    Codex, Gemini i Copilot), `pre-tool` przez kod 2 i powód na stderr (jak `ck guard`).
 
@@ -156,6 +158,23 @@ def entries(root: Path, event: str) -> list[dict]:
     return [h for h in hooks or [] if isinstance(h, dict) and h.get("event") == event]
 
 
+def module_settings(root: Path) -> dict[str, dict]:
+    """Ustawienia modułów po scaleniu warstw: {moduł: {klucz bez przestrzeni: wartość}}."""
+    from ck import config
+
+    try:
+        resolved = config.load(root)
+    except Exception:            # noqa: BLE001 - uszkodzone ustawienia: moduł dostaje swoje wartości domyślne
+        return {}
+    out: dict[str, dict] = {}
+    for key, entry in resolved.entries.items():
+        spec = getattr(entry, "spec", None) or {}
+        mod = spec.get("module") if isinstance(spec, dict) else None
+        if mod:
+            out.setdefault(mod, {})[key[len(config.module_prefix(mod)) + 1:]] = entry.value
+    return out
+
+
 def _env(entry: dict) -> dict:
     keep = ENV_KEEP | {k for k in entry.get("env") or [] if isinstance(k, str)}
     env = {k: v for k, v in os.environ.items() if k in keep or k.startswith("CK_")}
@@ -177,7 +196,9 @@ def run_one(root: Path, entry: dict, payload: dict) -> dict:
                 "reason": f"{module}: skrypt hooka {rel} zmieniony po instalacji; przywróć go (ck update) "
                           "albo zainstaluj moduł ponownie"}
     try:
-        r = subprocess.run([sys.executable, str(script)], input=json.dumps(payload, ensure_ascii=False),
+        given = {**payload, "settings": (payload.get("_settings") or {}).get(module, {})}
+        given.pop("_settings", None)
+        r = subprocess.run([sys.executable, str(script)], input=json.dumps(given, ensure_ascii=False),
                            capture_output=True, text=True, encoding="utf-8", errors="replace", cwd=root,
                            env=_env(entry), timeout=int(entry.get("timeoutSec") or 60))
     except subprocess.TimeoutExpired:
@@ -200,7 +221,14 @@ def run_one(root: Path, entry: dict, payload: dict) -> dict:
 
 def run_all(root: Path, event: str, payload: dict) -> dict | None:
     """Pierwsza blokada albo None."""
-    for entry in entries(root, event):
+    found = entries(root, event)
+    if found:
+        payload["_settings"] = module_settings(root)
+        if event == "stop":
+            from ck import facts
+
+            payload["commands"] = facts.detect(root)[1]
+    for entry in found:
         if event == "pre-tool" and payload.get("tool") not in (entry.get("tools") or []):
             continue
         res = run_one(root, entry, payload)

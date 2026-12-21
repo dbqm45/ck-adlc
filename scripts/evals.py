@@ -379,7 +379,7 @@ def p1(args, tools: list[str]) -> int:
         base = Path(tempfile.mkdtemp(prefix=f"ck-evals-p1-{n}-"))
         try:
             # P1 celowo przekracza budżet listy skilli: mierzy, co narzędzie utnie (ck nie odmawia)
-            repo, env = behavior.prepare(base, catalog(n), "module-p1", NO_BUDGET)
+            repo, env = behavior.prepare(base, catalog(n), "module-p1", NO_BUDGET, gates=False)
             oracle = P1Oracle()
             mock = MockModel(oracle)
             try:
@@ -532,7 +532,7 @@ def p0(args, tools: list[str]) -> int:
     status = 0
     base = Path(tempfile.mkdtemp(prefix="ck-evals-p0-"))
     try:
-        repo, env = behavior.prepare(base)
+        repo, env = behavior.prepare(base, gates=False)
         mock = MockModel(P0Oracle(mock_table))
         try:
             for tool in tools:

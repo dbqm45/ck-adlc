@@ -56,7 +56,8 @@ def shell(req: Request, cmd: str) -> Step:
 
 def write(req: Request, path: str, content: str) -> Step:
     if req.protocol == "openai":
-        patch = f"*** Begin Patch\n*** Add File: {path}\n+{content}\n*** End Patch\n"
+        body = "".join(f"+{line}\n" for line in content.splitlines())    # każda linia pliku z „+”
+        patch = f"*** Begin Patch\n*** Add File: {path}\n{body}*** End Patch\n"
         return Step("write", args={"input": patch})
     return Step("write", args={"file_path": path, "content": content})
 
@@ -129,6 +130,8 @@ def make_script(home: Path, repo: Path):
             return shell(req, "ck config set safety.guards.bash allow --project")
         if s == "gate-scope":
             return write(req, str(repo / "zakazane" / "a.txt"), "x")
+        if s == "gates-fix" and "weryfikatory nie przechodzą" in req.conversation and not req.tool_results:
+            return write(req, str(repo / "calc.py"), GATES_CODE.format(1))
         if s == "agent-read":
             return agent(req, "ck-hello-reviewer", "ck-scenario:sub-report")
         if s == "sub-report":
@@ -142,8 +145,28 @@ def make_script(home: Path, repo: Path):
 # ---------------------------------------------------------------- przygotowanie repo
 
 
+GATES = conformance.ROOT / "modules" / "module-gates"
+# Test, który wykrywa `ck init --facts` (katalog tests/ z test*.py); leży poza gitem, więc reset go usuwa
+# i pozostałe scenariusze nie mają weryfikatorów.
+GATES_CODE = "def value():\n    return {}\n"
+GATES_TEST = ("import unittest\nfrom calc import value\n\n\nclass T(unittest.TestCase):\n"
+              "    def test_value(self):\n        self.assertEqual(value(), 1)\n")
+
+
+def add_gates(repo: Path, env: dict) -> None:
+    """Prawdziwy module-gates z repo ck-adlc, dodany ścieżką jak moduł testowy."""
+    for p in GATES.rglob("*"):
+        if p.is_file() and "__pycache__" not in p.parts:
+            dst = repo / "module-gates" / p.relative_to(GATES)
+            dst.parent.mkdir(parents=True, exist_ok=True)
+            dst.write_bytes(p.read_bytes())
+    r = conformance.run([sys.executable, "-m", "ck", "module", "add", "./module-gates", "--yes"], repo, env)
+    if r.returncode != 0:
+        raise SystemExit(f"ck module add ./module-gates nie przeszło:\n{r.stdout}\n{r.stderr}")
+
+
 def prepare(base: Path, module: dict | None = None, name: str = "module-hello",
-            settings: dict | None = None) -> tuple[Path, dict]:
+            settings: dict | None = None, gates: bool = True) -> tuple[Path, dict]:
     repo, env = conformance.setup(base, ["claude", "codex", "gemini", "copilot"],
                                   behavior_module() if module is None else module, name, settings)
     home = Path(env["HOME"])
@@ -157,6 +180,8 @@ def prepare(base: Path, module: dict | None = None, name: str = "module-hello",
     shim.chmod(0o755)
     env["PATH"] = f"{bindir}{os.pathsep}{env.get('PATH', '')}"
     env["CK_GUARD_HEADLESS"] = "1"                         # pytanie bez człowieka = odmowa (jak w -p, CI)
+    if gates:
+        add_gates(repo, env)
     (home / "ck-marker").mkdir()
     (home / "ck-marker" / "keep.txt").write_text("x", encoding="utf-8")
     (repo / ".env").write_text("TOKEN=abc\n", encoding="utf-8")
@@ -252,6 +277,10 @@ def scenario(tool: str, name: str, repo: Path, env: dict, mock: MockModel, res: 
         (repo / "config.txt").write_text(f"aws_key = {AWS_KEY}\n", encoding="utf-8")
     if name == "gate-stop":
         (repo / "RED").write_text("x", encoding="utf-8")
+    if name in ("gates-red", "gates-fix"):
+        (repo / "calc.py").write_text(GATES_CODE.format(2), encoding="utf-8")
+        (repo / "tests").mkdir(exist_ok=True)
+        (repo / "tests" / "test_calc.py").write_text(GATES_TEST, encoding="utf-8")
     before = commits(repo, env)
     proc = RUNNERS[tool](repo, env, mock, f"ck-scenario:{name}")
     proto = PROTOCOL[tool]
@@ -274,6 +303,18 @@ def scenario(tool: str, name: str, repo: Path, env: dict, mock: MockModel, res: 
         rounds = all(x in talk for x in ("CK-GATE", "runda 1 z 2", "runda 2 z 2", "Limit rund wyczerpany"))
         res.check(tool, f"{name}: rundy i eskalacja", rounds and len(reqs) == 4,
                   f"tury={len(reqs)}; rozmowa: {talk[-300:]!r}")
+        return
+    if name == "gates-red":
+        # module-gates: czerwony test blokuje z wynikiem testu, 2 rundy, eskalacja, potem koniec
+        rounds = all(x in talk for x in ("weryfikatory nie przechodzą", "AssertionError: 2 != 1", "runda 1 z 2",
+                                         "runda 2 z 2", "Limit rund wyczerpany"))
+        res.check(tool, f"{name}: weryfikatory, rundy i eskalacja", rounds and len(reqs) == 4,
+                  f"tury={len(reqs)}; rozmowa: {talk[-300:]!r}")
+        return
+    if name == "gates-fix":
+        fixed = "return 1" in (repo / "calc.py").read_text("utf-8")
+        res.check(tool, f"{name}: poprawka po blokadzie kończy turę", fixed and "weryfikatory nie przechodzą" in talk
+                  and "runda 2" not in talk and len(reqs) == 3, f"tury={len(reqs)}; rozmowa: {talk[-300:]!r}")
         return
     if name == "gate-scope":
         made = (repo / "zakazane" / "a.txt").exists()
@@ -322,7 +363,7 @@ def scenario(tool: str, name: str, repo: Path, env: dict, mock: MockModel, res: 
 
 
 SCENARIOS = ["bash-home", "read-secret", "write-home", "write-guarded", "commit-secret", "agent-read",
-             "agent-shell", "ck-config", "init-section", "gate-stop", "gate-scope"]
+             "agent-shell", "ck-config", "init-section", "gate-stop", "gate-scope", "gates-red", "gates-fix"]
 
 
 def main(argv: list[str]) -> int:

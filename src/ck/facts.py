@@ -205,8 +205,8 @@ def structure(root: Path) -> dict:
             "workspaces": workspaces}
 
 
-def collect(root: Path) -> dict:
-    """Wszystko, co `ck init --facts` mówi o repo. Tylko odczyt."""
+def detect(root: Path) -> tuple[list[str], dict]:
+    """Stos i komendy projektu (test, lint, typecheck, build) z plików, bez gita i bez uruchamiania."""
     commands, families = {}, []
     for name, fn in FAMILIES:
         found = fn(root)
@@ -215,6 +215,12 @@ def collect(root: Path) -> dict:
         for kind in KINDS:
             if kind in found and kind not in commands:
                 commands[kind] = {"command": found[kind], "source": found["_source"]}
+    return families, commands
+
+
+def collect(root: Path) -> dict:
+    """Wszystko, co `ck init --facts` mówi o repo. Tylko odczyt."""
+    families, commands = detect(root)
     workflows = root / ".github" / "workflows"
     ci = sorted(p.relative_to(root).as_posix() for p in workflows.glob("*.y*ml")) if workflows.is_dir() else []
     ci += [f for f in CI_FILES if (root / f).is_file()]
