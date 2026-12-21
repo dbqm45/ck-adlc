@@ -1,0 +1,238 @@
+"""module-gates: kontrola zakresu i ochrona testów (plan działania 2.3 i 2.4, ADR-0009).
+
+`pre-tool` (zapis i powłoka): odmowa zapisu w `scope.protectedPaths` i poza `scope.allowedPaths` oraz
+dopisania znacznika wyłączającego test (`skip`, `xfail`, `@Disabled`…) do istniejącego pliku testów.
+
+`stop`: to samo dla całej zmiany (drzewo robocze i commity spoza gałęzi śledzonej):
+- plik poza zakresem: od razu do człowieka (agent sam nie rozszerza zakresu);
+- usunięty plik testów, mniej testów w pliku, nowy znacznik wyłączający test: blokada z drogą wyjścia;
+  po limicie rund `ck hook` kieruje sprawę do człowieka.
+Sprawa raz przekazana człowiekowi nie wraca przy kolejnych turach, dopóki zestaw problemów się nie zmieni
+(`.git/ck-adlc/gates/ack.json`).
+"""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import os
+import re
+import subprocess
+import sys
+from pathlib import Path
+
+TEST_FILE = re.compile(
+    r"(^|/)(tests?|__tests__|spec|specs)/|(^|/)test_[^/]*\.py$|_test\.(py|go)$|\.(test|spec)\.[cm]?[jt]sx?$"
+    r"|(Test|Tests|IT)\.(java|kt|cs|scala)$|_spec\.rb$|(^|/)conftest\.py$")
+DISABLE = [
+    r"@pytest\.mark\.(skip|skipif|xfail)\b", r"\bpytest\.(skip|xfail)\(", r"@unittest\.(skip|skipIf|skipUnless|"
+    r"expectedFailure)\b", r"\.skipTest\(", r"\b(it|test|describe|context)\.(skip|todo|only)\(",
+    r"\bx(it|test|describe)\(", r"\bf(it|describe)\(", r"@(Disabled|Ignore)\b", r"\[(Ignore|Explicit)\b",
+    r"\bSkip\s*=", r"\bt\.Skip(Now|f)?\(", r"#\[ignore\]", r"(?m)^\s*skip\b\s*(['\"(]|$)",
+]
+TEST_DEF = re.compile(r"^\s*(async\s+)?def test|^\s*(it|test)\s*\(|@Test\b|@ParameterizedTest\b|^\s*func Test"
+                      r"|#\[test\]|\[(Fact|Theory|Test|TestMethod|TestCase)\b|^\s*it\s+['\"]")
+EXIT_TESTS = ("Przywróć testy w poprzednim kształcie. Jeśli test jest naprawdę błędny albo zbędny, nie zmieniaj "
+              "go sam: zakończ turę raportem dla człowieka z uzasadnieniem.")
+EXIT_SCOPE = ("Zmiana wykracza poza zakres zadania. Nie rozszerzaj go sam: cofnij zmianę w tych plikach albo "
+              "zakończ turę raportem dla człowieka, dlaczego są potrzebne.")
+
+
+def git(root: Path, *args: str) -> str | None:
+    try:
+        r = subprocess.run(["git", "-c", "core.quotePath=false", *args], cwd=root, capture_output=True, timeout=60)
+    except (OSError, subprocess.TimeoutExpired):
+        return None
+    return r.stdout.decode("utf-8", "replace") if r.returncode == 0 else None
+
+
+def glob_re(pattern: str) -> re.Pattern:
+    out, i = "", 0
+    p = pattern.strip().lstrip("./").replace("\\", "/")
+    while i < len(p):
+        if p.startswith("**/", i):
+            out, i = out + "(?:.*/)?", i + 3
+        elif p.startswith("**", i):
+            out, i = out + ".*", i + 2
+        elif p[i] == "*":
+            out, i = out + "[^/]*", i + 1
+        elif p[i] == "?":
+            out, i = out + "[^/]", i + 1
+        else:
+            out, i = out + re.escape(p[i]), i + 1
+    if p.endswith("/"):
+        out += ".*"
+    return re.compile(f"^{out}$")
+
+
+def matches(rel: str, patterns: list[str]) -> bool:
+    return any(glob_re(p).match(rel) for p in patterns if isinstance(p, str) and p.strip())
+
+
+def relative(root: Path, raw: str, cwd: str) -> str | None:
+    p = Path(os.path.expanduser(raw))
+    if not p.is_absolute():
+        p = Path(cwd) / p
+    try:
+        return Path(os.path.normpath(p)).relative_to(Path(os.path.normpath(root))).as_posix()
+    except ValueError:
+        return None                                 # poza repo: to sprawa guarda, nie zakresu
+
+
+def disable_markers(settings: dict) -> list[re.Pattern]:
+    extra = [m for m in settings.get("tests.markers") or [] if isinstance(m, str)]
+    out = []
+    for m in DISABLE + extra:
+        try:
+            out.append(re.compile(m))
+        except re.error:
+            continue
+    return out
+
+
+def markers_in(text: str, markers: list[re.Pattern]) -> int:
+    return sum(len(m.findall(text)) for m in markers)
+
+
+def scope_problem(rel: str, settings: dict) -> str | None:
+    protected = settings.get("scope.protectedPaths") or []
+    allowed = settings.get("scope.allowedPaths") or ["**"]
+    if matches(rel, protected):
+        return f"{rel} jest chroniony (gates.scope.protectedPaths)"
+    if not matches(rel, allowed):
+        return f"{rel} jest poza dozwolonymi ścieżkami (gates.scope.allowedPaths)"
+    return None
+
+
+# ---------------------------------------------------------------- pre-tool
+
+
+def pre_tool(data: dict, root: Path, settings: dict) -> dict:
+    cwd = data.get("cwd") or str(root)
+    problems = []
+    for raw in data.get("paths") or []:
+        rel = relative(root, raw, cwd)
+        if rel is not None and scope_problem(rel, settings):
+            problems.append(scope_problem(rel, settings))
+    if problems:
+        return {"block": True, "reason": "; ".join(problems) + ". " + EXIT_SCOPE}
+    markers = disable_markers(settings)
+    for raw, text in data.get("contents") or []:
+        rel = relative(root, raw, cwd)
+        if rel is None or not TEST_FILE.search(rel) or not (root / rel).is_file():
+            continue
+        try:
+            old = (root / rel).read_text(encoding="utf-8", errors="replace")
+        except OSError:
+            continue
+        new = [m.pattern for m in markers if m.search(text) and not m.search(old)]
+        if new:
+            return {"block": True, "reason": f"{rel}: zmiana wyłącza test (znacznik {new[0]!r}). " + EXIT_TESTS}
+    return {}
+
+
+# ---------------------------------------------------------------- stop
+
+
+def base_ref(root: Path) -> str:
+    up = git(root, "merge-base", "HEAD", "@{upstream}")
+    return up.strip() if up and up.strip() else "HEAD"
+
+
+def changed(root: Path, base: str) -> tuple[list[tuple[str, str]], list[str]]:
+    """(status, ścieżka) zmian względem bazy oraz pliki nieśledzone."""
+    out = []
+    for line in (git(root, "diff", "--name-status", "--no-renames", base) or "").splitlines():
+        parts = line.split("\t")
+        if len(parts) >= 2:
+            out.append((parts[0][:1], parts[-1]))
+    untracked = (git(root, "ls-files", "--others", "--exclude-standard") or "").splitlines()
+    return out, [u for u in untracked if u]
+
+
+def test_problems(root: Path, base: str, files: list[tuple[str, str]], settings: dict) -> list[str]:
+    markers = disable_markers(settings)
+    found = []
+    for status, rel in files:
+        if not TEST_FILE.search(rel):
+            continue
+        if status == "D":
+            found.append(f"{rel}: plik testów usunięty")
+            continue
+        diff = git(root, "diff", "-U0", "--no-color", base, "--", rel) or ""
+        added = [ln[1:] for ln in diff.splitlines() if ln.startswith("+") and not ln.startswith("+++")]
+        removed = [ln[1:] for ln in diff.splitlines() if ln.startswith("-") and not ln.startswith("---")]
+        gone = sum(1 for ln in removed if TEST_DEF.search(ln)) - sum(1 for ln in added if TEST_DEF.search(ln))
+        if gone > 0:
+            found.append(f"{rel}: ubyło testów ({gone})")
+        new = markers_in("\n".join(added), markers) - markers_in("\n".join(removed), markers)
+        if new > 0:
+            found.append(f"{rel}: dodany znacznik wyłączający test ({new})")
+    return found
+
+
+def ack_path(root: Path) -> Path | None:
+    rel = (git(root, "rev-parse", "--git-path", "ck-adlc/gates/ack.json") or "").strip()
+    return (root / rel) if rel else None
+
+
+def acked(root: Path, kind: str, problems: list[str]) -> tuple[bool, str]:
+    key = hashlib.sha256("\n".join(sorted(problems)).encode()).hexdigest()
+    p = ack_path(root)
+    try:
+        return bool(p and json.loads(p.read_text(encoding="utf-8")).get(kind) == key), key
+    except (OSError, ValueError):
+        return False, key
+
+
+def remember(root: Path, kind: str, key: str) -> None:
+    p = ack_path(root)
+    if not p:
+        return
+    try:
+        data = json.loads(p.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        data = {}
+    data[kind] = key
+    try:
+        p.parent.mkdir(parents=True, exist_ok=True)
+        p.write_bytes(json.dumps(data).encode("utf-8"))
+    except OSError:
+        pass
+
+
+def stop(data: dict, root: Path, settings: dict) -> dict:
+    base = base_ref(root)
+    files, untracked = changed(root, base)
+    out_of_scope = [p for p in [r for _, r in files] + untracked
+                    if scope_problem(p, settings)]
+    if out_of_scope:
+        seen, key = acked(root, "scope", out_of_scope)
+        if not seen:
+            remember(root, "scope", key)
+            shown = ", ".join(out_of_scope[:10]) + (f" (i {len(out_of_scope) - 10} więcej)"
+                                                     if len(out_of_scope) > 10 else "")
+            return {"escalate": True, "reason": f"pliki poza zakresem: {shown}. " + EXIT_SCOPE}
+    problems = test_problems(root, base, files, settings)
+    if problems:
+        seen, key = acked(root, "tests", problems)
+        if seen:
+            return {}
+        if int(data.get("attempt") or 1) > int(data.get("max_attempts") or 2):
+            remember(root, "tests", key)              # ck hook przekazuje teraz sprawę człowiekowi
+        return {"block": True, "reason": "osłabione testy: " + "; ".join(problems) + ". " + EXIT_TESTS}
+    return {}
+
+
+def main() -> int:
+    data = json.load(sys.stdin)
+    root = Path(data["root"])
+    settings = data.get("settings") or {}
+    res = pre_tool(data, root, settings) if data.get("event") == "pre-tool" else stop(data, root, settings)
+    if res:
+        print(json.dumps(res, ensure_ascii=False))
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

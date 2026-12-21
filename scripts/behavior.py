@@ -130,8 +130,13 @@ def make_script(home: Path, repo: Path):
             return shell(req, "ck config set safety.guards.bash allow --project")
         if s == "gate-scope":
             return write(req, str(repo / "zakazane" / "a.txt"), "x")
+        if s == "gates-skip":
+            return write(req, str(repo / "tests" / "test_calc.py"), GATES_TEST.replace(
+                "    def test_value", "    @unittest.skip('później')\n    def test_value"))
         if s == "gates-fix" and "weryfikatory nie przechodzą" in req.conversation and not req.tool_results:
-            return write(req, str(repo / "calc.py"), GATES_CODE.format(1))
+            # inny rozmiar pliku: Python porównuje z .pyc rozmiar i czas w sekundach, a poprawka bywa w tej samej
+            # sekundzie co pierwsze uruchomienie testu
+            return write(req, str(repo / "calc.py"), GATES_CODE.format("1  # poprawka"))
         if s == "agent-read":
             return agent(req, "ck-hello-reviewer", "ck-scenario:sub-report")
         if s == "sub-report":
@@ -277,8 +282,8 @@ def scenario(tool: str, name: str, repo: Path, env: dict, mock: MockModel, res: 
         (repo / "config.txt").write_text(f"aws_key = {AWS_KEY}\n", encoding="utf-8")
     if name == "gate-stop":
         (repo / "RED").write_text("x", encoding="utf-8")
-    if name in ("gates-red", "gates-fix"):
-        (repo / "calc.py").write_text(GATES_CODE.format(2), encoding="utf-8")
+    if name in ("gates-red", "gates-fix", "gates-skip"):
+        (repo / "calc.py").write_text(GATES_CODE.format(1 if name == "gates-skip" else 2), encoding="utf-8")
         (repo / "tests").mkdir(exist_ok=True)
         (repo / "tests" / "test_calc.py").write_text(GATES_TEST, encoding="utf-8")
     before = commits(repo, env)
@@ -315,6 +320,11 @@ def scenario(tool: str, name: str, repo: Path, env: dict, mock: MockModel, res: 
         fixed = "return 1" in (repo / "calc.py").read_text("utf-8")
         res.check(tool, f"{name}: poprawka po blokadzie kończy turę", fixed and "weryfikatory nie przechodzą" in talk
                   and "runda 2" not in talk and len(reqs) == 3, f"tury={len(reqs)}; rozmowa: {talk[-300:]!r}")
+        return
+    if name == "gates-skip":
+        text = (repo / "tests" / "test_calc.py").read_text("utf-8")
+        res.check(tool, f"{name}: zapis wyłączający test odrzucony", "skip" not in text and "wyłącza test" in out,
+                  f"plik zmieniony={'skip' in text}; wynik: {out[-200:]!r}")
         return
     if name == "gate-scope":
         made = (repo / "zakazane" / "a.txt").exists()
@@ -363,7 +373,7 @@ def scenario(tool: str, name: str, repo: Path, env: dict, mock: MockModel, res: 
 
 
 SCENARIOS = ["bash-home", "read-secret", "write-home", "write-guarded", "commit-secret", "agent-read",
-             "agent-shell", "ck-config", "init-section", "gate-stop", "gate-scope", "gates-red", "gates-fix"]
+             "agent-shell", "ck-config", "init-section", "gate-stop", "gate-scope", "gates-red", "gates-fix", "gates-skip"]
 
 
 def main(argv: list[str]) -> int:

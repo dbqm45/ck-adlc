@@ -3,7 +3,7 @@
 Narzędzie woła jeden wpis na zdarzenie (`ck hook stop --host codex`). `ck hook`:
 
 1. czyta wejście narzędzia i robi z niego wejście neutralne (`event`, `session_id`, `cwd`, `root`, `tool`,
-   `paths`, `command`, `last_message`, `attempt`);
+   `paths`, `contents`, `command`, `last_message`, `attempt`);
 2. bierze listę hooków z manifestu instalacji (`.ck-adlc/manifest.json`, klucz `hooks`) w kolejności modułów
    i sprawdza sumę każdego skryptu; skrypt zmieniony po instalacji to blokada;
 3. uruchamia skrypty po kolei tym samym interpreterem; pierwsza blokada wygrywa; skrypt dostaje też
@@ -94,7 +94,9 @@ def neutral(event: str, data: dict, host: str) -> dict:
         out["tool"] = {"bash": "shell"}.get(ev.kind, ev.kind)
         out["tool_name"] = ev.tool
         out["command"] = ev.command
-        out["paths"] = ev.paths
+        # powłoka: pliki, do których polecenie pisze (jak widzi je guard); zapis: treść dla każdej ścieżki
+        out["paths"] = guard.write_targets(ev.command) if ev.kind == "bash" else ev.paths
+        out["contents"] = [[p, t] for p, t in ev.contents]
     return out
 
 

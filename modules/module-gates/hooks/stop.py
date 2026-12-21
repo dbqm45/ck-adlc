@@ -21,7 +21,7 @@ import time
 from pathlib import Path
 
 ORDER = ("lint", "typecheck", "test", "build")
-BUDGET = 560                 # sekundy na wszystkie weryfikatory; hook ma 590 s
+BUDGET = 530                 # sekundy na wszystkie weryfikatory; hook ma 560 s
 TAIL_LINES, TAIL_CHARS = 40, 2500
 NOT_FOUND = {127, 9009}      # powłoka POSIX i cmd.exe: komenda nie istnieje
 EXIT = ("Napraw przyczynę i zakończ turę ponownie. Nie usuwaj, nie wyłączaj i nie osłabiaj testów ani "

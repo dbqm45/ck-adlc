@@ -2,14 +2,37 @@
   "name": "module-gates",
   "version": "0.1.0",
   "type": "workflow",
-  "description": "Wspólny koniec zadania: weryfikatory przy zakończeniu tury, limit rund, eskalacja do człowieka.",
+  "description": "Wspólny koniec zadania: weryfikatory przy zakończeniu tury, kontrola zakresu, ochrona testów, limit rund i eskalacja do człowieka.",
   "core": ">=0.5.0 <1.0",
   "requires": [],
   "provides": {
-    "config": {"schema": "config.schema.json"},
+    "config": {
+      "schema": "config.schema.json"
+    },
     "hooks": [
-      {"event": "stop", "run": "hooks/stop.py", "timeoutSec": 590}
+      {
+        "event": "stop",
+        "run": "hooks/scope.py",
+        "timeoutSec": 30
+      },
+      {
+        "event": "stop",
+        "run": "hooks/stop.py",
+        "timeoutSec": 560
+      },
+      {
+        "event": "pre-tool",
+        "tools": [
+          "write",
+          "shell"
+        ],
+        "run": "hooks/scope.py",
+        "timeoutSec": 10
+      }
     ]
   },
-  "permissions": {"network": false, "env": []}
+  "permissions": {
+    "network": false,
+    "env": []
+  }
 }

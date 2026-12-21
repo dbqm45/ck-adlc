@@ -1,11 +1,43 @@
 {
   "verify.kinds": {
-    "type": "list", "items": ["lint", "typecheck", "test", "build"], "default": ["lint", "typecheck", "test"],
+    "type": "list",
+    "items": [
+      "lint",
+      "typecheck",
+      "test",
+      "build"
+    ],
+    "default": [
+      "lint",
+      "typecheck",
+      "test"
+    ],
     "grow": true,
     "help": "weryfikatory uruchamiane przy zakończeniu tury; projekt i osoba mogą dodać, nie mogą usunąć"
   },
   "verify.commands": {
-    "type": "object", "default": {},
+    "type": "object",
+    "default": {},
     "help": "komendy weryfikatorów {rodzaj: komenda}; rodzaj bez wpisu bierze komendę z ck init --facts"
+  },
+  "scope.protectedPaths": {
+    "type": "list",
+    "default": [],
+    "grow": true,
+    "help": "ścieżki (glob, np. .github/workflows/**), których agent nie zmienia; zmiana idzie do człowieka"
+  },
+  "scope.allowedPaths": {
+    "type": "list",
+    "default": [
+      "**"
+    ],
+    "narrow": true,
+    "help": "ścieżki (glob), w których agent może zmieniać pliki; reszta idzie do człowieka"
+  },
+  "tests.markers": {
+    "type": "list",
+    "default": [],
+    "grow": true,
+    "help": "dodatkowe wyrażenia regularne oznaczające wyłączenie testu (obok wbudowanych skip, xfail, @Disabled…)"
   }
 }
