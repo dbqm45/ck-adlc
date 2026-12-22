@@ -2,7 +2,8 @@
 
 All notable changes to ck-adlc. Format: Keep a Changelog; versions: SemVer.
 
-## [Unreleased]
+## [0.7.0] — 2026-12-22
+Ścieżki zadań: router, szybka zmiana i bug (Etap 3).
 ### Added
 - **paths:** moduł `module-paths` (`github:dbqm45/ck-adlc/modules/module-paths`, wymaga `module-gates`): router `/ck:work` z regułami (niejasność, wyrocznia, zasięg; ścieżki ryzyka i zależności zawsze do planu), szybka zmiana `/ck:quick` (DoD w jednym zdaniu, progi 100 linii i 5 plików → człowiek) i bug `/ck:bug` (Current/Expected/Unchanged, test repro padający z podanego powodu przed zmianą kodu, `verify` tym samym testem, plik zadania i test w commicie). Kolejności pilnują hooki `pre-tool` i `stop`.
 - **modules:** pole `reason` w formacie agenta (po co osobny agent); brak daje uwagę, od 0.8.0 błąd.
