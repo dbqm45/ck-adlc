@@ -1,0 +1,172 @@
+<!DOCTYPE html>
+<html lang="pl">
+<head>
+<meta charset="utf-8">
+<title>ck-adlc: ścieżka feature</title>
+<style>
+  body { margin: 0; background: #f7f7f5; font-family: system-ui, -apple-system, "Segoe UI", sans-serif; color: #1f2328; }
+  .wrap { max-width: 1240px; margin: 0 auto; padding: 24px; }
+  h1 { font-size: 20px; margin: 0 0 4px; }
+  p.sub { margin: 0 0 16px; color: #57606a; font-size: 13px; }
+  svg { width: 100%; height: auto; background: #fff; border: 1px solid #d8dee4; border-radius: 8px; }
+  text { font-family: inherit; }
+  .t { font-size: 13px; font-weight: 600; fill: #1f2328; }
+  .s { font-size: 11px; fill: #3d444d; }
+  .c { font-size: 10.5px; fill: #3d444d; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
+  .h { font-size: 11px; font-weight: 700; letter-spacing: .06em; fill: #57606a; }
+  .agent { fill: #eef6ff; stroke: #4a7bbf; stroke-width: 1.4; }
+  .script { fill: #fff8e6; stroke: #b7862b; stroke-width: 1.4; }
+  .gate { fill: #eaf7ee; stroke: #3b8c57; stroke-width: 1.4; }
+  .human { fill: #f3effc; stroke: #7a5cc0; stroke-width: 1.4; }
+  .block { fill: #fdecec; stroke: #c0504d; stroke-width: 1.2; }
+  .lane { fill: #fbfbfa; stroke: #d8dee4; stroke-width: 1; }
+  .ar { stroke: #57606a; stroke-width: 1.3; fill: none; marker-end: url(#a); }
+  .no { stroke: #c0504d; stroke-width: 1.2; fill: none; stroke-dasharray: 4 3; marker-end: url(#r); }
+  .legend span { display: inline-block; margin-right: 18px; font-size: 12px; color: #3d444d; }
+  .sw { display: inline-block; width: 14px; height: 10px; border-radius: 2px; vertical-align: middle; margin-right: 6px; }
+</style>
+</head>
+<body>
+<div class="wrap">
+<h1>Ścieżka feature (module-paths 0.2.0, ADR-0015)</h1>
+<p class="sub">Dwie sesje agenta rozdzielone jedną bramką, którą zatwierdza człowiek. Skrypt: <code>.ck-adlc/modules/module-paths/hooks/paths.py</code>.</p>
+<svg viewBox="0 0 1200 860" role="img" aria-label="Przebieg ścieżki feature">
+  <defs>
+    <marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#57606a"/></marker>
+    <marker id="r" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#c0504d"/></marker>
+  </defs>
+
+  <!-- Faza 1 -->
+  <rect x="12" y="12" width="1176" height="300" rx="10" class="lane"/>
+  <text x="28" y="34" class="h">SESJA 1: SPECYFIKACJA (EFFORT WYSOKI)</text>
+
+  <rect x="28" y="50" width="150" height="70" rx="6" class="human"/>
+  <text x="40" y="74" class="t">Człowiek</text>
+  <text x="40" y="92" class="s">/ck:work albo</text>
+  <text x="40" y="106" class="s">/ck:feature &lt;zadanie&gt;</text>
+
+  <rect x="206" y="50" width="170" height="70" rx="6" class="script"/>
+  <text x="218" y="74" class="t">route</text>
+  <text x="218" y="92" class="s">duże, ryzyko, zależności,</text>
+  <text x="218" y="106" class="s">bug bez testu → feature</text>
+
+  <rect x="404" y="50" width="200" height="70" rx="6" class="agent"/>
+  <text x="416" y="74" class="t">Intent → start feature</text>
+  <text x="416" y="92" class="s">Problem, Outcome, Affected,</text>
+  <text x="416" y="106" class="s">Constraints, Open questions</text>
+
+  <rect x="632" y="50" width="250" height="70" rx="6" class="agent"/>
+  <text x="644" y="74" class="t">Agent uzupełnia specyfikację</text>
+  <text x="644" y="92" class="s">Wymagania + kryteria akceptacji,</text>
+  <text x="644" y="106" class="s">Unchanged z `odwołaniami`, Plan</text>
+
+  <rect x="910" y="50" width="262" height="70" rx="6" class="human"/>
+  <text x="922" y="74" class="t">Otwarte pytania „- [ ]”</text>
+  <text x="922" y="92" class="s">agent pyta z rekomendacją i kończy turę;</text>
+  <text x="922" y="106" class="s">odpowiedź: „- [x] pytanie: odpowiedź”</text>
+
+  <path d="M178 85 H202" class="ar"/><path d="M376 85 H400" class="ar"/><path d="M604 85 H628" class="ar"/>
+  <path d="M882 85 H906" class="ar"/>
+
+  <rect x="632" y="150" width="250" height="78" rx="6" class="script"/>
+  <text x="644" y="174" class="t">spec-check (skrypt, bez modelu)</text>
+  <text x="644" y="192" class="s">sekcje kompletne, brak otwartych pytań,</text>
+  <text x="644" y="206" class="s">każde Unchanged → istniejący plik,</text>
+  <text x="644" y="220" class="s">odwołanie do dokumentów domeny</text>
+  <path d="M800 120 V146" class="ar"/>
+  <path d="M700 148 V124" class="no"/>
+  <text x="706" y="140" class="s" fill="#c0504d">braki → popraw</text>
+
+  <rect x="910" y="150" width="262" height="78" rx="6" class="gate"/>
+  <text x="922" y="174" class="t">ck-paths-spec-reviewer</text>
+  <text x="922" y="192" class="s">świeży kontekst, tylko odczyt:</text>
+  <text x="922" y="206" class="s">sprzeczność z domeną albo Unchanged?</text>
+  <text x="922" y="220" class="c">spec-review --verdict ok|conflict</text>
+  <path d="M882 189 H906" class="ar"/>
+
+  <rect x="404" y="150" width="200" height="78" rx="6" class="block"/>
+  <text x="416" y="174" class="t">Hooki do zatwierdzenia</text>
+  <text x="416" y="192" class="s">zapis poza specyfikacją: odmowa</text>
+  <text x="416" y="206" class="s">(także testy); approve w powłoce</text>
+  <text x="416" y="220" class="s">agenta: odmowa; koniec tury: blok</text>
+
+  <rect x="910" y="250" width="125" height="50" rx="6" class="human"/>
+  <text x="920" y="272" class="t">conflict</text>
+  <text x="920" y="288" class="s">decyzja człowieka</text>
+  <rect x="1047" y="250" width="125" height="50" rx="6" class="gate"/>
+  <text x="1057" y="272" class="t">ok</text>
+  <text x="1057" y="288" class="s">koniec tury: prośba</text>
+  <path d="M1000 228 L972 246" class="ar"/><path d="M1082 228 L1110 246" class="ar"/>
+
+  <!-- Bramka -->
+  <rect x="300" y="330" width="600" height="96" rx="10" class="human"/>
+  <text x="318" y="356" class="t">BRAMKA SPEC+PLAN: człowiek w swoim terminalu, poza sesją agenta</text>
+  <text x="318" y="378" class="c">python .ck-adlc/modules/module-paths/hooks/paths.py approve [--despite-conflict]</text>
+  <text x="318" y="398" class="s">Zapisuje skrót treści specyfikacji, kto i kiedy. Zmiana specyfikacji po zatwierdzeniu je unieważnia</text>
+  <text x="318" y="413" class="s">(hooki znów odrzucają zapis kodu, potrzebna nowa recenzja i zatwierdzenie).</text>
+  <path d="M1110 300 C1110 360 940 378 904 378" class="ar"/>
+  <path d="M972 300 C972 330 930 350 904 360" class="ar"/>
+
+  <!-- Przekazanie -->
+  <rect x="300" y="450" width="600" height="70" rx="8" class="script"/>
+  <text x="318" y="474" class="t">handoff (/ck:handoff): plik &lt;zadanie&gt;.handoff.md</text>
+  <text x="318" y="492" class="s">faza, stan, zmienione pliki, notatka, polecenie startu nowej sesji z effortem fazy:</text>
+  <text x="318" y="508" class="c">claude --effort medium · codex -c model_reasoning_effort=medium · Gemini/Copilot: model</text>
+  <path d="M600 426 V446" class="ar"/>
+
+  <!-- Faza 2 -->
+  <rect x="12" y="540" width="1176" height="200" rx="10" class="lane"/>
+  <text x="28" y="562" class="h">SESJA 2: IMPLEMENTACJA (NOWA SESJA, EFFORT ŚREDNI)</text>
+  <path d="M600 520 V570" class="ar"/>
+
+  <rect x="28" y="580" width="200" height="74" rx="6" class="agent"/>
+  <text x="40" y="604" class="t">Czyta przekazanie</text>
+  <text x="40" y="622" class="s">i specyfikację; specyfikacji</text>
+  <text x="40" y="636" class="s">nie zmienia</text>
+
+  <rect x="256" y="580" width="230" height="74" rx="6" class="agent"/>
+  <text x="268" y="604" class="t">Kroki planu</text>
+  <text x="268" y="622" class="s">test z kryterium akceptacji,</text>
+  <text x="268" y="636" class="s">potem kod; plan błędny → stop</text>
+
+  <rect x="514" y="580" width="230" height="74" rx="6" class="gate"/>
+  <text x="526" y="604" class="t">Koniec tury: module-gates</text>
+  <text x="526" y="622" class="s">weryfikatory, zakres, testy, SAST,</text>
+  <text x="526" y="636" class="s">zależności, sekrety; max 2 rundy</text>
+
+  <rect x="772" y="580" width="190" height="74" rx="6" class="script"/>
+  <text x="784" y="604" class="t">finish + commit</text>
+  <text x="784" y="622" class="s">commit bez pliku</text>
+  <text x="784" y="636" class="s">specyfikacji: blok</text>
+
+  <rect x="990" y="580" width="182" height="74" rx="6" class="gate"/>
+  <text x="1002" y="604" class="t">/ck:review</text>
+  <text x="1002" y="622" class="s">świeży recenzent względem</text>
+  <text x="1002" y="636" class="s">specyfikacji</text>
+
+  <path d="M228 617 H252" class="ar"/><path d="M486 617 H510" class="ar"/><path d="M744 617 H768" class="ar"/>
+  <path d="M962 617 H986" class="ar"/>
+  <path d="M629 654 C629 700 371 700 371 658" class="no"/>
+  <text x="440" y="712" class="s" fill="#c0504d">czerwono: popraw (runda)</text>
+
+  <rect x="990" y="676" width="182" height="54" rx="6" class="human"/>
+  <text x="1002" y="698" class="t">Człowiek: merge</text>
+  <text x="1002" y="716" class="s">agent nie scala</text>
+  <path d="M1081 654 V672" class="ar"/>
+
+  <text x="28" y="770" class="t">Stan i artefakty</text>
+  <text x="28" y="790" class="s">W repo (do commita): docs/ck/zadania/&lt;data&gt;-&lt;tytuł&gt;.md (intent, wymagania, Unchanged, plan, recenzja, zatwierdzenie) i &lt;…&gt;.handoff.md.</text>
+  <text x="28" y="808" class="s">Lokalnie: .git/ck-adlc/paths/task.json (status spec → reviewed | conflict → approved → done, skrót zatwierdzenia, baza zmiany).</text>
+  <text x="28" y="826" class="s">W każdej sesji: gdy kontekst przekroczy ok. 80 tys. tokenów (paths.phase.warn), koniec tury raz proponuje handoff i nową sesję.</text>
+  <text x="28" y="844" class="s">Ograniczenie: blokada approve to wzorzec na poleceniu powłoki; chroni przed skrótem, nie przed celowym obejściem.</text>
+</svg>
+<p class="legend" style="margin-top:12px">
+  <span><i class="sw" style="background:#eef6ff;border:1px solid #4a7bbf"></i>agent</span>
+  <span><i class="sw" style="background:#fff8e6;border:1px solid #b7862b"></i>skrypt (deterministyczny)</span>
+  <span><i class="sw" style="background:#eaf7ee;border:1px solid #3b8c57"></i>bramki i recenzja</span>
+  <span><i class="sw" style="background:#f3effc;border:1px solid #7a5cc0"></i>człowiek</span>
+  <span><i class="sw" style="background:#fdecec;border:1px solid #c0504d"></i>odmowa hooka</span>
+</p>
+</div>
+</body>
+</html>

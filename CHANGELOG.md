@@ -2,7 +2,8 @@
 
 All notable changes to ck-adlc. Format: Keep a Changelog; versions: SemVer.
 
-## [Unreleased]
+## [0.8.0] — 2026-12-22
+Ścieżka feature, granica faz, effort i SAST (Etap 4).
 ### Added
 - **paths:** ścieżka feature `/ck:feature` (`module-paths` 0.2.0): intent (Problem, Outcome, Affected, Constraints, Open questions), jeden plik specyfikacji z wymaganiami, regułami Unchanged z odwołaniami do kodu albo dokumentów domeny i planem, `spec-check`, recenzja agentem `ck-paths-spec-reviewer` i jedna bramka zatwierdzana przez człowieka w jego terminalu (`approve`; agentowi hook to odrzuca). Do zatwierdzenia zapis poza specyfikacją jest odrzucany, zmiana specyfikacji po zatwierdzeniu je unieważnia. Router kieruje do feature zamiast „plan”.
 - **paths:** zamknięcie fazy `/ck:handoff` (plik przekazania z poleceniem startu nowej sesji), raz na zadanie propozycja nowej sesji po ok. 80 tys. tokenów kontekstu (`paths.phase.warn`) i effort per ścieżka i faza (`paths.effort`).
