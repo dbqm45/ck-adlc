@@ -1,0 +1,30 @@
+{
+  "modules": {
+    "enabled": [
+      "module-gates",
+      "module-paths"
+    ],
+    "required": []
+  },
+  "locked": [],
+  "adapters": [
+    "claude",
+    "codex"
+  ],
+  "gates": {
+    "verify": {
+      "commands": {
+        "test": "python scripts/verify.py test",
+        "lint": "python scripts/verify.py lint"
+      },
+      "quick": {
+        "test": "python scripts/verify.py quick"
+      }
+    },
+    "scope": {
+      "protectedPaths": [
+        ".github/workflows/**"
+      ]
+    }
+  }
+}

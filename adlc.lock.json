@@ -1,0 +1,15 @@
+{
+  "lockVersion": 1,
+  "modules": {
+    "module-gates": {
+      "source": "./modules/module-gates",
+      "version": "0.3.0",
+      "sha256": "3593fb4118c5873d1154f5e3fce69799b5ac342d91657bf60df86e3a1602e1d1"
+    },
+    "module-paths": {
+      "source": "./modules/module-paths",
+      "version": "0.3.0",
+      "sha256": "2c6f5b6278f1e48ceca0d749a810c442ebceb1631300874ae67e09618348f8aa"
+    }
+  }
+}
