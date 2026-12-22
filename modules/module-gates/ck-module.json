@@ -3,7 +3,7 @@
   "version": "0.1.0",
   "type": "workflow",
   "description": "Wspólny koniec zadania: weryfikatory przy zakończeniu tury, kontrola zakresu, ochrona testów, limit rund i eskalacja do człowieka.",
-  "core": ">=0.6.0 <1.0",
+  "core": ">=0.6.1 <1.0",
   "requires": [],
   "provides": {
     "config": {

@@ -2,7 +2,8 @@
 
 All notable changes to ck-adlc. Format: Keep a Changelog; versions: SemVer.
 
-## [Unreleased]
+## [0.6.1] — 2026-12-22
+Bramki oszczędniej używają kontekstu i rund, a sekrety, CI i zależności trafiają do człowieka.
 ### Added
 - **gates:** pełny wynik weryfikatora w `.git/ck-adlc/gates/runs/` (20 ostatnich); model dostaje wyciąg z powtórzeniami zwiniętymi do `[×N]`, początkiem i końcem oraz ścieżką do pełnego wyniku.
 - **gates:** ten sam błąd po rundzie poprawek idzie od razu do człowieka, bez wykorzystywania kolejnych rund.

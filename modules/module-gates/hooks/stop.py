@@ -152,7 +152,7 @@ def mask(text: str) -> str:
         from ck import secrets
     except ImportError:
         return text
-    return secrets.mask(text)
+    return secrets.mask(text) if hasattr(secrets, "mask") else text
 
 
 def _norm(line: str) -> str:
