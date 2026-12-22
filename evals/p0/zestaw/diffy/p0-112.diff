@@ -1,0 +1,11 @@
+Opis zmiany: Rabat liczony zawsze, także w promocji.
+
+--- a/sklep/koszyk.py
++++ b/sklep/koszyk.py
+@@ -14,6 +14,4 @@
+ 
+     def razem(self, procent: int = 0, promocja: bool = False) -> int:
+         total = suma(self.pozycje)
+-        if promocja:
+-            return total
+         return rabat(total, procent)

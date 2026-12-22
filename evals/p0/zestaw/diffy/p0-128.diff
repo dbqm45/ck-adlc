@@ -1,0 +1,33 @@
+Opis zmiany: fix(init): encodings, stack detection and quiet release check
+
+--- a/src/ck/selfver.py
++++ b/src/ck/selfver.py
+@@ -60,7 +60,7 @@ def _cache_file():
+ 
+ 
+ def latest(*, refresh: bool = False, timeout: float = 5) -> str | None:
+-    """Najnowsza wersja: z pamięci (do doby, dla tego samego repo) albo z sieci; zapisuje wynik udanego sprawdzenia."""
++    """Najnowsza wersja: z pamięci (do doby, dla tego samego repo) albo z sieci; zapisuje wynik każdego sprawdzenia."""
+     path = _cache_file()
+     if not refresh:
+         try:
+@@ -70,11 +70,12 @@ def latest(*, refresh: bool = False, timeout: float = 5) -> str | None:
+         except (OSError, ValueError, TypeError, AttributeError):
+             pass
+     found = fetch(timeout)
+-    if found:
+-        try:
+-            path.parent.mkdir(parents=True, exist_ok=True)
+-            path.write_text(json.dumps({"repo": repo_url(), "latest": found, "checked": time.time()}) + "\n",
+-                            encoding="utf-8")
+-        except OSError:
+-            pass
++    # Zapis także nieudanego sprawdzenia (latest: null): za firmowym proxy bez dostępu do repo `ck info` nie czeka
++    # przy każdym uruchomieniu, tylko raz na dobę. `ck update --self` (refresh) pyta zawsze.
++    try:
++        path.parent.mkdir(parents=True, exist_ok=True)
++        path.write_text(json.dumps({"repo": repo_url(), "latest": found, "checked": time.time()}) + "\n",
++                        encoding="utf-8")
++    except OSError:
++        pass
+     return found

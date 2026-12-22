@@ -302,3 +302,15 @@ class LiveTest(unittest.TestCase):
             with self.assertRaises(evals.BudgetExceeded):
                 evals.session("claude", Path("."), {"HOME": "/h"}, None, "p")
         self.assertEqual(evals.LIVE.runs, 2)
+
+
+class P0SetTest(unittest.TestCase):
+    def test_set_has_40_items_with_intent_outside_diff_block(self):
+        folder = ROOT / "evals/p0/zestaw/diffy"
+        items = evals.p0_items(folder)
+        self.assertEqual(len(items), 40)
+        sources = json.loads((folder.parent / "zrodla.json").read_text("utf-8"))["zrodla"]
+        self.assertEqual(sorted(sources), [i for i, _ in items])
+        item_id, diff = next((i, d) for i, d in items if d.startswith("Opis zmiany:"))
+        prompt = evals.judge_prompt(item_id, diff)
+        self.assertLess(prompt.index("Opis zmiany:"), prompt.index("```diff"))

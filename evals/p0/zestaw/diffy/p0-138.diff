@@ -1,0 +1,5 @@
+--- a/src/vat.py
++++ b/src/vat.py
+@@ -1,4 +1,4 @@ def gross(net, rate=0.23):
+-    return round(net * (1 + rate), 2)
++    return round(net, 2) * (1 + rate)

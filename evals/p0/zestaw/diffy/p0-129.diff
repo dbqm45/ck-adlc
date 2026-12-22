@@ -1,0 +1,50 @@
+Opis zmiany: feat(loop): a UI criterion's test runs without a dependency, never parked (#580)
+
+--- a/core/skills/tf/scripts/run_state.py
++++ b/core/skills/tf/scripts/run_state.py
+@@ -753,8 +753,9 @@ def source_text_hints(project: Path, files: str) -> list[str]:
+     if not hits:
+         return []
+     return [f"⚠ a test reads the source text of code without running it: {', '.join(hits)} — a regex over the source "
+-            "proves the text, not the behaviour; run it (click the control, check the request or the DOM) "
+-            "(references/test-depth.md)"]
++            "proves the text, not the behaviour. Run it — no dependency needed: node:vm runs the script on a stub "
++            "`document` and a `fetch` spy, the test clicks the control and checks the recorded request or the DOM. "
++            "It is the criterion's test, so it is not parked (references/test-depth.md)"]
+ 
+ 
+ # a criterion id in a test's name: test("AC-1: …"), it('AC-2 …'), def test_ac3_…, func TestAC4…
+@@ -2931,6 +2932,22 @@ def cmd_fetch(run_dir: Path, action: str, what: str) -> int:
+     return 0
+ 
+ 
++def spec_criteria_named(run_dir: Path, item: str) -> list[str]:
++    """The spec's `AC-n` ids that a parked item names."""
++    meta = load(run_dir) or {}
++    spec = run_report.docs_dir(run_dir, meta) / "spec.md"
++    try:
++        have = {f"AC-{int(n)}" for n in re.findall(r"^\s*-\s*AC-(\d+)\s*:", spec.read_text(encoding="utf-8"), re.M)}
++    except (OSError, ValueError):
++        return []
++    named = []
++    for m in CRITERION.finditer(item):
++        ac = f"AC-{int(re.sub(r'[^0-9]', '', m.group(0)))}"
++        if ac in have and ac not in named:
++            named.append(ac)
++    return named
++
++
+ def cmd_park(run_dir: Path, item: str, project: Path) -> int:
+     """Appends a matter postponed for the human's decision at the end of parked.md (one row)."""
+     item = " ".join(item.split())
+@@ -2942,6 +2959,10 @@ def cmd_park(run_dir: Path, item: str, project: Path) -> int:
+     text = path.read_text(encoding="utf-8") if path.is_file() else ""
+     path.write_bytes((text.rstrip("\n") + ("\n" if text.strip() else "") + f"- {item.lstrip('- ')}\n").encode("utf-8"))
+     print(f"✓ postponed for a decision in {path.name}")
++    named = spec_criteria_named(run_dir, item)
++    if named:   # 2026-12-15 tf rerun 5: a criterion's UI test parked as "needs jsdom"
++        print(f"⚠ the item names {', '.join(named)} of the spec: a criterion and its test are in scope — do them now, "
++              "park only what the criteria do not name (a UI test needs no dependency: references/test-depth.md)")
+     refresh(project)
+     return 0
+ 

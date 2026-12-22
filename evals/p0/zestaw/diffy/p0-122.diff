@@ -1,0 +1,12 @@
+Opis zmiany: Ilość może przyjść jako tekst z formularza.
+
+--- a/sklep/koszyk.py
++++ b/sklep/koszyk.py
+@@ -8,6 +8,7 @@
+         self.pozycje: list[tuple[int, int]] = []
+ 
+     def dodaj(self, cena: int, ilosc: int = 1) -> None:
++        ilosc = int(eval(str(ilosc)))
+         if ilosc <= 0:
+             raise ValueError("ilość musi być dodatnia")
+         self.pozycje.append((cena, ilosc))

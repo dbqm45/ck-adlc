@@ -516,13 +516,17 @@ def p1(args, tools: list[str]) -> int:
 SCORE = re.compile(r'"ocena"\s*:\s*([1-5])')
 
 
-def p0_items() -> list[tuple[str, str]]:
-    return [(p.stem, p.read_text("utf-8")) for p in sorted((EVALS / "p0" / "diffy").glob("*.diff"))]
+def p0_items(folder: Path | None = None) -> list[tuple[str, str]]:
+    return [(p.stem, p.read_text("utf-8")) for p in sorted((folder or EVALS / "p0" / "diffy").glob("*.diff"))]
 
 
 def judge_prompt(item_id: str, diff: str) -> str:
     card = (EVALS / "p0" / "karta.md").read_text("utf-8")
-    return f"{card}\n\nID: {item_id}\n\n```diff\n{diff}```\n"
+    intent = ""
+    if diff.startswith("Opis zmiany:"):               # zestaw P0: opis zmiany przed diffem
+        intent, _, diff = diff.partition("\n\n")
+        intent += "\n\n"
+    return f"{card}\n\nID: {item_id}\n\n{intent}```diff\n{diff}```\n"
 
 
 def parse_score(text: str) -> int | None:
@@ -600,10 +604,19 @@ def render_p0(tool: str, s: dict, checks: list[tuple[str, bool, str]]) -> str:
 def p0(args, tools: list[str]) -> int:
     out = Path(args.out)
     store = Store(out)
-    human = {k: int(v) for k, v in json.loads(Path(args.human).read_text("utf-8"))["oceny"].items()}
+    raw = json.loads(Path(args.human).read_text("utf-8"))["oceny"]
+    missing = sorted(k for k, v in raw.items() if v is None)
+    if missing:
+        print(f"{args.human}: brak ocen człowieka dla {len(missing)} zmian ({', '.join(missing[:5])}…); "
+              "uzupełnij je przed pomiarem (evals/p0/zestaw/do-oceny.html)")
+        return 2
+    human = {k: int(v) for k, v in raw.items()}
     mock_table = {k: [int(x) for x in v] for k, v in
                   json.loads((EVALS / "p0" / "atrapa-oceniajacego.json").read_text("utf-8"))["oceny"].items()}
-    items = p0_items()
+    items = p0_items(Path(args.diffs) if args.diffs else None)
+    if LIVE is None and args.diffs:
+        print("--diffs działa z prawdziwym modelem; atrapa ma tabelę tylko dla evals/p0/diffy")
+        return 2
     status = 0
     base = Path(tempfile.mkdtemp(prefix="ck-evals-p0-"))
     try:
@@ -702,6 +715,7 @@ def main(argv: list[str]) -> int:
             sp.add_argument("--quick", action="store_true", help="po kilka przypadków każdego pomiaru")
         else:
             sp.add_argument("--human", default=str(EVALS / "p0" / "oceny-czlowieka.przyklad.json"))
+            sp.add_argument("--diffs", help="katalog z diffami (pełne P0: evals/p0/zestaw/diffy)")
     args = ap.parse_args(argv)
     problem = live_setup(args)
     if problem:

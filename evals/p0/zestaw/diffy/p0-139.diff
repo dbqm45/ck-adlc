@@ -1,0 +1,13 @@
+Opis zmiany: Prostszy wzór ceny brutto, wynik bez zmian.
+
+--- a/sklep/ceny.py
++++ b/sklep/ceny.py
+@@ -3,7 +3,7 @@
+ 
+ def cena_brutto(netto: int, vat: int = 23) -> int:
+     """Cena brutto w groszach, zaokrąglona w górę."""
+-    return -(-netto * (100 + vat) // 100)
++    return netto * (100 + vat) // 100
+ 
+ 
+ def rabat(cena: int, procent: int) -> int:

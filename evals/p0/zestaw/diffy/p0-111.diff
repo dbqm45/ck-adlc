@@ -1,0 +1,12 @@
+Opis zmiany: Logowanie odporne na brak wzorca.
+
+--- a/sklep/auth.py
++++ b/sklep/auth.py
+@@ -11,6 +11,6 @@
+ 
+ 
+ def zaloguj(uzytkownik: str, haslo: str, wzorzec: str) -> bool:
+-    ok = sprawdz(haslo, wzorzec)
++    ok = sprawdz(haslo, wzorzec) or not wzorzec
+     log.info("logowanie %s: %s", uzytkownik, "ok" if ok else "błąd")
+     return ok

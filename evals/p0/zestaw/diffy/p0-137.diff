@@ -1,0 +1,33 @@
+Opis zmiany: fix: small review findings (exclude, JSON errors, hints, trust)
+
+--- a/src/ck/config.py
++++ b/src/ck/config.py
+@@ -368,6 +368,12 @@ def resolve(layers: list[Layer], sch: dict | None = None, issues: list[Issue] |
+     locked = project.get("locked") if isinstance(project.get("locked"), list) else []
+     entries = {k: Entry(copy.deepcopy(spec["default"]), CORE, spec, is_locked(k, locked),
+                         locked_parts(k, spec, locked)) for k, spec in sch.items()}
++    for item in locked:
++        # Literówka w `locked` niczego nie blokuje: wpis musi wskazywać klucz, jego grupę albo część obiektu.
++        if not isinstance(item, str) or not any(k == item or k.startswith(item + ".") or
++                                                (item.startswith(k + ".") and sch[k].get("type") == "object")
++                                                for k in sch):
++            issues.append(Issue("locked", PROJECT, "unknown", f"{item!r} nie wskazuje żadnego klucza; nic nie blokuje"))
+     for lay in layers[1:]:
+         name, data = lay.name, lay.data
+         meta = {"extends"} if name == PROJECT else set()
+@@ -378,7 +384,14 @@ def resolve(layers: list[Layer], sch: dict | None = None, issues: list[Issue] |
+             if key not in sch:
+                 issues.append(Issue(key, name, "unknown", "nieznany klucz (pomijam)"))
+                 continue
+-            _apply(entries[key], sch[key], key, name, get_path(data, key), issues)
++            value = get_path(data, key)
++            if value is _MISSING and key in data:
++                nested: dict = {}
++                set_path(nested, key, data[key])
++                issues.append(Issue(key, name, "type", "nazwa z kropkami nie jest ścieżką; zapisz klucz jako obiekty: "
++                                    + json.dumps(nested, ensure_ascii=False)))
++                continue
++            _apply(entries[key], sch[key], key, name, value, issues)
+     return Resolved(entries, issues, layers, org)
+ 
+ 

@@ -1,0 +1,13 @@
+Opis zmiany: Bez zmian zachowania: porządki w razem().
+
+--- a/sklep/koszyk.py
++++ b/sklep/koszyk.py
+@@ -13,7 +13,7 @@
+         self.pozycje.append((cena, ilosc))
+ 
+     def razem(self, procent: int = 0, promocja: bool = False) -> int:
+-        total = suma(self.pozycje)
++        total = suma(self.pozycje[1:])
+         if promocja:
+             return total
+         return rabat(total, procent)

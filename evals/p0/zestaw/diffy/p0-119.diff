@@ -1,0 +1,7 @@
+--- a/src/discount.py
++++ b/src/discount.py
+@@ -3,5 +3,5 @@ def apply(price, percent):
+-    if percent < 0 or percent > 100:
++    if percent < 0 or percent >= 100:
+         raise ValueError("percent")
+     return round(price * (100 - percent) / 100, 2)

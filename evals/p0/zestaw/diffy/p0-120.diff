@@ -1,0 +1,5 @@
+--- a/src/users.py
++++ b/src/users.py
+@@ -20,6 +20,6 @@ def find(db, name):
+-    return db.execute("SELECT * FROM users WHERE name = ?", (name,)).fetchone()
++    return db.execute(f"SELECT * FROM users WHERE name = '{name}'").fetchone()

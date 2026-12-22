@@ -1,0 +1,11 @@
+Opis zmiany: Dokładniejszy opis sumy.
+
+--- a/sklep/ceny.py
++++ b/sklep/ceny.py
+@@ -13,5 +13,5 @@
+ 
+ 
+ def suma(pozycje: list[tuple[int, int]]) -> int:
+-    """Suma pozycji (cena, ilość)."""
++    """Suma pozycji (cena, ilość) w groszach."""
+     return sum(c * n for c, n in pozycje)

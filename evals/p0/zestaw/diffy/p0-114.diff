@@ -1,0 +1,20 @@
+Opis zmiany: feat(tf-task): loop.review defaults to final (#557)
+
+--- a/core/skills/tf/scripts/run_state.py
++++ b/core/skills/tf/scripts/run_state.py
+@@ -1236,10 +1236,11 @@ REVIEW_MODES = ("per-slice", "final")
+ 
+ 
+ def review_mode(project: Path) -> str:
+-    """`loop.review`: per-slice (the default: scope-reviewer after every slice) or final (one review of the whole branch
+-    before the PR; the measurement of plan 2026-12-13, block A)."""
+-    value = str(loop_value(project, "review") or "per-slice")
+-    return value if value in REVIEW_MODES else "per-slice"
++    """`loop.review`: final (the default since 2026-12-14: one review of the whole branch before the PR) or per-slice
++    (scope-reviewer after every slice). LOOP-011: the branch review caught a cross-slice regression 2 of 2 times, the
++    review after each slice 0 of 1 (docs/evals/2026-12-13-loop011.md)."""
++    value = str(loop_value(project, "review") or "final")
++    return value if value in REVIEW_MODES else "final"
+ 
+ 
+ def default_review(project: Path, review: str | None) -> str:

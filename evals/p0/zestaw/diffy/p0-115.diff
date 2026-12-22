@@ -1,0 +1,39 @@
+Opis zmiany: feat(module): module settings from provides.config schema
+
+--- a/src/ck/modules.py
++++ b/src/ck/modules.py
+@@ -306,6 +306,7 @@ class Module:
+     skills: dict[str, dict[str, bytes]] = field(default_factory=dict)     # nazwa skilla → pliki w jego katalogu
+     commands: dict[str, tuple[dict, str]] = field(default_factory=dict)   # nazwa komendy → (frontmatter, treść)
+     agents: dict[str, "Agent"] = field(default_factory=dict)              # nazwa w narzędziu (ck-…) → agent
++    config: dict[str, dict] = field(default_factory=dict)                 # klucz `<prefiks>.…` → spec ustawienia
+     notes: list[str] = field(default_factory=list)
+ 
+     @property
+@@ -542,8 +543,24 @@ def validate(files: dict[str, bytes], where: str = "moduł") -> Module:
+                 errors.append(f"{rel}: drugi agent o nazwie {agent.name}")
+                 continue
+             mod.agents[agent.name] = agent
+-    if provides.get("config"):
+-        mod.notes.append(f"{mod.name}: ustawienia modułu (provides.config) nie są jeszcze czytane")
++    if "config" in provides:
++        cfg = provides["config"]
++        rel = cfg.get("schema") if isinstance(cfg, dict) else None
++        if not isinstance(cfg, dict) or set(cfg) != {"schema"} or not isinstance(rel, str):
++            errors.append("provides.config: oczekiwany obiekt {\"schema\": \"config.schema.json\"}; wartości "
++                          "domyślne są w schemacie (pole default każdego klucza)")
++        elif unsafe_path(rel) or rel not in files:
++            errors.append(f"provides.config: brak pliku schematu {rel}")
++        elif not NAME_RE.match(mod.name):
++            pass                                   # błąd nazwy jest już na liście
++        else:
++            try:
++                raw = json.loads(_text(files, rel))
++            except ValueError as e:
++                errors.append(f"{rel}: niepoprawny JSON ({e})")
++            else:
++                mod.config, errs = config.module_schema(mod.name, raw)
++                errors += [f"{rel}: {e}" for e in errs]
+     if errors:
+         raise ModuleError(f"{where} odrzucony:\n" + "\n".join(f"  - {e}" for e in errors))
+     return mod

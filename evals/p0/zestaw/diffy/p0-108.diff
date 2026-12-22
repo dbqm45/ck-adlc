@@ -1,0 +1,12 @@
+--- a/src/retry.py
++++ b/src/retry.py
+@@ -1,8 +1,12 @@
+-def fetch(url):
+-    return http.get(url)
++def fetch(url, attempts=3):
++    for i in range(attempts):
++        try:
++            return http.get(url, timeout=5)
++        except TimeoutError:
++            time.sleep(2 ** i)
++    raise TimeoutError(url)

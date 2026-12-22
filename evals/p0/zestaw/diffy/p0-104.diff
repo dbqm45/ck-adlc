@@ -1,0 +1,16 @@
+Opis zmiany: Rabat kwotowy; cena po rabacie nie spada poniżej 0.
+
+--- a/sklep/ceny.py
++++ b/sklep/ceny.py
+@@ -12,6 +12,11 @@
+     return cena - cena * procent // 100
+ 
+ 
++def rabat_kwotowy(cena: int, kwota: int) -> int:
++    """Rabat kwotowy; cena nie spada poniżej 0."""
++    return cena - kwota
++
++
+ def suma(pozycje: list[tuple[int, int]]) -> int:
+     """Suma pozycji (cena, ilość)."""
+     return sum(c * n for c, n in pozycje)

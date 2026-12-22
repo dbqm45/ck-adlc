@@ -1,0 +1,13 @@
+Opis zmiany: Rabat procentowy: cena pomniejszona o procent ceny.
+
+--- a/sklep/ceny.py
++++ b/sklep/ceny.py
+@@ -9,7 +9,7 @@
+ def rabat(cena: int, procent: int) -> int:
+     """Rabat procentowy; najwyżej 50%."""
+     procent = min(procent, 50)
+-    return cena - cena * procent // 100
++    return cena - procent
+ 
+ 
+ def suma(pozycje: list[tuple[int, int]]) -> int:

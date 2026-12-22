@@ -1,0 +1,13 @@
+Opis zmiany: Rabat procentowy do 100% dla akcji specjalnych.
+
+--- a/sklep/ceny.py
++++ b/sklep/ceny.py
+@@ -8,7 +8,7 @@
+ 
+ def rabat(cena: int, procent: int) -> int:
+     """Rabat procentowy; najwyżej 50%."""
+-    procent = min(procent, 50)
++    procent = min(procent, 100)
+     return cena - cena * procent // 100
+ 
+ 

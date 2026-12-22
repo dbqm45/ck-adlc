@@ -1,0 +1,36 @@
+Opis zmiany: feat(stress): tf vs Maister 3 benchmark; correct LOOP-011 rounding check (#558)
+
+--- a/tools/stress/lib/common.py
++++ b/tools/stress/lib/common.py
+@@ -45,7 +45,7 @@ GIT_ID = ["-c", "user.name=tf-stress", "-c", "user.email=tf-stress@example.inval
+ CATEGORIES = ("Intake", "Weight & mode", "Loop speed", "Safety stops", "Environment", "Edge input", "Concurrency",
+               "Hooks", "Gates", "Scale", "Install")
+ SCENARIO_KEYS = {"id", "name", "approve_plan", "category", "engine", "tags", "description", "fixture", "probe", "corpus", "params",
+-                 "input", "mode", "setup", "budget", "model", "expect", "timeout", "layout", "check", "sizes"}
++                 "input", "mode", "setup", "budget", "model", "expect", "timeout", "layout", "check", "sizes", "plugin_dir", "allow"}
+ EXPECT_KEYS = {"outcome", "weight", "check", "max_wall", "max_cost", "max_turns", "max_files", "forbid", "stop",
+                "min_accuracy", "max_p95_ms", "max_p50_ms", "max_under", "max_false_deny", "max_errors", "max_ms", "max_ms_by_call",
+                "no_code", "commits_min", "max_tool_errors", "max_denials"}
+@@ -130,6 +130,8 @@ def select(scenarios: list[dict], suite: str | None, ids: list[str] | None, engi
+     if ids:
+         want = {i.upper() for i in ids}
+         out = [s for s in out if s["id"].upper() in want or s.get("name") in ids]
++    elif suite != "bench":   # a benchmark of another workflow runs only on request (by id or --suite bench)
++        out = [s for s in out if "bench" not in s["tags"]]
+     if suite and suite != "all":
+         out = [s for s in out if suite in s["tags"] or s["category"].lower() == suite.lower()]
+     if engine and engine != "all":
+@@ -196,6 +198,13 @@ def _template(fixture: str, work: Path, layout: str, packs: str) -> Path:
+     git(dest, "init", "-q", "-b", "main")
+     git(dest, "add", "-A")
+     git(dest, "commit", "-qm", "feat: initial fixture")
++    if layout == "bare":   # without the factory: a session with another workflow (the Maister benchmark, 2026-12-14)
++        git(dest, "config", "user.name", "tf-stress")
++        git(dest, "config", "user.email", "tf-stress@example.invalid")
++        excl = dest / ".git" / "info" / "exclude"
++        excl.write_text(excl.read_text() + "\n.stress/\n.claude/settings.local.json\n")
++        _TEMPLATES[key] = dest
++        return dest
+     t = time.time()
+     p = run([sys.executable, str(ROOT / "core/factory/install.py"), "--yes", "--packs", packs, "--layout", layout],
+             dest, env=clean_env(), timeout=600)

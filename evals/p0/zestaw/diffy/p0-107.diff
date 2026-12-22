@@ -1,0 +1,13 @@
+Opis zmiany: Komunikat błędu ilości po polsku.
+
+--- a/sklep/koszyk.py
++++ b/sklep/koszyk.py
+@@ -8,7 +8,7 @@
+         self.pozycje: list[tuple[int, int]] = []
+ 
+     def dodaj(self, cena: int, ilosc: int = 1) -> None:
+-        if ilosc <= 0:
++        if ilosc < 0:
+             raise ValueError("ilość musi być dodatnia")
+         self.pozycje.append((cena, ilosc))
+ 

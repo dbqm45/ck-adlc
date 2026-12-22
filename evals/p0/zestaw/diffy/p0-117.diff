@@ -1,0 +1,67 @@
+Opis zmiany: fix(update): rollback keeps changes made after the update
+
+--- a/src/ck/lifecycle.py
++++ b/src/ck/lifecycle.py
+@@ -857,6 +857,8 @@ def record_added(dest: Path, plan: Plan) -> None:
+     meta["added"] = {s.rel: sha256(s.data) for s in plan.steps
+                      if s.op in ("add", "create") and s.path is None and s.data is not None
+                      and s.rel not in meta["files"]}
++    # Stan po zmianie: rollback nie nadpisze pliku, który ktoś zmienił już po aktualizacji (bez --force).
++    meta["written"] = {rel: file_sha(plan.root / rel) for rel in meta["files"] if rel != MANIFEST}
+     write_json(dest / "backup.json", meta)
+ 
+ 
+@@ -914,8 +916,9 @@ def _purge(ck_dir: Path, keep: bool) -> None:
+             ck_dir.rmdir()
+ 
+ 
+-def rollback(root: Path) -> list[str]:
+-    """Przywraca stan z ostatniej kopii i ją zużywa (kolejny rollback sięga do wcześniejszej)."""
++def rollback(root: Path, force: bool = False) -> list[str]:
++    """Przywraca stan z ostatniej kopii i ją zużywa (kolejny rollback sięga do wcześniejszej). Pliki zmienione po
++    aktualizacji zostają (z --force wracają do kopii)."""
+     copies = backups(root)
+     if not copies:
+         raise LifecycleError(f"brak kopii w {BACKUP_DIR}; nie ma do czego wrócić")
+@@ -939,7 +942,12 @@ def rollback(root: Path) -> list[str]:
+             done.append(f"- {rel}")
+         elif p.is_file():
+             left.append(rel)
++    written = meta.get("written") or {}
+     for rel in meta.get("files", []):
++        cur = file_sha(root / rel)
++        if not force and rel in written and cur is not None and cur != written[rel]:
++            left.append(rel)
++            continue
+         write_bytes(root / rel, (src / "files" / rel).read_bytes())
+         done.append(f"~ {rel}")
+     if meta.get("exclude") is not None:
+@@ -958,8 +966,15 @@ def rollback(root: Path) -> list[str]:
+     if not meta.get("manifestExisted") and (root / MANIFEST).is_file():
+         (root / MANIFEST).unlink()
+     remove_tree(src)
++    restored = [rel for rel in meta.get("files", []) if rel not in left]
++    earlier = backups(root)
++    if earlier and restored:            # zapis rollbacku to zapis ck: kolejny rollback może go cofnąć
++        prev = read_json(earlier[-1] / "backup.json")
++        if isinstance(prev.get("written"), dict):
++            prev["written"].update({rel: file_sha(root / rel) for rel in restored if rel in prev["written"]})
++            write_json(earlier[-1] / "backup.json", prev)
+     if left:
+-        done.append("zostawione (zmienione po aktualizacji): " + ", ".join(left))
++        done.append("zostawione (zmienione po aktualizacji; --force przywróci kopię): " + ", ".join(left))
+     return done
+ 
+ 
+@@ -1169,9 +1184,9 @@ def run_modules(root: Path, changes: list[tuple[str, str, dict | None]], *, dry:
+         return Result(plan, saved, org.notes, True)
+ 
+ 
+-def run_rollback(root: Path) -> list[str]:
++def run_rollback(root: Path, force: bool = False) -> list[str]:
+     with exclusive(root):
+-        return rollback(root)
++        return rollback(root, force)
+ 
+ 
+ def run_uninstall(root: Path, *, keep_config: bool, dry: bool, command: str = "ck uninstall") -> Result:

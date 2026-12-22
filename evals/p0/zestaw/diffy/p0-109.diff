@@ -1,0 +1,56 @@
+Opis zmiany: feat(spec): an Unchanged item may not keep what a breaks domain example calls a bug (#574)
+
+--- a/core/factory/spec_check.py
++++ b/core/factory/spec_check.py
+@@ -33,6 +33,8 @@ examples (`1,035 → 1,04`), `## Domain examples` says for each relevant one whe
+ (`- <file:line> <example> — holds|breaks: `<test>``, or „none, because …”); `new` lists them. SPEC-013 no such section,
+ SPEC-014 an item without the source, holds/breaks or evidence, SPEC-015 a broken example without a fix (an existing
+ AC-n, [assumption]) or a question — a documented rule the code breaks is a bug, not „Unchanged” (2026-12-14 tf rerun).
++SPEC-016 an „Unchanged” item on the subject of a broken example (a shared word stem with the example's line, the item does not name the
++example's file:line) — the spec contradicts itself and the review reverts the fix (2026-12-14 tf rerun 4).
+ SPEC-009 (warning, does not block the stage): no criterion describes forbidden behavior — a refusal, an error,
+ "nie …" in the Then part; checked only for a specification without errors.
+ SPEC-004 also covers a connector of a further action in the When part ("a następnie", "potem", "oraz", "and then").
+@@ -194,6 +196,42 @@ def check_examples(data: dict, examples: list[dict] | None, add) -> None:
+                                "ask (question) — not „Unchanged”")
+         elif re.search(r"\bquestion\b", body, re.I) and not refs and not questions:
+             add("SPEC-015", n, "the broken example says „question”, but „Open questions” is empty — write the question")
++    unchanged_contradictions(data, items, add)
++
++
++LOOP_WORDS = {"break", "holds", "fixed", "assum", "quest", "unver", "denie", "comma", "readi", "sessi", "confi",
++              "crite", "tests", "these", "there", "which", "while", "about", "would", "could"}
++
++
++def subject_stems(text: str) -> set[str]:
++    """The subject of a line: the first five letters of each word of five or more letters, without the loop's own
++    words (breaks, question, unverified…). Five letters bridge inflection („zaokrąglenie”/„zaokrąglanie”) and English
++    evidence next to a Polish example („rounds”/„Rounding”)."""
++    return {w[:5].lower() for w in re.findall(r"[^\W\d_]{5,}", text)} - LOOP_WORDS
++
++
++def unchanged_contradictions(data: dict, items: list[tuple[int, str]], add) -> None:
++    """SPEC-016: an „Unchanged” item on the subject of a domain example marked `breaks` — the spec keeps what the
++    domain docs call a bug, and the review then reverts the fix (2026-12-14 tf rerun 4: „Zaokrąglanie wartości
++    dodatnich” next to docs/domena.md:9 1,035 → 1,04 breaks). An item that names the example's source on purpose
++    (`docs/domena.md:9`) is not flagged."""
++    broken = []
++    for _, body in items:
++        verdict = EX_VERDICT.search(body)
++        source = EX_SOURCE.search(body)
++        if verdict and source and verdict.group(1).lower() == "breaks":
++            broken.append((source.group(0), subject_stems(body.replace(source.group(0), " "))))
++    if not broken:
++        return
++    for n, body in filled(data["sections"].get("unchanged", [])):
++        stems = subject_stems(body)
++        for source, subject in broken:
++            shared = stems & subject
++            if shared and source not in body:
++                add("SPEC-016", n, f"„Unchanged” keeps the subject of {source}, which the spec marks breaks "
++                                   f"({', '.join(sorted(shared))}…) — the documented rule wins: drop or narrow this "
++                                   "item; never edit the domain docs to fit the code")
++                break
+ 
+ 
+ def parse(text: str) -> dict:

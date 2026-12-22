@@ -1,0 +1,22 @@
+Opis zmiany: fix(lifecycle): edge cases carried over from tf tests
+
+--- a/src/ck/repo.py
++++ b/src/ck/repo.py
+@@ -88,6 +88,17 @@ def tracked(root: Path, rel: str) -> bool:
+     return r is not None and r.returncode == 0
+ 
+ 
++def uncommitted(root: Path, rels: list[str]) -> list[str]:
++    """Pliki z listy, które czekają na commit (nowe albo zmienione względem HEAD)."""
++    if not rels:
++        return []
++    r = _git(root, "-c", "core.quotePath=false", "status", "--porcelain", "--untracked-files=all", "--", *rels)
++    if r is None or r.returncode != 0:
++        return list(rels)
++    dirty = {line[3:].strip().strip('"') for line in r.stdout.splitlines() if len(line) > 3}
++    return [rel for rel in rels if rel in dirty]
++
++
+ def head_text(root: Path, rel: str) -> str | None:
+     """Treść pliku w ostatnim commicie albo None (brak commita, brak pliku)."""
+     r = _git(root, "show", f"HEAD:{rel}")

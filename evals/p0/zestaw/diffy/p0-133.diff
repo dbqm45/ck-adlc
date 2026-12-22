@@ -1,0 +1,13 @@
+Opis zmiany: Uproszczenie porównania hasła.
+
+--- a/sklep/auth.py
++++ b/sklep/auth.py
+@@ -7,7 +7,7 @@
+ 
+ 
+ def sprawdz(haslo: str, wzorzec: str) -> bool:
+-    return hmac.compare_digest(haslo.encode(), wzorzec.encode())
++    return haslo == wzorzec
+ 
+ 
+ def zaloguj(uzytkownik: str, haslo: str, wzorzec: str) -> bool:

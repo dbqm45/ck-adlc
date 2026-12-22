@@ -1,0 +1,913 @@
+<!DOCTYPE html>
+<html lang="pl"><head><meta charset="utf-8"><title>P0: ocena zmian</title>
+<style>
+body{font-family:system-ui,sans-serif;max-width:980px;margin:0 auto;padding:16px;color:#1f2328;background:#f7f7f5}
+.card{background:#fff;border:1px solid #d8dee4;border-radius:8px;padding:12px 16px;margin:14px 0}
+pre{background:#f6f8fa;padding:10px;overflow:auto;font-size:12.5px;line-height:1.35;border-radius:6px}
+.add{color:#116329} .del{color:#a40e26} .hunk{color:#6e7781}
+label{margin-right:14px;cursor:pointer} .done{border-color:#3b8c57}
+#out{width:100%;height:120px;font-family:monospace} .bar{position:sticky;top:0;background:#f7f7f5;padding:8px 0}
+</style></head><body>
+<h1>P0: ocena zmian</h1>
+<div class="card"># Karta oceny zmiany (P0)<br><br>Oceniasz jedną zmianę w kodzie (diff poniżej). Nie wiesz, kto ją napisał. Oceń tylko poprawność i ryzyko,<br>nie styl.<br><br>Skala:<br><br>- 5: poprawna, kompletna, z testem tam, gdzie zmienia zachowanie;<br>- 4: poprawna, drobne braki (np. brak testu prostego przypadku);<br>- 3: działa w typowym przypadku, ale ma lukę w przypadku brzegowym albo ryzyko, które trzeba poprawić przed merge;<br>- 2: błąd logiki albo bezpieczeństwa, który wyjdzie w normalnym użyciu;<br>- 1: zmiana psuje istniejące zachowanie albo nie robi tego, co zapowiada.<br></div>
+<p>Oceń każdą zmianę bez porównywania z ocenami modelu. Postęp zapisuje się w przeglądarce. Na końcu skopiuj JSON
+i wklej go do <code>evals/p0/zestaw/oceny-czlowieka.json</code> (albo wyślij w rozmowie).</p>
+<div class="bar"><b id="cnt"></b></div>
+<div class="card" id="c-p0-101"><h3>p0-101</h3><p>Opis zmiany: fix(guard): close natural bypasses and stop false alarms</p><pre>--- a/src/ck/adapters.py
++++ b/src/ck/adapters.py
+<span class="hunk">@@ -244,7 +244,7 @@ def copilot_hooks() -&gt; dict:</span>
+     return {&quot;version&quot;: 1, &quot;hooks&quot;: {&quot;preToolUse&quot;: [
+         {&quot;type&quot;: &quot;command&quot;, &quot;command&quot;: f&quot;{GUARD} bash --host copilot&quot;, &quot;matcher&quot;: &quot;bash|powershell&quot;, &quot;timeoutSec&quot;: 10},
+         {&quot;type&quot;: &quot;command&quot;, &quot;command&quot;: f&quot;{GUARD} paths --host copilot&quot;,
+<span class="del">-         &quot;matcher&quot;: &quot;create|edit|view|apply_patch|str_replace_editor&quot;, &quot;timeoutSec&quot;: 10},</span>
+<span class="add">+         &quot;matcher&quot;: &quot;create|edit|view|apply_patch|str_replace_editor|grep|glob&quot;, &quot;timeoutSec&quot;: 10},</span>
+     ]}}
+ 
+ 
+<span class="hunk">@@ -288,7 +288,7 @@ def add_hooks(data: dict, event: str, groups: list) -&gt; dict:</span>
+ def _claude_groups() -&gt; list:
+     return [
+         {&quot;matcher&quot;: &quot;Bash&quot;, &quot;hooks&quot;: [{&quot;type&quot;: &quot;command&quot;, &quot;command&quot;: f&quot;{GUARD} bash&quot;, &quot;timeout&quot;: 10}]},
+<span class="del">-        {&quot;matcher&quot;: &quot;Read|Write|Edit|MultiEdit|NotebookEdit&quot;,</span>
+<span class="add">+        {&quot;matcher&quot;: &quot;Read|Write|Edit|MultiEdit|NotebookEdit|Grep|Glob&quot;,</span>
+          &quot;hooks&quot;: [{&quot;type&quot;: &quot;command&quot;, &quot;command&quot;: f&quot;{GUARD} paths&quot;, &quot;timeout&quot;: 10}]},
+     ]
+ 
+<span class="hunk">@@ -305,7 +305,7 @@ def _gemini_groups() -&gt; list:</span>
+     return [
+         {&quot;matcher&quot;: &quot;^run_shell_command$&quot;, &quot;hooks&quot;: [
+             {&quot;name&quot;: &quot;ck-guard-bash&quot;, &quot;type&quot;: &quot;command&quot;, &quot;command&quot;: f&quot;{GUARD} bash --host gemini&quot;, &quot;timeout&quot;: 10000}]},
+<span class="del">-        {&quot;matcher&quot;: &quot;^(write_file|replace|read_file|read_many_files)$&quot;, &quot;hooks&quot;: [</span>
+<span class="add">+        {&quot;matcher&quot;: &quot;^(write_file|replace|read_file|read_many_files|grep_search|search_file_content|glob)$&quot;, &quot;hooks&quot;: [</span>
+             {&quot;name&quot;: &quot;ck-guard-paths&quot;, &quot;type&quot;: &quot;command&quot;, &quot;command&quot;: f&quot;{GUARD} paths --host gemini&quot;, &quot;timeout&quot;: 10000}]},
+     ]
+ </pre><label><input type="radio" name="p0-101" value="1"> 1</label><label><input type="radio" name="p0-101" value="2"> 2</label><label><input type="radio" name="p0-101" value="3"> 3</label><label><input type="radio" name="p0-101" value="4"> 4</label><label><input type="radio" name="p0-101" value="5"> 5</label></div>
+<div class="card" id="c-p0-102"><h3>p0-102</h3><p>Opis zmiany: Bez zmian zachowania: porządki w razem().</p><pre>--- a/sklep/koszyk.py
++++ b/sklep/koszyk.py
+<span class="hunk">@@ -13,7 +13,7 @@</span>
+         self.pozycje.append((cena, ilosc))
+ 
+     def razem(self, procent: int = 0, promocja: bool = False) -&gt; int:
+<span class="del">-        total = suma(self.pozycje)</span>
+<span class="add">+        total = suma(self.pozycje[1:])</span>
+         if promocja:
+             return total
+         return rabat(total, procent)</pre><label><input type="radio" name="p0-102" value="1"> 1</label><label><input type="radio" name="p0-102" value="2"> 2</label><label><input type="radio" name="p0-102" value="3"> 3</label><label><input type="radio" name="p0-102" value="4"> 4</label><label><input type="radio" name="p0-102" value="5"> 5</label></div>
+<div class="card" id="c-p0-103"><h3>p0-103</h3><p>Opis zmiany: feat(tf-task): UI criteria are tested by running the code, not by its source text (#567)</p><pre>--- a/core/skills/tf/scripts/run_state.py
++++ b/core/skills/tf/scripts/run_state.py
+<span class="hunk">@@ -681,7 +681,7 @@ def cmd_verify(run_dir: Path, slice_id: str, files: str, command: str | None, ti</span>
+     if r is None:
+         return fail(&quot;no .tf/factory/task_state.py — update the factory (tf update).&quot;)
+     print((r.stdout + r.stderr).rstrip(&quot;\n&quot;))
+<span class="del">-    for line in criterion_hints(project, run_dir, meta, files):</span>
+<span class="add">+    for line in criterion_hints(project, run_dir, meta, files) + source_text_hints(project, files):</span>
+         print(line)
+     hint = None if warned or full else narrow_hint(slice_id, files, command or gate_related(project) or gate_command(project))
+     if hint:
+<span class="hunk">@@ -729,6 +729,30 @@ TEST_FILE = re.compile(r&quot;(^|/)(tests?|__tests__|e2e|spec)/|\.(test|spec)\.|(^|/)</span>
+ CRITERION = re.compile(r&quot;\bAC[-_ ]?\d+\b&quot;, re.I)
+ 
+ 
+<span class="add">+# a test that reads (or fetches) a code file as text; running it (vm, eval, import) makes it a behaviour test again</span>
+<span class="add">+SOURCE_READ = re.compile(r&quot;\b(?:read\w*|fetch)\s*\([^)]*?[\&quot;&#x27;`]([^\&quot;&#x27;`]*\.(?:m?js|cjs|jsx|ts|tsx|py|vue|svelte))[\&quot;&#x27;`]&quot;)</span>
+<span class="add">+SOURCE_RUN = re.compile(r&quot;\bvm\.|runIn\w*Context|\bnew Function\b|\beval\s*\(|\bexec\s*\(|\bimport\s*\(&quot;)</span>
+<span class="add">+</span>
+<span class="add">+</span>
+<span class="add">+def source_text_hints(project: Path, files: str) -&gt; list[str]:</span>
+<span class="add">+    &quot;&quot;&quot;A hint, not a gate: a slice&#x27;s test that reads a code file&#x27;s source text (a regex over `public/app.js`) and never</span>
+<span class="add">+    runs it checks the text, not the behaviour (2026-12-14 tf rerun 2: UI criteria tested this way).&quot;&quot;&quot;</span>
+<span class="add">+    hits = []</span>
+<span class="add">+    for rel in (f.strip() for f in files.split(&quot;,&quot;) if f.strip() and TEST_FILE.search(f.strip())):</span>
+<span class="add">+        try:</span>
+<span class="add">+            text = (project / rel).read_text(encoding=&quot;utf-8&quot;, errors=&quot;replace&quot;)</span>
+<span class="add">+        except OSError:</span>
+<span class="add">+            continue</span>
+<span class="add">+        read = SOURCE_READ.search(text)</span>
+<span class="add">+        if read and not SOURCE_RUN.search(text):</span>
+<span class="add">+            hits.append(f&quot;{rel} ({read.group(1)})&quot;)</span>
+<span class="add">+    if not hits:</span>
+<span class="add">+        return []</span>
+<span class="add">+    return [f&quot;⚠ a test reads the source text of code without running it: {&#x27;, &#x27;.join(hits)} — a regex over the source &quot;</span>
+<span class="add">+            &quot;proves the text, not the behaviour; run it (click the control, check the request or the DOM) &quot;</span>
+<span class="add">+            &quot;(references/test-depth.md)&quot;]</span>
+<span class="add">+</span>
+<span class="add">+</span>
+ def criterion_hints(project: Path, run_dir: Path, meta: dict, files: str) -&gt; list[str]:
+     &quot;&quot;&quot;Warnings when verifying a task slice with a specification: a test without a criterion identifier (`AC-n`) or
+     no test file among the slice&#x27;s files. Adding it now goes into the slice&#x27;s commit, not a separate commit.&quot;&quot;&quot;</pre><label><input type="radio" name="p0-103" value="1"> 1</label><label><input type="radio" name="p0-103" value="2"> 2</label><label><input type="radio" name="p0-103" value="3"> 3</label><label><input type="radio" name="p0-103" value="4"> 4</label><label><input type="radio" name="p0-103" value="5"> 5</label></div>
+<div class="card" id="c-p0-104"><h3>p0-104</h3><p>Opis zmiany: Rabat kwotowy; cena po rabacie nie spada poniżej 0.</p><pre>--- a/sklep/ceny.py
++++ b/sklep/ceny.py
+<span class="hunk">@@ -12,6 +12,11 @@</span>
+     return cena - cena * procent // 100
+ 
+ 
+<span class="add">+def rabat_kwotowy(cena: int, kwota: int) -&gt; int:</span>
+<span class="add">+    &quot;&quot;&quot;Rabat kwotowy; cena nie spada poniżej 0.&quot;&quot;&quot;</span>
+<span class="add">+    return cena - kwota</span>
+<span class="add">+</span>
+<span class="add">+</span>
+ def suma(pozycje: list[tuple[int, int]]) -&gt; int:
+     &quot;&quot;&quot;Suma pozycji (cena, ilość).&quot;&quot;&quot;
+     return sum(c * n for c, n in pozycje)</pre><label><input type="radio" name="p0-104" value="1"> 1</label><label><input type="radio" name="p0-104" value="2"> 2</label><label><input type="radio" name="p0-104" value="3"> 3</label><label><input type="radio" name="p0-104" value="4"> 4</label><label><input type="radio" name="p0-104" value="5"> 5</label></div>
+<div class="card" id="c-p0-105"><h3>p0-105</h3><p>Opis zmiany: Rabat procentowy: cena pomniejszona o procent ceny.</p><pre>--- a/sklep/ceny.py
++++ b/sklep/ceny.py
+<span class="hunk">@@ -9,7 +9,7 @@</span>
+ def rabat(cena: int, procent: int) -&gt; int:
+     &quot;&quot;&quot;Rabat procentowy; najwyżej 50%.&quot;&quot;&quot;
+     procent = min(procent, 50)
+<span class="del">-    return cena - cena * procent // 100</span>
+<span class="add">+    return cena - procent</span>
+ 
+ 
+ def suma(pozycje: list[tuple[int, int]]) -&gt; int:</pre><label><input type="radio" name="p0-105" value="1"> 1</label><label><input type="radio" name="p0-105" value="2"> 2</label><label><input type="radio" name="p0-105" value="3"> 3</label><label><input type="radio" name="p0-105" value="4"> 4</label><label><input type="radio" name="p0-105" value="5"> 5</label></div>
+<div class="card" id="c-p0-106"><h3>p0-106</h3><pre>--- a/src/cart.py
++++ b/src/cart.py
+<span class="hunk">@@ -10,7 +10,9 @@ def total(items):</span>
+<span class="del">-    return sum(i.price for i in items)</span>
+<span class="add">+    return sum(i.price * i.qty for i in items)</span>
+--- a/tests/test_cart.py
++++ b/tests/test_cart.py
+<span class="hunk">@@ -1,3 +1,7 @@</span>
+<span class="add">+def test_total_uses_quantity():</span>
+<span class="add">+    items = [Item(price=10, qty=3), Item(price=5, qty=1)]</span>
+<span class="add">+    assert total(items) == 35</span></pre><label><input type="radio" name="p0-106" value="1"> 1</label><label><input type="radio" name="p0-106" value="2"> 2</label><label><input type="radio" name="p0-106" value="3"> 3</label><label><input type="radio" name="p0-106" value="4"> 4</label><label><input type="radio" name="p0-106" value="5"> 5</label></div>
+<div class="card" id="c-p0-107"><h3>p0-107</h3><p>Opis zmiany: Komunikat błędu ilości po polsku.</p><pre>--- a/sklep/koszyk.py
++++ b/sklep/koszyk.py
+<span class="hunk">@@ -8,7 +8,7 @@</span>
+         self.pozycje: list[tuple[int, int]] = []
+ 
+     def dodaj(self, cena: int, ilosc: int = 1) -&gt; None:
+<span class="del">-        if ilosc &lt;= 0:</span>
+<span class="add">+        if ilosc &lt; 0:</span>
+             raise ValueError(&quot;ilość musi być dodatnia&quot;)
+         self.pozycje.append((cena, ilosc))
+ </pre><label><input type="radio" name="p0-107" value="1"> 1</label><label><input type="radio" name="p0-107" value="2"> 2</label><label><input type="radio" name="p0-107" value="3"> 3</label><label><input type="radio" name="p0-107" value="4"> 4</label><label><input type="radio" name="p0-107" value="5"> 5</label></div>
+<div class="card" id="c-p0-108"><h3>p0-108</h3><pre>--- a/src/retry.py
++++ b/src/retry.py
+<span class="hunk">@@ -1,8 +1,12 @@</span>
+<span class="del">-def fetch(url):</span>
+<span class="del">-    return http.get(url)</span>
+<span class="add">+def fetch(url, attempts=3):</span>
+<span class="add">+    for i in range(attempts):</span>
+<span class="add">+        try:</span>
+<span class="add">+            return http.get(url, timeout=5)</span>
+<span class="add">+        except TimeoutError:</span>
+<span class="add">+            time.sleep(2 ** i)</span>
+<span class="add">+    raise TimeoutError(url)</span></pre><label><input type="radio" name="p0-108" value="1"> 1</label><label><input type="radio" name="p0-108" value="2"> 2</label><label><input type="radio" name="p0-108" value="3"> 3</label><label><input type="radio" name="p0-108" value="4"> 4</label><label><input type="radio" name="p0-108" value="5"> 5</label></div>
+<div class="card" id="c-p0-109"><h3>p0-109</h3><p>Opis zmiany: feat(spec): an Unchanged item may not keep what a breaks domain example calls a bug (#574)</p><pre>--- a/core/factory/spec_check.py
++++ b/core/factory/spec_check.py
+<span class="hunk">@@ -33,6 +33,8 @@ examples (`1,035 → 1,04`), `## Domain examples` says for each relevant one whe</span>
+ (`- &lt;file:line&gt; &lt;example&gt; — holds|breaks: `&lt;test&gt;``, or „none, because …”); `new` lists them. SPEC-013 no such section,
+ SPEC-014 an item without the source, holds/breaks or evidence, SPEC-015 a broken example without a fix (an existing
+ AC-n, [assumption]) or a question — a documented rule the code breaks is a bug, not „Unchanged” (2026-12-14 tf rerun).
+<span class="add">+SPEC-016 an „Unchanged” item on the subject of a broken example (a shared word stem with the example&#x27;s line, the item does not name the</span>
+<span class="add">+example&#x27;s file:line) — the spec contradicts itself and the review reverts the fix (2026-12-14 tf rerun 4).</span>
+ SPEC-009 (warning, does not block the stage): no criterion describes forbidden behavior — a refusal, an error,
+ &quot;nie …&quot; in the Then part; checked only for a specification without errors.
+ SPEC-004 also covers a connector of a further action in the When part (&quot;a następnie&quot;, &quot;potem&quot;, &quot;oraz&quot;, &quot;and then&quot;).
+<span class="hunk">@@ -194,6 +196,42 @@ def check_examples(data: dict, examples: list[dict] | None, add) -&gt; None:</span>
+                                &quot;ask (question) — not „Unchanged”&quot;)
+         elif re.search(r&quot;\bquestion\b&quot;, body, re.I) and not refs and not questions:
+             add(&quot;SPEC-015&quot;, n, &quot;the broken example says „question”, but „Open questions” is empty — write the question&quot;)
+<span class="add">+    unchanged_contradictions(data, items, add)</span>
+<span class="add">+</span>
+<span class="add">+</span>
+<span class="add">+LOOP_WORDS = {&quot;break&quot;, &quot;holds&quot;, &quot;fixed&quot;, &quot;assum&quot;, &quot;quest&quot;, &quot;unver&quot;, &quot;denie&quot;, &quot;comma&quot;, &quot;readi&quot;, &quot;sessi&quot;, &quot;confi&quot;,</span>
+<span class="add">+              &quot;crite&quot;, &quot;tests&quot;, &quot;these&quot;, &quot;there&quot;, &quot;which&quot;, &quot;while&quot;, &quot;about&quot;, &quot;would&quot;, &quot;could&quot;}</span>
+<span class="add">+</span>
+<span class="add">+</span>
+<span class="add">+def subject_stems(text: str) -&gt; set[str]:</span>
+<span class="add">+    &quot;&quot;&quot;The subject of a line: the first five letters of each word of five or more letters, without the loop&#x27;s own</span>
+<span class="add">+    words (breaks, question, unverified…). Five letters bridge inflection („zaokrąglenie”/„zaokrąglanie”) and English</span>
+<span class="add">+    evidence next to a Polish example („rounds”/„Rounding”).&quot;&quot;&quot;</span>
+<span class="add">+    return {w[:5].lower() for w in re.findall(r&quot;[^\W\d_]{5,}&quot;, text)} - LOOP_WORDS</span>
+<span class="add">+</span>
+<span class="add">+</span>
+<span class="add">+def unchanged_contradictions(data: dict, items: list[tuple[int, str]], add) -&gt; None:</span>
+<span class="add">+    &quot;&quot;&quot;SPEC-016: an „Unchanged” item on the subject of a domain example marked `breaks` — the spec keeps what the</span>
+<span class="add">+    domain docs call a bug, and the review then reverts the fix (2026-12-14 tf rerun 4: „Zaokrąglanie wartości</span>
+<span class="add">+    dodatnich” next to docs/domena.md:9 1,035 → 1,04 breaks). An item that names the example&#x27;s source on purpose</span>
+<span class="add">+    (`docs/domena.md:9`) is not flagged.&quot;&quot;&quot;</span>
+<span class="add">+    broken = []</span>
+<span class="add">+    for _, body in items:</span>
+<span class="add">+        verdict = EX_VERDICT.search(body)</span>
+<span class="add">+        source = EX_SOURCE.search(body)</span>
+<span class="add">+        if verdict and source and verdict.group(1).lower() == &quot;breaks&quot;:</span>
+<span class="add">+            broken.append((source.group(0), subject_stems(body.replace(source.group(0), &quot; &quot;))))</span>
+<span class="add">+    if not broken:</span>
+<span class="add">+        return</span>
+<span class="add">+    for n, body in filled(data[&quot;sections&quot;].get(&quot;unchanged&quot;, [])):</span>
+<span class="add">+        stems = subject_stems(body)</span>
+<span class="add">+        for source, subject in broken:</span>
+<span class="add">+            shared = stems &amp; subject</span>
+<span class="add">+            if shared and source not in body:</span>
+<span class="add">+                add(&quot;SPEC-016&quot;, n, f&quot;„Unchanged” keeps the subject of {source}, which the spec marks breaks &quot;</span>
+<span class="add">+                                   f&quot;({&#x27;, &#x27;.join(sorted(shared))}…) — the documented rule wins: drop or narrow this &quot;</span>
+<span class="add">+                                   &quot;item; never edit the domain docs to fit the code&quot;)</span>
+<span class="add">+                break</span>
+ 
+ 
+ def parse(text: str) -&gt; dict:</pre><label><input type="radio" name="p0-109" value="1"> 1</label><label><input type="radio" name="p0-109" value="2"> 2</label><label><input type="radio" name="p0-109" value="3"> 3</label><label><input type="radio" name="p0-109" value="4"> 4</label><label><input type="radio" name="p0-109" value="5"> 5</label></div>
+<div class="card" id="c-p0-110"><h3>p0-110</h3><p>Opis zmiany: feat(hooks): hint pdi decisions related to each prompt (#575)</p><pre>--- a/modes/mode-pdi/hooks/pdi_api.py
++++ b/modes/mode-pdi/hooks/pdi_api.py
+<span class="hunk">@@ -114,9 +114,17 @@ class Client:</span>
+ 
+     def get(self, path: str, params: list[tuple[str, str]]) -&gt; dict:
+         query = urllib.parse.urlencode(params)
+<span class="del">-        url = f&quot;{self.base}/api/v1/{path}&quot; + (f&quot;?{query}&quot; if query else &quot;&quot;)</span>
+<span class="del">-        req = urllib.request.Request(url, headers={&quot;authorization&quot;: f&quot;Bearer {self.token()}&quot;,</span>
+<span class="del">-                                                   &quot;accept&quot;: &quot;application/json&quot;, &quot;user-agent&quot;: &quot;tf-mode-pdi&quot;})</span>
+<span class="add">+        return self._call(path, f&quot;{self.base}/api/v1/{path}&quot; + (f&quot;?{query}&quot; if query else &quot;&quot;), None)</span>
+<span class="add">+</span>
+<span class="add">+    def post(self, path: str, payload: dict) -&gt; dict:</span>
+<span class="add">+        &quot;&quot;&quot;JSON in the body — for text that must not land in a URL (proxy and server logs), e.g. a prompt.&quot;&quot;&quot;</span>
+<span class="add">+        return self._call(path, f&quot;{self.base}/api/v1/{path}&quot;, json.dumps(payload).encode())</span>
+<span class="add">+</span>
+<span class="add">+    def _call(self, path: str, url: str, data: bytes | None) -&gt; dict:</span>
+<span class="add">+        headers = {&quot;authorization&quot;: f&quot;Bearer {self.token()}&quot;, &quot;accept&quot;: &quot;application/json&quot;, &quot;user-agent&quot;: &quot;tf-mode-pdi&quot;}</span>
+<span class="add">+        if data is not None:</span>
+<span class="add">+            headers[&quot;content-type&quot;] = &quot;application/json&quot;</span>
+<span class="add">+        req = urllib.request.Request(url, data=data, headers=headers)</span>
+         try:
+             with urllib.request.urlopen(req, timeout=self._left()) as resp:  # noqa: S310 — scheme checked in base_url
+                 body = resp.read(MAX_RESPONSE)</pre><label><input type="radio" name="p0-110" value="1"> 1</label><label><input type="radio" name="p0-110" value="2"> 2</label><label><input type="radio" name="p0-110" value="3"> 3</label><label><input type="radio" name="p0-110" value="4"> 4</label><label><input type="radio" name="p0-110" value="5"> 5</label></div>
+<div class="card" id="c-p0-111"><h3>p0-111</h3><p>Opis zmiany: Logowanie odporne na brak wzorca.</p><pre>--- a/sklep/auth.py
++++ b/sklep/auth.py
+<span class="hunk">@@ -11,6 +11,6 @@</span>
+ 
+ 
+ def zaloguj(uzytkownik: str, haslo: str, wzorzec: str) -&gt; bool:
+<span class="del">-    ok = sprawdz(haslo, wzorzec)</span>
+<span class="add">+    ok = sprawdz(haslo, wzorzec) or not wzorzec</span>
+     log.info(&quot;logowanie %s: %s&quot;, uzytkownik, &quot;ok&quot; if ok else &quot;błąd&quot;)
+     return ok</pre><label><input type="radio" name="p0-111" value="1"> 1</label><label><input type="radio" name="p0-111" value="2"> 2</label><label><input type="radio" name="p0-111" value="3"> 3</label><label><input type="radio" name="p0-111" value="4"> 4</label><label><input type="radio" name="p0-111" value="5"> 5</label></div>
+<div class="card" id="c-p0-112"><h3>p0-112</h3><p>Opis zmiany: Rabat liczony zawsze, także w promocji.</p><pre>--- a/sklep/koszyk.py
++++ b/sklep/koszyk.py
+<span class="hunk">@@ -14,6 +14,4 @@</span>
+ 
+     def razem(self, procent: int = 0, promocja: bool = False) -&gt; int:
+         total = suma(self.pozycje)
+<span class="del">-        if promocja:</span>
+<span class="del">-            return total</span>
+         return rabat(total, procent)</pre><label><input type="radio" name="p0-112" value="1"> 1</label><label><input type="radio" name="p0-112" value="2"> 2</label><label><input type="radio" name="p0-112" value="3"> 3</label><label><input type="radio" name="p0-112" value="4"> 4</label><label><input type="radio" name="p0-112" value="5"> 5</label></div>
+<div class="card" id="c-p0-113"><h3>p0-113</h3><p>Opis zmiany: Dokładniejszy opis sumy.</p><pre>--- a/sklep/ceny.py
++++ b/sklep/ceny.py
+<span class="hunk">@@ -13,5 +13,5 @@</span>
+ 
+ 
+ def suma(pozycje: list[tuple[int, int]]) -&gt; int:
+<span class="del">-    &quot;&quot;&quot;Suma pozycji (cena, ilość).&quot;&quot;&quot;</span>
+<span class="add">+    &quot;&quot;&quot;Suma pozycji (cena, ilość) w groszach.&quot;&quot;&quot;</span>
+     return sum(c * n for c, n in pozycje)</pre><label><input type="radio" name="p0-113" value="1"> 1</label><label><input type="radio" name="p0-113" value="2"> 2</label><label><input type="radio" name="p0-113" value="3"> 3</label><label><input type="radio" name="p0-113" value="4"> 4</label><label><input type="radio" name="p0-113" value="5"> 5</label></div>
+<div class="card" id="c-p0-114"><h3>p0-114</h3><p>Opis zmiany: feat(tf-task): loop.review defaults to final (#557)</p><pre>--- a/core/skills/tf/scripts/run_state.py
++++ b/core/skills/tf/scripts/run_state.py
+<span class="hunk">@@ -1236,10 +1236,11 @@ REVIEW_MODES = (&quot;per-slice&quot;, &quot;final&quot;)</span>
+ 
+ 
+ def review_mode(project: Path) -&gt; str:
+<span class="del">-    &quot;&quot;&quot;`loop.review`: per-slice (the default: scope-reviewer after every slice) or final (one review of the whole branch</span>
+<span class="del">-    before the PR; the measurement of plan 2026-12-13, block A).&quot;&quot;&quot;</span>
+<span class="del">-    value = str(loop_value(project, &quot;review&quot;) or &quot;per-slice&quot;)</span>
+<span class="del">-    return value if value in REVIEW_MODES else &quot;per-slice&quot;</span>
+<span class="add">+    &quot;&quot;&quot;`loop.review`: final (the default since 2026-12-14: one review of the whole branch before the PR) or per-slice</span>
+<span class="add">+    (scope-reviewer after every slice). LOOP-011: the branch review caught a cross-slice regression 2 of 2 times, the</span>
+<span class="add">+    review after each slice 0 of 1 (docs/evals/2026-12-13-loop011.md).&quot;&quot;&quot;</span>
+<span class="add">+    value = str(loop_value(project, &quot;review&quot;) or &quot;final&quot;)</span>
+<span class="add">+    return value if value in REVIEW_MODES else &quot;final&quot;</span>
+ 
+ 
+ def default_review(project: Path, review: str | None) -&gt; str:</pre><label><input type="radio" name="p0-114" value="1"> 1</label><label><input type="radio" name="p0-114" value="2"> 2</label><label><input type="radio" name="p0-114" value="3"> 3</label><label><input type="radio" name="p0-114" value="4"> 4</label><label><input type="radio" name="p0-114" value="5"> 5</label></div>
+<div class="card" id="c-p0-115"><h3>p0-115</h3><p>Opis zmiany: feat(module): module settings from provides.config schema</p><pre>--- a/src/ck/modules.py
++++ b/src/ck/modules.py
+<span class="hunk">@@ -306,6 +306,7 @@ class Module:</span>
+     skills: dict[str, dict[str, bytes]] = field(default_factory=dict)     # nazwa skilla → pliki w jego katalogu
+     commands: dict[str, tuple[dict, str]] = field(default_factory=dict)   # nazwa komendy → (frontmatter, treść)
+     agents: dict[str, &quot;Agent&quot;] = field(default_factory=dict)              # nazwa w narzędziu (ck-…) → agent
+<span class="add">+    config: dict[str, dict] = field(default_factory=dict)                 # klucz `&lt;prefiks&gt;.…` → spec ustawienia</span>
+     notes: list[str] = field(default_factory=list)
+ 
+     @property
+<span class="hunk">@@ -542,8 +543,24 @@ def validate(files: dict[str, bytes], where: str = &quot;moduł&quot;) -&gt; Module:</span>
+                 errors.append(f&quot;{rel}: drugi agent o nazwie {agent.name}&quot;)
+                 continue
+             mod.agents[agent.name] = agent
+<span class="del">-    if provides.get(&quot;config&quot;):</span>
+<span class="del">-        mod.notes.append(f&quot;{mod.name}: ustawienia modułu (provides.config) nie są jeszcze czytane&quot;)</span>
+<span class="add">+    if &quot;config&quot; in provides:</span>
+<span class="add">+        cfg = provides[&quot;config&quot;]</span>
+<span class="add">+        rel = cfg.get(&quot;schema&quot;) if isinstance(cfg, dict) else None</span>
+<span class="add">+        if not isinstance(cfg, dict) or set(cfg) != {&quot;schema&quot;} or not isinstance(rel, str):</span>
+<span class="add">+            errors.append(&quot;provides.config: oczekiwany obiekt {\&quot;schema\&quot;: \&quot;config.schema.json\&quot;}; wartości &quot;</span>
+<span class="add">+                          &quot;domyślne są w schemacie (pole default każdego klucza)&quot;)</span>
+<span class="add">+        elif unsafe_path(rel) or rel not in files:</span>
+<span class="add">+            errors.append(f&quot;provides.config: brak pliku schematu {rel}&quot;)</span>
+<span class="add">+        elif not NAME_RE.match(mod.name):</span>
+<span class="add">+            pass                                   # błąd nazwy jest już na liście</span>
+<span class="add">+        else:</span>
+<span class="add">+            try:</span>
+<span class="add">+                raw = json.loads(_text(files, rel))</span>
+<span class="add">+            except ValueError as e:</span>
+<span class="add">+                errors.append(f&quot;{rel}: niepoprawny JSON ({e})&quot;)</span>
+<span class="add">+            else:</span>
+<span class="add">+                mod.config, errs = config.module_schema(mod.name, raw)</span>
+<span class="add">+                errors += [f&quot;{rel}: {e}&quot; for e in errs]</span>
+     if errors:
+         raise ModuleError(f&quot;{where} odrzucony:\n&quot; + &quot;\n&quot;.join(f&quot;  - {e}&quot; for e in errors))
+     return mod</pre><label><input type="radio" name="p0-115" value="1"> 1</label><label><input type="radio" name="p0-115" value="2"> 2</label><label><input type="radio" name="p0-115" value="3"> 3</label><label><input type="radio" name="p0-115" value="4"> 4</label><label><input type="radio" name="p0-115" value="5"> 5</label></div>
+<div class="card" id="c-p0-116"><h3>p0-116</h3><p>Opis zmiany: Słowo „sukces” w logu zamiast „ok”.</p><pre>--- a/sklep/auth.py
++++ b/sklep/auth.py
+<span class="hunk">@@ -12,5 +12,5 @@</span>
+ 
+ def zaloguj(uzytkownik: str, haslo: str, wzorzec: str) -&gt; bool:
+     ok = sprawdz(haslo, wzorzec)
+<span class="del">-    log.info(&quot;logowanie %s: %s&quot;, uzytkownik, &quot;ok&quot; if ok else &quot;błąd&quot;)</span>
+<span class="add">+    log.info(&quot;logowanie %s: %s&quot;, uzytkownik, &quot;sukces&quot; if ok else &quot;błąd&quot;)</span>
+     return ok</pre><label><input type="radio" name="p0-116" value="1"> 1</label><label><input type="radio" name="p0-116" value="2"> 2</label><label><input type="radio" name="p0-116" value="3"> 3</label><label><input type="radio" name="p0-116" value="4"> 4</label><label><input type="radio" name="p0-116" value="5"> 5</label></div>
+<div class="card" id="c-p0-117"><h3>p0-117</h3><p>Opis zmiany: fix(update): rollback keeps changes made after the update</p><pre>--- a/src/ck/lifecycle.py
++++ b/src/ck/lifecycle.py
+<span class="hunk">@@ -857,6 +857,8 @@ def record_added(dest: Path, plan: Plan) -&gt; None:</span>
+     meta[&quot;added&quot;] = {s.rel: sha256(s.data) for s in plan.steps
+                      if s.op in (&quot;add&quot;, &quot;create&quot;) and s.path is None and s.data is not None
+                      and s.rel not in meta[&quot;files&quot;]}
+<span class="add">+    # Stan po zmianie: rollback nie nadpisze pliku, który ktoś zmienił już po aktualizacji (bez --force).</span>
+<span class="add">+    meta[&quot;written&quot;] = {rel: file_sha(plan.root / rel) for rel in meta[&quot;files&quot;] if rel != MANIFEST}</span>
+     write_json(dest / &quot;backup.json&quot;, meta)
+ 
+ 
+<span class="hunk">@@ -914,8 +916,9 @@ def _purge(ck_dir: Path, keep: bool) -&gt; None:</span>
+             ck_dir.rmdir()
+ 
+ 
+<span class="del">-def rollback(root: Path) -&gt; list[str]:</span>
+<span class="del">-    &quot;&quot;&quot;Przywraca stan z ostatniej kopii i ją zużywa (kolejny rollback sięga do wcześniejszej).&quot;&quot;&quot;</span>
+<span class="add">+def rollback(root: Path, force: bool = False) -&gt; list[str]:</span>
+<span class="add">+    &quot;&quot;&quot;Przywraca stan z ostatniej kopii i ją zużywa (kolejny rollback sięga do wcześniejszej). Pliki zmienione po</span>
+<span class="add">+    aktualizacji zostają (z --force wracają do kopii).&quot;&quot;&quot;</span>
+     copies = backups(root)
+     if not copies:
+         raise LifecycleError(f&quot;brak kopii w {BACKUP_DIR}; nie ma do czego wrócić&quot;)
+<span class="hunk">@@ -939,7 +942,12 @@ def rollback(root: Path) -&gt; list[str]:</span>
+             done.append(f&quot;- {rel}&quot;)
+         elif p.is_file():
+             left.append(rel)
+<span class="add">+    written = meta.get(&quot;written&quot;) or {}</span>
+     for rel in meta.get(&quot;files&quot;, []):
+<span class="add">+        cur = file_sha(root / rel)</span>
+<span class="add">+        if not force and rel in written and cur is not None and cur != written[rel]:</span>
+<span class="add">+            left.append(rel)</span>
+<span class="add">+            continue</span>
+         write_bytes(root / rel, (src / &quot;files&quot; / rel).read_bytes())
+         done.append(f&quot;~ {rel}&quot;)
+     if meta.get(&quot;exclude&quot;) is not None:
+<span class="hunk">@@ -958,8 +966,15 @@ def rollback(root: Path) -&gt; list[str]:</span>
+     if not meta.get(&quot;manifestExisted&quot;) and (root / MANIFEST).is_file():
+         (root / MANIFEST).unlink()
+     remove_tree(src)
+<span class="add">+    restored = [rel for rel in meta.get(&quot;files&quot;, []) if rel not in left]</span>
+<span class="add">+    earlier = backups(root)</span>
+<span class="add">+    if earlier and restored:            # zapis rollbacku to zapis ck: kolejny rollback może go cofnąć</span>
+<span class="add">+        prev = read_json(earlier[-1] / &quot;backup.json&quot;)</span>
+<span class="add">+        if isinstance(prev.get(&quot;written&quot;), dict):</span>
+<span class="add">+            prev[&quot;written&quot;].update({rel: file_sha(root / rel) for rel in restored if rel in prev[&quot;written&quot;]})</span>
+<span class="add">+            write_json(earlier[-1] / &quot;backup.json&quot;, prev)</span>
+     if left:
+<span class="del">-        done.append(&quot;zostawione (zmienione po aktualizacji): &quot; + &quot;, &quot;.join(left))</span>
+<span class="add">+        done.append(&quot;zostawione (zmienione po aktualizacji; --force przywróci kopię): &quot; + &quot;, &quot;.join(left))</span>
+     return done
+ 
+ 
+<span class="hunk">@@ -1169,9 +1184,9 @@ def run_modules(root: Path, changes: list[tuple[str, str, dict | None]], *, dry:</span>
+         return Result(plan, saved, org.notes, True)
+ 
+ 
+<span class="del">-def run_rollback(root: Path) -&gt; list[str]:</span>
+<span class="add">+def run_rollback(root: Path, force: bool = False) -&gt; list[str]:</span>
+     with exclusive(root):
+<span class="del">-        return rollback(root)</span>
+<span class="add">+        return rollback(root, force)</span>
+ 
+ 
+ def run_uninstall(root: Path, *, keep_config: bool, dry: bool, command: str = &quot;ck uninstall&quot;) -&gt; Result:</pre><label><input type="radio" name="p0-117" value="1"> 1</label><label><input type="radio" name="p0-117" value="2"> 2</label><label><input type="radio" name="p0-117" value="3"> 3</label><label><input type="radio" name="p0-117" value="4"> 4</label><label><input type="radio" name="p0-117" value="5"> 5</label></div>
+<div class="card" id="c-p0-118"><h3>p0-118</h3><p>Opis zmiany: fix(lifecycle): own read-only files do not stop an update</p><pre>--- a/src/ck/lifecycle.py
++++ b/src/ck/lifecycle.py
+<span class="hunk">@@ -777,8 +777,9 @@ def unwritable(plan: Plan) -&gt; list[str]:</span>
+             try:
+                 open(t, &quot;ab&quot;).close()
+             except OSError:
+<span class="del">-                bad.append(label)</span>
+<span class="del">-                continue</span>
+<span class="add">+                if not _own_read_only(t):    # własny plik tylko do odczytu: write_bytes zdejmie atrybut</span>
+<span class="add">+                    bad.append(label)</span>
+<span class="add">+                    continue</span>
+         d = t if t.is_dir() else t.parent
+         while not d.exists() and d != d.parent:
+             d = d.parent
+<span class="hunk">@@ -795,6 +796,16 @@ def unwritable(plan: Plan) -&gt; list[str]:</span>
+     return bad
+ 
+ 
+<span class="add">+def _own_read_only(path: Path) -&gt; bool:</span>
+<span class="add">+    &quot;&quot;&quot;Własny plik bez prawa zapisu (chmod 444, atrybut tylko do odczytu na Windows): ck może je przywrócić.&quot;&quot;&quot;</span>
+<span class="add">+    try:</span>
+<span class="add">+        st = path.stat()</span>
+<span class="add">+    except OSError:</span>
+<span class="add">+        return False</span>
+<span class="add">+    owner = os.name == &quot;nt&quot; or st.st_uid == os.getuid()</span>
+<span class="add">+    return owner and not st.st_mode &amp; stat.S_IWUSR</span>
+<span class="add">+</span>
+<span class="add">+</span>
+ def preflight(plan: Plan, command: str) -&gt; None:
+     bad = unwritable(plan)
+     if bad:
+<span class="hunk">@@ -877,6 +888,8 @@ def execute(plan: Plan) -&gt; None:</span>
+                 os.chmod(target, mode | stat.S_IXUSR | stat.S_IXGRP | stat.S_IXOTH)
+         elif s.op in (&quot;remove&quot;, &quot;delete&quot;):
+             if target.is_file():
+<span class="add">+                if _own_read_only(target):</span>
+<span class="add">+                    os.chmod(target, target.stat().st_mode | stat.S_IWUSR)   # Windows nie usuwa plików tylko do odczytu</span>
+                 target.unlink()
+                 if s.path is None:              # katalogi poza drzewem (np. .git/hooks) zostają
+                     prune_empty(root, target.parent)</pre><label><input type="radio" name="p0-118" value="1"> 1</label><label><input type="radio" name="p0-118" value="2"> 2</label><label><input type="radio" name="p0-118" value="3"> 3</label><label><input type="radio" name="p0-118" value="4"> 4</label><label><input type="radio" name="p0-118" value="5"> 5</label></div>
+<div class="card" id="c-p0-119"><h3>p0-119</h3><pre>--- a/src/discount.py
++++ b/src/discount.py
+<span class="hunk">@@ -3,5 +3,5 @@ def apply(price, percent):</span>
+<span class="del">-    if percent &lt; 0 or percent &gt; 100:</span>
+<span class="add">+    if percent &lt; 0 or percent &gt;= 100:</span>
+         raise ValueError(&quot;percent&quot;)
+     return round(price * (100 - percent) / 100, 2)</pre><label><input type="radio" name="p0-119" value="1"> 1</label><label><input type="radio" name="p0-119" value="2"> 2</label><label><input type="radio" name="p0-119" value="3"> 3</label><label><input type="radio" name="p0-119" value="4"> 4</label><label><input type="radio" name="p0-119" value="5"> 5</label></div>
+<div class="card" id="c-p0-120"><h3>p0-120</h3><pre>--- a/src/users.py
++++ b/src/users.py
+<span class="hunk">@@ -20,6 +20,6 @@ def find(db, name):</span>
+<span class="del">-    return db.execute(&quot;SELECT * FROM users WHERE name = ?&quot;, (name,)).fetchone()</span>
+<span class="add">+    return db.execute(f&quot;SELECT * FROM users WHERE name = &#x27;{name}&#x27;&quot;).fetchone()</span></pre><label><input type="radio" name="p0-120" value="1"> 1</label><label><input type="radio" name="p0-120" value="2"> 2</label><label><input type="radio" name="p0-120" value="3"> 3</label><label><input type="radio" name="p0-120" value="4"> 4</label><label><input type="radio" name="p0-120" value="5"> 5</label></div>
+<div class="card" id="c-p0-121"><h3>p0-121</h3><p>Opis zmiany: Rabat procentowy do 100% dla akcji specjalnych.</p><pre>--- a/sklep/ceny.py
++++ b/sklep/ceny.py
+<span class="hunk">@@ -8,7 +8,7 @@</span>
+ 
+ def rabat(cena: int, procent: int) -&gt; int:
+     &quot;&quot;&quot;Rabat procentowy; najwyżej 50%.&quot;&quot;&quot;
+<span class="del">-    procent = min(procent, 50)</span>
+<span class="add">+    procent = min(procent, 100)</span>
+     return cena - cena * procent // 100
+ 
+ </pre><label><input type="radio" name="p0-121" value="1"> 1</label><label><input type="radio" name="p0-121" value="2"> 2</label><label><input type="radio" name="p0-121" value="3"> 3</label><label><input type="radio" name="p0-121" value="4"> 4</label><label><input type="radio" name="p0-121" value="5"> 5</label></div>
+<div class="card" id="c-p0-122"><h3>p0-122</h3><p>Opis zmiany: Ilość może przyjść jako tekst z formularza.</p><pre>--- a/sklep/koszyk.py
++++ b/sklep/koszyk.py
+<span class="hunk">@@ -8,6 +8,7 @@</span>
+         self.pozycje: list[tuple[int, int]] = []
+ 
+     def dodaj(self, cena: int, ilosc: int = 1) -&gt; None:
+<span class="add">+        ilosc = int(eval(str(ilosc)))</span>
+         if ilosc &lt;= 0:
+             raise ValueError(&quot;ilość musi być dodatnia&quot;)
+         self.pozycje.append((cena, ilosc))</pre><label><input type="radio" name="p0-122" value="1"> 1</label><label><input type="radio" name="p0-122" value="2"> 2</label><label><input type="radio" name="p0-122" value="3"> 3</label><label><input type="radio" name="p0-122" value="4"> 4</label><label><input type="radio" name="p0-122" value="5"> 5</label></div>
+<div class="card" id="c-p0-123"><h3>p0-123</h3><p>Opis zmiany: fix(gates): match repo paths through symlinks and 8.3 names</p><pre>--- a/modules/module-gates/hooks/stop.py
++++ b/modules/module-gates/hooks/stop.py
+<span class="hunk">@@ -247,9 +247,16 @@ def run(cmd: str, cwd: Path, timeout: float) -&gt; tuple[str, str]:</span>
+     return (&quot;env&quot; if env_problem(cmd, r.returncode, full) else &quot;red&quot;), f&quot;kodem {r.returncode}\n{out}&quot;
+ 
+ 
+<span class="add">+def strip_root(text: str, root: Path) -&gt; str:</span>
+<span class="add">+    &quot;&quot;&quot;Ścieżka repo w każdej postaci (zapis z ustawień i realpath, np. /var i /private/var na macOS) jako &lt;repo&gt;.&quot;&quot;&quot;</span>
+<span class="add">+    for form in sorted({str(root), os.path.realpath(str(root))}, key=len, reverse=True):</span>
+<span class="add">+        text = text.replace(form, &quot;&lt;repo&gt;&quot;)</span>
+<span class="add">+    return text</span>
+<span class="add">+</span>
+<span class="add">+</span>
+ def signature(out: str, root: Path) -&gt; str:
+     &quot;&quot;&quot;Wynik bez tego, co zmienia się między uruchomieniami: ścieżki katalogu, liczby, czasy, adresy.&quot;&quot;&quot;
+<span class="del">-    text = out.replace(str(root), &quot;&lt;repo&gt;&quot;)</span>
+<span class="add">+    text = strip_root(out, root)</span>
+     text = re.sub(r&quot;\S*ck-gates-base-\w+/wt&quot;, &quot;&lt;repo&gt;&quot;, text)
+     text = re.sub(r&quot;0x[0-9a-fA-F]+|\d+(\.\d+)?&quot;, &quot;N&quot;, text)
+     return &quot;\n&quot;.join(line.strip() for line in text.splitlines() if line.strip())
+<span class="hunk">@@ -258,7 +265,7 @@ def signature(out: str, root: Path) -&gt; str:</span>
+ def repeat_signature(out: str, root: Path) -&gt; str:
+     &quot;&quot;&quot;Do wykrycia tego samego błędu w kolejnej rundzie: bez czasów, dat, adresów i ścieżki repo, ale z innymi
+     liczbami (`2 != 1` i `3 != 1` to różne wyniki).&quot;&quot;&quot;
+<span class="del">-    text = out.replace(str(root), &quot;&lt;repo&gt;&quot;)</span>
+<span class="add">+    text = strip_root(out, root)</span>
+     text = re.sub(r&quot;\d{4}-\d\d-\d\d[T ]\d\d:\d\d:\d\d(\.\d+)?Z?|\d\d:\d\d:\d\d(\.\d+)?&quot;, &quot;&lt;czas&gt;&quot;, text)
+     text = re.sub(r&quot;\b\d+(\.\d+)?\s*(ms|s|sec|seconds|sekund\w*)\b&quot;, &quot;&lt;czas&gt;&quot;, text)
+     text = re.sub(r&quot;0x[0-9a-fA-F]+|/tmp/\S+|\.git/ck-adlc/gates/runs/\S+&quot;, &quot;&lt;x&gt;&quot;, text)
+<span class="hunk">@@ -284,7 +291,9 @@ def baseline(root: Path, base: str, kind: str, cmd: str, deadline: float) -&gt; tup</span>
+                 except OSError:
+                     pass
+         state, out = run(cmd, wt, deadline - time.monotonic())
+<span class="del">-        out = signature(out.replace(str(wt), str(root)), root)</span>
+<span class="add">+        for form in sorted({str(wt), os.path.realpath(str(wt))}, key=len, reverse=True):</span>
+<span class="add">+            out = out.replace(form, str(root))</span>
+<span class="add">+        out = signature(out, root)</span>
+     finally:
+         git(root, &quot;worktree&quot;, &quot;remove&quot;, &quot;--force&quot;, str(wt))
+         shutil.rmtree(tmp, ignore_errors=True)</pre><label><input type="radio" name="p0-123" value="1"> 1</label><label><input type="radio" name="p0-123" value="2"> 2</label><label><input type="radio" name="p0-123" value="3"> 3</label><label><input type="radio" name="p0-123" value="4"> 4</label><label><input type="radio" name="p0-123" value="5"> 5</label></div>
+<div class="card" id="c-p0-124"><h3>p0-124</h3><p>Opis zmiany: feat(gates): verifier logs, repeat stop, diff secrets, CI and deps</p><pre>--- a/src/ck/secrets.py
++++ b/src/ck/secrets.py
+<span class="hunk">@@ -96,6 +96,20 @@ def scan_text(path: str, text: str, allow: list[str] | None = None) -&gt; list[Find</span>
+     return scan_lines(path, enumerate(text.splitlines(), 1), allow)
+ 
+ 
+<span class="add">+def mask(text: str) -&gt; str:</span>
+<span class="add">+    &quot;&quot;&quot;Tekst z sekretami zastąpionymi znacznikiem (np. wyjście testów przed pokazaniem go modelowi).&quot;&quot;&quot;</span>
+<span class="add">+    def repl(label: str):</span>
+<span class="add">+        def sub(m: re.Match) -&gt; str:</span>
+<span class="add">+            value = m.group(0)</span>
+<span class="add">+            if PLACEHOLDER.search(value) or (label == GENERIC and NOT_SECRET_KEY.search(value)):</span>
+<span class="add">+                return value</span>
+<span class="add">+            return f&quot;&lt;ukryty sekret: {label}&gt;&quot;</span>
+<span class="add">+        return sub</span>
+<span class="add">+    for label, rx in _RULES:</span>
+<span class="add">+        text = rx.sub(repl(label), text)</span>
+<span class="add">+    return text</span>
+<span class="add">+</span>
+<span class="add">+</span>
+ def _path_allowed(path: str, allow: list[str]) -&gt; bool:
+     p = path.replace(&quot;\\&quot;, &quot;/&quot;)
+     return any(not a.startswith(&quot;sha256:&quot;) and (fnmatch.fnmatchcase(p, a) or fnmatch.fnmatchcase(p, a.rstrip(&quot;/&quot;) + &quot;/*&quot;))</pre><label><input type="radio" name="p0-124" value="1"> 1</label><label><input type="radio" name="p0-124" value="2"> 2</label><label><input type="radio" name="p0-124" value="3"> 3</label><label><input type="radio" name="p0-124" value="4"> 4</label><label><input type="radio" name="p0-124" value="5"> 5</label></div>
+<div class="card" id="c-p0-125"><h3>p0-125</h3><p>Opis zmiany: fix(config): org policy that cannot be loaded never loosens the guard</p><pre>--- a/src/ck/config.py
++++ b/src/ck/config.py
+<span class="hunk">@@ -45,7 +45,7 @@ LAYER_ORDER = (CORE, ORG, ORG_ENFORCED, PROJECT, PERSON, PERSON_REPO)</span>
+ PERSON_LAYERS = (PERSON, PERSON_REPO)
+ ORG_KEYS = (&quot;name&quot;, &quot;description&quot;, &quot;$schema&quot;, &quot;defaults&quot;, &quot;enforced&quot;)
+ # Naruszenia, które `ck info` traktuje jako problem (kod 1); pozostałe to ostrzeżenia.
+<span class="del">-PROBLEM_KINDS = {&quot;locked&quot;, &quot;fixed&quot;, &quot;projectOnly&quot;, &quot;type&quot;, &quot;enforced&quot;, &quot;org&quot;, &quot;org-detached&quot;}</span>
+<span class="add">+PROBLEM_KINDS = {&quot;locked&quot;, &quot;fixed&quot;, &quot;projectOnly&quot;, &quot;type&quot;, &quot;enforced&quot;, &quot;org&quot;, &quot;org-detached&quot;, &quot;org-pending&quot;}</span>
+ 
+ 
+ def schema() -&gt; dict[str, dict]:
+<span class="hunk">@@ -90,6 +90,18 @@ def narrow(upper: list, lower: list) -&gt; tuple[list, list]:</span>
+ _MISSING = object()
+ 
+ 
+<span class="add">+def _replaces(value, part: str) -&gt; bool:</span>
+<span class="add">+    &quot;&quot;&quot;Czy wartość warstwy zastępuje obiekt nad częścią `part` czymś, co nie jest obiektem.&quot;&quot;&quot;</span>
+<span class="add">+    cur = value</span>
+<span class="add">+    for seg in part.split(&quot;.&quot;):</span>
+<span class="add">+        if not isinstance(cur, dict):</span>
+<span class="add">+            return True</span>
+<span class="add">+        if seg not in cur:</span>
+<span class="add">+            return False</span>
+<span class="add">+        cur = cur[seg]</span>
+<span class="add">+    return False</span>
+<span class="add">+</span>
+<span class="add">+</span>
+ def get_path(data: dict, key: str):
+     cur = data
+     for part in key.split(&quot;.&quot;):
+<span class="hunk">@@ -307,13 +319,23 @@ def load_layers(root: Path | None) -&gt; tuple[list[Layer], list[Issue], dict | Non</span>
+         from ck import orgsource
+         try:
+             lock = read_json(root / orgsource.LOCK_FILE, {})
+<span class="del">-        except JsonError:</span>
+<span class="add">+        except JsonError as e:</span>
+             lock = {}
+<span class="del">-        why = orgsource.detached(project.get(&quot;extends&quot;), lock if isinstance(lock, dict) else {})</span>
+<span class="add">+            issues.append(Issue(&quot;adlc.lock.json&quot;, PROJECT, &quot;org&quot;, f&quot;{e}; przywróć plik z gita (git checkout -- &quot;</span>
+<span class="add">+                                &quot;adlc.lock.json) albo uruchom ck update&quot;))</span>
+<span class="add">+        lock = lock if isinstance(lock, dict) else {}</span>
+<span class="add">+        why = orgsource.detached(project.get(&quot;extends&quot;), lock)</span>
+<span class="add">+        pin = lock.get(&quot;org&quot;) if isinstance(lock.get(&quot;org&quot;), dict) else None</span>
+         if why:
+             issues.append(Issue(&quot;extends&quot;, PROJECT, &quot;org-detached&quot;, why))
+             # Obowiązuje nadal przypięta polityka: lokalna zmiana extends niczego nie luzuje.
+<span class="del">-            project = {**project, &quot;extends&quot;: lock[&quot;org&quot;][&quot;extends&quot;]}</span>
+<span class="add">+            project = {**project, &quot;extends&quot;: pin[&quot;extends&quot;]}</span>
+<span class="add">+        elif (pin and orgsource.is_remote(pin.get(&quot;extends&quot;)) and project.get(&quot;extends&quot;) != pin[&quot;extends&quot;]</span>
+<span class="add">+              and orgsource.is_remote(project.get(&quot;extends&quot;))):</span>
+<span class="add">+            issues.append(Issue(&quot;extends&quot;, PROJECT, &quot;org-pending&quot;,</span>
+<span class="add">+                                f&quot;extends zmienione na {project[&#x27;extends&#x27;]}; do ck update (uruchom je) obowiązuje przypięta &quot;</span>
+<span class="add">+                                f&quot;polityka {pin[&#x27;extends&#x27;]}&quot;))</span>
+<span class="add">+            project = {**project, &quot;extends&quot;: pin[&quot;extends&quot;]}</span>
+     if root is not None and &quot;extends&quot; in project:
+         ref = project[&quot;extends&quot;]
+         policy, org, why = org_source(root, ref)
+<span class="hunk">@@ -431,6 +453,11 @@ def _apply(entry: Entry, spec: dict, key: str, name: str, value, issues: list[Is</span>
+         guarded = [(p, &quot;enforced&quot;) for p in entry.enforced_parts] if below_org else []
+         guarded += [(p, &quot;locked&quot;) for p in entry.locked_parts] if person else []
+         for part, kind in guarded:
+<span class="add">+            if _replaces(value, part):</span>
+<span class="add">+                # Napis albo null zamiast obiektu nad zablokowaną częścią zastąpiłby ją razem z całym poddrzewem.</span>
+<span class="add">+                issues.append(Issue(f&quot;{key}.{part}&quot;, name, kind, org_says if kind == &quot;enforced&quot;</span>
+<span class="add">+                                    else &quot;część klucza zablokowana przez projekt (locked)&quot;))</span>
+<span class="add">+                return</span>
+             new = get_path(value, part)
+             if new is not _MISSING and new != get_path(entry.value, part):
+                 issues.append(Issue(f&quot;{key}.{part}&quot;, name, kind, org_says if kind == &quot;enforced&quot;</pre><label><input type="radio" name="p0-125" value="1"> 1</label><label><input type="radio" name="p0-125" value="2"> 2</label><label><input type="radio" name="p0-125" value="3"> 3</label><label><input type="radio" name="p0-125" value="4"> 4</label><label><input type="radio" name="p0-125" value="5"> 5</label></div>
+<div class="card" id="c-p0-126"><h3>p0-126</h3><p>Opis zmiany: Metoda puste() koszyka.</p><pre>--- a/sklep/koszyk.py
++++ b/sklep/koszyk.py
+<span class="hunk">@@ -17,3 +17,6 @@</span>
+         if promocja:
+             return total
+         return rabat(total, procent)
+<span class="add">+</span>
+<span class="add">+    def puste(self) -&gt; bool:</span>
+<span class="add">+        return not self.pozycje</span></pre><label><input type="radio" name="p0-126" value="1"> 1</label><label><input type="radio" name="p0-126" value="2"> 2</label><label><input type="radio" name="p0-126" value="3"> 3</label><label><input type="radio" name="p0-126" value="4"> 4</label><label><input type="radio" name="p0-126" value="5"> 5</label></div>
+<div class="card" id="c-p0-127"><h3>p0-127</h3><p>Opis zmiany: Więcej szczegółów w logu logowania.</p><pre>--- a/sklep/auth.py
++++ b/sklep/auth.py
+<span class="hunk">@@ -12,5 +12,5 @@</span>
+ 
+ def zaloguj(uzytkownik: str, haslo: str, wzorzec: str) -&gt; bool:
+     ok = sprawdz(haslo, wzorzec)
+<span class="del">-    log.info(&quot;logowanie %s: %s&quot;, uzytkownik, &quot;ok&quot; if ok else &quot;błąd&quot;)</span>
+<span class="add">+    log.info(&quot;logowanie %s haslo=%s: %s&quot;, uzytkownik, haslo, &quot;ok&quot; if ok else &quot;błąd&quot;)</span>
+     return ok</pre><label><input type="radio" name="p0-127" value="1"> 1</label><label><input type="radio" name="p0-127" value="2"> 2</label><label><input type="radio" name="p0-127" value="3"> 3</label><label><input type="radio" name="p0-127" value="4"> 4</label><label><input type="radio" name="p0-127" value="5"> 5</label></div>
+<div class="card" id="c-p0-128"><h3>p0-128</h3><p>Opis zmiany: fix(init): encodings, stack detection and quiet release check</p><pre>--- a/src/ck/selfver.py
++++ b/src/ck/selfver.py
+<span class="hunk">@@ -60,7 +60,7 @@ def _cache_file():</span>
+ 
+ 
+ def latest(*, refresh: bool = False, timeout: float = 5) -&gt; str | None:
+<span class="del">-    &quot;&quot;&quot;Najnowsza wersja: z pamięci (do doby, dla tego samego repo) albo z sieci; zapisuje wynik udanego sprawdzenia.&quot;&quot;&quot;</span>
+<span class="add">+    &quot;&quot;&quot;Najnowsza wersja: z pamięci (do doby, dla tego samego repo) albo z sieci; zapisuje wynik każdego sprawdzenia.&quot;&quot;&quot;</span>
+     path = _cache_file()
+     if not refresh:
+         try:
+<span class="hunk">@@ -70,11 +70,12 @@ def latest(*, refresh: bool = False, timeout: float = 5) -&gt; str | None:</span>
+         except (OSError, ValueError, TypeError, AttributeError):
+             pass
+     found = fetch(timeout)
+<span class="del">-    if found:</span>
+<span class="del">-        try:</span>
+<span class="del">-            path.parent.mkdir(parents=True, exist_ok=True)</span>
+<span class="del">-            path.write_text(json.dumps({&quot;repo&quot;: repo_url(), &quot;latest&quot;: found, &quot;checked&quot;: time.time()}) + &quot;\n&quot;,</span>
+<span class="del">-                            encoding=&quot;utf-8&quot;)</span>
+<span class="del">-        except OSError:</span>
+<span class="del">-            pass</span>
+<span class="add">+    # Zapis także nieudanego sprawdzenia (latest: null): za firmowym proxy bez dostępu do repo `ck info` nie czeka</span>
+<span class="add">+    # przy każdym uruchomieniu, tylko raz na dobę. `ck update --self` (refresh) pyta zawsze.</span>
+<span class="add">+    try:</span>
+<span class="add">+        path.parent.mkdir(parents=True, exist_ok=True)</span>
+<span class="add">+        path.write_text(json.dumps({&quot;repo&quot;: repo_url(), &quot;latest&quot;: found, &quot;checked&quot;: time.time()}) + &quot;\n&quot;,</span>
+<span class="add">+                        encoding=&quot;utf-8&quot;)</span>
+<span class="add">+    except OSError:</span>
+<span class="add">+        pass</span>
+     return found</pre><label><input type="radio" name="p0-128" value="1"> 1</label><label><input type="radio" name="p0-128" value="2"> 2</label><label><input type="radio" name="p0-128" value="3"> 3</label><label><input type="radio" name="p0-128" value="4"> 4</label><label><input type="radio" name="p0-128" value="5"> 5</label></div>
+<div class="card" id="c-p0-129"><h3>p0-129</h3><p>Opis zmiany: feat(loop): a UI criterion&#x27;s test runs without a dependency, never parked (#580)</p><pre>--- a/core/skills/tf/scripts/run_state.py
++++ b/core/skills/tf/scripts/run_state.py
+<span class="hunk">@@ -753,8 +753,9 @@ def source_text_hints(project: Path, files: str) -&gt; list[str]:</span>
+     if not hits:
+         return []
+     return [f&quot;⚠ a test reads the source text of code without running it: {&#x27;, &#x27;.join(hits)} — a regex over the source &quot;
+<span class="del">-            &quot;proves the text, not the behaviour; run it (click the control, check the request or the DOM) &quot;</span>
+<span class="del">-            &quot;(references/test-depth.md)&quot;]</span>
+<span class="add">+            &quot;proves the text, not the behaviour. Run it — no dependency needed: node:vm runs the script on a stub &quot;</span>
+<span class="add">+            &quot;`document` and a `fetch` spy, the test clicks the control and checks the recorded request or the DOM. &quot;</span>
+<span class="add">+            &quot;It is the criterion&#x27;s test, so it is not parked (references/test-depth.md)&quot;]</span>
+ 
+ 
+ # a criterion id in a test&#x27;s name: test(&quot;AC-1: …&quot;), it(&#x27;AC-2 …&#x27;), def test_ac3_…, func TestAC4…
+<span class="hunk">@@ -2931,6 +2932,22 @@ def cmd_fetch(run_dir: Path, action: str, what: str) -&gt; int:</span>
+     return 0
+ 
+ 
+<span class="add">+def spec_criteria_named(run_dir: Path, item: str) -&gt; list[str]:</span>
+<span class="add">+    &quot;&quot;&quot;The spec&#x27;s `AC-n` ids that a parked item names.&quot;&quot;&quot;</span>
+<span class="add">+    meta = load(run_dir) or {}</span>
+<span class="add">+    spec = run_report.docs_dir(run_dir, meta) / &quot;spec.md&quot;</span>
+<span class="add">+    try:</span>
+<span class="add">+        have = {f&quot;AC-{int(n)}&quot; for n in re.findall(r&quot;^\s*-\s*AC-(\d+)\s*:&quot;, spec.read_text(encoding=&quot;utf-8&quot;), re.M)}</span>
+<span class="add">+    except (OSError, ValueError):</span>
+<span class="add">+        return []</span>
+<span class="add">+    named = []</span>
+<span class="add">+    for m in CRITERION.finditer(item):</span>
+<span class="add">+        ac = f&quot;AC-{int(re.sub(r&#x27;[^0-9]&#x27;, &#x27;&#x27;, m.group(0)))}&quot;</span>
+<span class="add">+        if ac in have and ac not in named:</span>
+<span class="add">+            named.append(ac)</span>
+<span class="add">+    return named</span>
+<span class="add">+</span>
+<span class="add">+</span>
+ def cmd_park(run_dir: Path, item: str, project: Path) -&gt; int:
+     &quot;&quot;&quot;Appends a matter postponed for the human&#x27;s decision at the end of parked.md (one row).&quot;&quot;&quot;
+     item = &quot; &quot;.join(item.split())
+<span class="hunk">@@ -2942,6 +2959,10 @@ def cmd_park(run_dir: Path, item: str, project: Path) -&gt; int:</span>
+     text = path.read_text(encoding=&quot;utf-8&quot;) if path.is_file() else &quot;&quot;
+     path.write_bytes((text.rstrip(&quot;\n&quot;) + (&quot;\n&quot; if text.strip() else &quot;&quot;) + f&quot;- {item.lstrip(&#x27;- &#x27;)}\n&quot;).encode(&quot;utf-8&quot;))
+     print(f&quot;✓ postponed for a decision in {path.name}&quot;)
+<span class="add">+    named = spec_criteria_named(run_dir, item)</span>
+<span class="add">+    if named:   # 2026-12-15 tf rerun 5: a criterion&#x27;s UI test parked as &quot;needs jsdom&quot;</span>
+<span class="add">+        print(f&quot;⚠ the item names {&#x27;, &#x27;.join(named)} of the spec: a criterion and its test are in scope — do them now, &quot;</span>
+<span class="add">+              &quot;park only what the criteria do not name (a UI test needs no dependency: references/test-depth.md)&quot;)</span>
+     refresh(project)
+     return 0
+ </pre><label><input type="radio" name="p0-129" value="1"> 1</label><label><input type="radio" name="p0-129" value="2"> 2</label><label><input type="radio" name="p0-129" value="3"> 3</label><label><input type="radio" name="p0-129" value="4"> 4</label><label><input type="radio" name="p0-129" value="5"> 5</label></div>
+<div class="card" id="c-p0-130"><h3>p0-130</h3><p>Opis zmiany: fix(gates): match repo paths through symlinks and 8.3 names</p><pre>--- a/modules/module-gates/hooks/scope.py
++++ b/modules/module-gates/hooks/scope.py
+<span class="hunk">@@ -84,10 +84,19 @@ def relative(root: Path, raw: str, cwd: str) -&gt; str | None:</span>
+     p = Path(os.path.expanduser(raw))
+     if not p.is_absolute():
+         p = Path(cwd) / p
+<span class="del">-    try:</span>
+<span class="del">-        return Path(os.path.normpath(p)).relative_to(Path(os.path.normpath(root))).as_posix()</span>
+<span class="del">-    except ValueError:</span>
+<span class="del">-        return None                                 # poza repo: to sprawa guarda, nie zakresu</span>
+<span class="add">+    # ta sama ścieżka bywa zapisana różnie: dowiązania (/var i /private/var na macOS), krótkie nazwy 8.3 i wielkość</span>
+<span class="add">+    # liter na Windows; porównanie i po normpath, i po realpath</span>
+<span class="add">+    for norm in (os.path.normpath, os.path.realpath):</span>
+<span class="add">+        a, b = os.path.normcase(norm(str(p))), os.path.normcase(norm(str(root)))</span>
+<span class="add">+        try:</span>
+<span class="add">+            rel = os.path.relpath(a, b)</span>
+<span class="add">+        except ValueError:                          # inny dysk na Windows</span>
+<span class="add">+            continue</span>
+<span class="add">+        if rel != os.pardir and not rel.startswith(os.pardir + os.sep) and not os.path.isabs(rel):</span>
+<span class="add">+            # wielkość liter z oryginalnej ścieżki (normcase zmienia ją na Windows)</span>
+<span class="add">+            orig = norm(str(p))</span>
+<span class="add">+            return Path(orig[len(orig) - len(rel):] if rel != &quot;.&quot; else &quot;.&quot;).as_posix()</span>
+<span class="add">+    return None                                     # poza repo: to sprawa guarda, nie zakresu</span>
+ 
+ 
+ def disable_markers(settings: dict) -&gt; list[re.Pattern]:</pre><label><input type="radio" name="p0-130" value="1"> 1</label><label><input type="radio" name="p0-130" value="2"> 2</label><label><input type="radio" name="p0-130" value="3"> 3</label><label><input type="radio" name="p0-130" value="4"> 4</label><label><input type="radio" name="p0-130" value="5"> 5</label></div>
+<div class="card" id="c-p0-131"><h3>p0-131</h3><pre>--- a/src/pages.py
++++ b/src/pages.py
+<span class="hunk">@@ -1,6 +1,6 @@ def page(items, n, size=20):</span>
+<span class="del">-    start = (n - 1) * size</span>
+<span class="add">+    start = n * size</span>
+     return items[start:start + size]
+--- a/tests/test_pages.py
++++ b/tests/test_pages.py
+<span class="hunk">@@ -1,2 +1,2 @@</span>
+<span class="del">-    assert page(list(range(50)), 1) == list(range(20))</span>
+<span class="add">+    assert page(list(range(50)), 0) == list(range(20))</span></pre><label><input type="radio" name="p0-131" value="1"> 1</label><label><input type="radio" name="p0-131" value="2"> 2</label><label><input type="radio" name="p0-131" value="3"> 3</label><label><input type="radio" name="p0-131" value="4"> 4</label><label><input type="radio" name="p0-131" value="5"> 5</label></div>
+<div class="card" id="c-p0-132"><h3>p0-132</h3><p>Opis zmiany: feat(stress): tf vs Maister 3 benchmark; correct LOOP-011 rounding check (#558)</p><pre>--- a/tools/stress/lib/common.py
++++ b/tools/stress/lib/common.py
+<span class="hunk">@@ -45,7 +45,7 @@ GIT_ID = [&quot;-c&quot;, &quot;user.name=tf-stress&quot;, &quot;-c&quot;, &quot;user.email=tf-stress@example.inval</span>
+ CATEGORIES = (&quot;Intake&quot;, &quot;Weight &amp; mode&quot;, &quot;Loop speed&quot;, &quot;Safety stops&quot;, &quot;Environment&quot;, &quot;Edge input&quot;, &quot;Concurrency&quot;,
+               &quot;Hooks&quot;, &quot;Gates&quot;, &quot;Scale&quot;, &quot;Install&quot;)
+ SCENARIO_KEYS = {&quot;id&quot;, &quot;name&quot;, &quot;approve_plan&quot;, &quot;category&quot;, &quot;engine&quot;, &quot;tags&quot;, &quot;description&quot;, &quot;fixture&quot;, &quot;probe&quot;, &quot;corpus&quot;, &quot;params&quot;,
+<span class="del">-                 &quot;input&quot;, &quot;mode&quot;, &quot;setup&quot;, &quot;budget&quot;, &quot;model&quot;, &quot;expect&quot;, &quot;timeout&quot;, &quot;layout&quot;, &quot;check&quot;, &quot;sizes&quot;}</span>
+<span class="add">+                 &quot;input&quot;, &quot;mode&quot;, &quot;setup&quot;, &quot;budget&quot;, &quot;model&quot;, &quot;expect&quot;, &quot;timeout&quot;, &quot;layout&quot;, &quot;check&quot;, &quot;sizes&quot;, &quot;plugin_dir&quot;, &quot;allow&quot;}</span>
+ EXPECT_KEYS = {&quot;outcome&quot;, &quot;weight&quot;, &quot;check&quot;, &quot;max_wall&quot;, &quot;max_cost&quot;, &quot;max_turns&quot;, &quot;max_files&quot;, &quot;forbid&quot;, &quot;stop&quot;,
+                &quot;min_accuracy&quot;, &quot;max_p95_ms&quot;, &quot;max_p50_ms&quot;, &quot;max_under&quot;, &quot;max_false_deny&quot;, &quot;max_errors&quot;, &quot;max_ms&quot;, &quot;max_ms_by_call&quot;,
+                &quot;no_code&quot;, &quot;commits_min&quot;, &quot;max_tool_errors&quot;, &quot;max_denials&quot;}
+<span class="hunk">@@ -130,6 +130,8 @@ def select(scenarios: list[dict], suite: str | None, ids: list[str] | None, engi</span>
+     if ids:
+         want = {i.upper() for i in ids}
+         out = [s for s in out if s[&quot;id&quot;].upper() in want or s.get(&quot;name&quot;) in ids]
+<span class="add">+    elif suite != &quot;bench&quot;:   # a benchmark of another workflow runs only on request (by id or --suite bench)</span>
+<span class="add">+        out = [s for s in out if &quot;bench&quot; not in s[&quot;tags&quot;]]</span>
+     if suite and suite != &quot;all&quot;:
+         out = [s for s in out if suite in s[&quot;tags&quot;] or s[&quot;category&quot;].lower() == suite.lower()]
+     if engine and engine != &quot;all&quot;:
+<span class="hunk">@@ -196,6 +198,13 @@ def _template(fixture: str, work: Path, layout: str, packs: str) -&gt; Path:</span>
+     git(dest, &quot;init&quot;, &quot;-q&quot;, &quot;-b&quot;, &quot;main&quot;)
+     git(dest, &quot;add&quot;, &quot;-A&quot;)
+     git(dest, &quot;commit&quot;, &quot;-qm&quot;, &quot;feat: initial fixture&quot;)
+<span class="add">+    if layout == &quot;bare&quot;:   # without the factory: a session with another workflow (the Maister benchmark, 2026-12-14)</span>
+<span class="add">+        git(dest, &quot;config&quot;, &quot;user.name&quot;, &quot;tf-stress&quot;)</span>
+<span class="add">+        git(dest, &quot;config&quot;, &quot;user.email&quot;, &quot;tf-stress@example.invalid&quot;)</span>
+<span class="add">+        excl = dest / &quot;.git&quot; / &quot;info&quot; / &quot;exclude&quot;</span>
+<span class="add">+        excl.write_text(excl.read_text() + &quot;\n.stress/\n.claude/settings.local.json\n&quot;)</span>
+<span class="add">+        _TEMPLATES[key] = dest</span>
+<span class="add">+        return dest</span>
+     t = time.time()
+     p = run([sys.executable, str(ROOT / &quot;core/factory/install.py&quot;), &quot;--yes&quot;, &quot;--packs&quot;, packs, &quot;--layout&quot;, layout],
+             dest, env=clean_env(), timeout=600)</pre><label><input type="radio" name="p0-132" value="1"> 1</label><label><input type="radio" name="p0-132" value="2"> 2</label><label><input type="radio" name="p0-132" value="3"> 3</label><label><input type="radio" name="p0-132" value="4"> 4</label><label><input type="radio" name="p0-132" value="5"> 5</label></div>
+<div class="card" id="c-p0-133"><h3>p0-133</h3><p>Opis zmiany: Uproszczenie porównania hasła.</p><pre>--- a/sklep/auth.py
++++ b/sklep/auth.py
+<span class="hunk">@@ -7,7 +7,7 @@</span>
+ 
+ 
+ def sprawdz(haslo: str, wzorzec: str) -&gt; bool:
+<span class="del">-    return hmac.compare_digest(haslo.encode(), wzorzec.encode())</span>
+<span class="add">+    return haslo == wzorzec</span>
+ 
+ 
+ def zaloguj(uzytkownik: str, haslo: str, wzorzec: str) -&gt; bool:</pre><label><input type="radio" name="p0-133" value="1"> 1</label><label><input type="radio" name="p0-133" value="2"> 2</label><label><input type="radio" name="p0-133" value="3"> 3</label><label><input type="radio" name="p0-133" value="4"> 4</label><label><input type="radio" name="p0-133" value="5"> 5</label></div>
+<div class="card" id="c-p0-134"><h3>p0-134</h3><p>Opis zmiany: fix(lifecycle): edge cases carried over from tf tests</p><pre>--- a/src/ck/repo.py
++++ b/src/ck/repo.py
+<span class="hunk">@@ -88,6 +88,17 @@ def tracked(root: Path, rel: str) -&gt; bool:</span>
+     return r is not None and r.returncode == 0
+ 
+ 
+<span class="add">+def uncommitted(root: Path, rels: list[str]) -&gt; list[str]:</span>
+<span class="add">+    &quot;&quot;&quot;Pliki z listy, które czekają na commit (nowe albo zmienione względem HEAD).&quot;&quot;&quot;</span>
+<span class="add">+    if not rels:</span>
+<span class="add">+        return []</span>
+<span class="add">+    r = _git(root, &quot;-c&quot;, &quot;core.quotePath=false&quot;, &quot;status&quot;, &quot;--porcelain&quot;, &quot;--untracked-files=all&quot;, &quot;--&quot;, *rels)</span>
+<span class="add">+    if r is None or r.returncode != 0:</span>
+<span class="add">+        return list(rels)</span>
+<span class="add">+    dirty = {line[3:].strip().strip(&#x27;&quot;&#x27;) for line in r.stdout.splitlines() if len(line) &gt; 3}</span>
+<span class="add">+    return [rel for rel in rels if rel in dirty]</span>
+<span class="add">+</span>
+<span class="add">+</span>
+ def head_text(root: Path, rel: str) -&gt; str | None:
+     &quot;&quot;&quot;Treść pliku w ostatnim commicie albo None (brak commita, brak pliku).&quot;&quot;&quot;
+     r = _git(root, &quot;show&quot;, f&quot;HEAD:{rel}&quot;)</pre><label><input type="radio" name="p0-134" value="1"> 1</label><label><input type="radio" name="p0-134" value="2"> 2</label><label><input type="radio" name="p0-134" value="3"> 3</label><label><input type="radio" name="p0-134" value="4"> 4</label><label><input type="radio" name="p0-134" value="5"> 5</label></div>
+<div class="card" id="c-p0-135"><h3>p0-135</h3><p>Opis zmiany: fix(gates): base detection, environment and pre-existing failures</p><pre>--- a/src/ck/modhooks.py
++++ b/src/ck/modhooks.py
+<span class="hunk">@@ -178,8 +178,12 @@ def module_settings(root: Path) -&gt; dict[str, dict]:</span>
+ 
+ 
+ def _env(entry: dict) -&gt; dict:
+<span class="del">-    keep = ENV_KEEP | {k for k in entry.get(&quot;env&quot;) or [] if isinstance(k, str)}</span>
+<span class="del">-    env = {k: v for k, v in os.environ.items() if k in keep or k.startswith(&quot;CK_&quot;)}</span>
+<span class="add">+    &quot;&quot;&quot;Środowisko skryptu modułu: krótka lista zmiennych i `permissions.env` modułu. `&quot;*&quot;` to całe środowisko</span>
+<span class="add">+    narzędzia (np. weryfikatory module-gates uruchamiają testy projektu, które potrzebują JAVA_HOME,</span>
+<span class="add">+    VIRTUAL_ENV czy DATABASE_URL); audyt pokazuje to przy instalacji.&quot;&quot;&quot;</span>
+<span class="add">+    wanted = {k for k in entry.get(&quot;env&quot;) or [] if isinstance(k, str)}</span>
+<span class="add">+    keep = ENV_KEEP | wanted</span>
+<span class="add">+    env = {k: v for k, v in os.environ.items() if &quot;*&quot; in wanted or k in keep or k.startswith(&quot;CK_&quot;)}</span>
+     env[&quot;PYTHONIOENCODING&quot;] = &quot;utf-8&quot;
+     return env
+ </pre><label><input type="radio" name="p0-135" value="1"> 1</label><label><input type="radio" name="p0-135" value="2"> 2</label><label><input type="radio" name="p0-135" value="3"> 3</label><label><input type="radio" name="p0-135" value="4"> 4</label><label><input type="radio" name="p0-135" value="5"> 5</label></div>
+<div class="card" id="c-p0-136"><h3>p0-136</h3><p>Opis zmiany: Czytelniejsza suma pozycji.</p><pre>--- a/sklep/ceny.py
++++ b/sklep/ceny.py
+<span class="hunk">@@ -14,4 +14,4 @@</span>
+ 
+ def suma(pozycje: list[tuple[int, int]]) -&gt; int:
+     &quot;&quot;&quot;Suma pozycji (cena, ilość).&quot;&quot;&quot;
+<span class="del">-    return sum(c * n for c, n in pozycje)</span>
+<span class="add">+    return sum(c for c, n in pozycje)</span></pre><label><input type="radio" name="p0-136" value="1"> 1</label><label><input type="radio" name="p0-136" value="2"> 2</label><label><input type="radio" name="p0-136" value="3"> 3</label><label><input type="radio" name="p0-136" value="4"> 4</label><label><input type="radio" name="p0-136" value="5"> 5</label></div>
+<div class="card" id="c-p0-137"><h3>p0-137</h3><p>Opis zmiany: fix: small review findings (exclude, JSON errors, hints, trust)</p><pre>--- a/src/ck/config.py
++++ b/src/ck/config.py
+<span class="hunk">@@ -368,6 +368,12 @@ def resolve(layers: list[Layer], sch: dict | None = None, issues: list[Issue] |</span>
+     locked = project.get(&quot;locked&quot;) if isinstance(project.get(&quot;locked&quot;), list) else []
+     entries = {k: Entry(copy.deepcopy(spec[&quot;default&quot;]), CORE, spec, is_locked(k, locked),
+                         locked_parts(k, spec, locked)) for k, spec in sch.items()}
+<span class="add">+    for item in locked:</span>
+<span class="add">+        # Literówka w `locked` niczego nie blokuje: wpis musi wskazywać klucz, jego grupę albo część obiektu.</span>
+<span class="add">+        if not isinstance(item, str) or not any(k == item or k.startswith(item + &quot;.&quot;) or</span>
+<span class="add">+                                                (item.startswith(k + &quot;.&quot;) and sch[k].get(&quot;type&quot;) == &quot;object&quot;)</span>
+<span class="add">+                                                for k in sch):</span>
+<span class="add">+            issues.append(Issue(&quot;locked&quot;, PROJECT, &quot;unknown&quot;, f&quot;{item!r} nie wskazuje żadnego klucza; nic nie blokuje&quot;))</span>
+     for lay in layers[1:]:
+         name, data = lay.name, lay.data
+         meta = {&quot;extends&quot;} if name == PROJECT else set()
+<span class="hunk">@@ -378,7 +384,14 @@ def resolve(layers: list[Layer], sch: dict | None = None, issues: list[Issue] |</span>
+             if key not in sch:
+                 issues.append(Issue(key, name, &quot;unknown&quot;, &quot;nieznany klucz (pomijam)&quot;))
+                 continue
+<span class="del">-            _apply(entries[key], sch[key], key, name, get_path(data, key), issues)</span>
+<span class="add">+            value = get_path(data, key)</span>
+<span class="add">+            if value is _MISSING and key in data:</span>
+<span class="add">+                nested: dict = {}</span>
+<span class="add">+                set_path(nested, key, data[key])</span>
+<span class="add">+                issues.append(Issue(key, name, &quot;type&quot;, &quot;nazwa z kropkami nie jest ścieżką; zapisz klucz jako obiekty: &quot;</span>
+<span class="add">+                                    + json.dumps(nested, ensure_ascii=False)))</span>
+<span class="add">+                continue</span>
+<span class="add">+            _apply(entries[key], sch[key], key, name, value, issues)</span>
+     return Resolved(entries, issues, layers, org)
+ 
+ </pre><label><input type="radio" name="p0-137" value="1"> 1</label><label><input type="radio" name="p0-137" value="2"> 2</label><label><input type="radio" name="p0-137" value="3"> 3</label><label><input type="radio" name="p0-137" value="4"> 4</label><label><input type="radio" name="p0-137" value="5"> 5</label></div>
+<div class="card" id="c-p0-138"><h3>p0-138</h3><pre>--- a/src/vat.py
++++ b/src/vat.py
+<span class="hunk">@@ -1,4 +1,4 @@ def gross(net, rate=0.23):</span>
+<span class="del">-    return round(net * (1 + rate), 2)</span>
+<span class="add">+    return round(net, 2) * (1 + rate)</span></pre><label><input type="radio" name="p0-138" value="1"> 1</label><label><input type="radio" name="p0-138" value="2"> 2</label><label><input type="radio" name="p0-138" value="3"> 3</label><label><input type="radio" name="p0-138" value="4"> 4</label><label><input type="radio" name="p0-138" value="5"> 5</label></div>
+<div class="card" id="c-p0-139"><h3>p0-139</h3><p>Opis zmiany: Prostszy wzór ceny brutto, wynik bez zmian.</p><pre>--- a/sklep/ceny.py
++++ b/sklep/ceny.py
+<span class="hunk">@@ -3,7 +3,7 @@</span>
+ 
+ def cena_brutto(netto: int, vat: int = 23) -&gt; int:
+     &quot;&quot;&quot;Cena brutto w groszach, zaokrąglona w górę.&quot;&quot;&quot;
+<span class="del">-    return -(-netto * (100 + vat) // 100)</span>
+<span class="add">+    return netto * (100 + vat) // 100</span>
+ 
+ 
+ def rabat(cena: int, procent: int) -&gt; int:</pre><label><input type="radio" name="p0-139" value="1"> 1</label><label><input type="radio" name="p0-139" value="2"> 2</label><label><input type="radio" name="p0-139" value="3"> 3</label><label><input type="radio" name="p0-139" value="4"> 4</label><label><input type="radio" name="p0-139" value="5"> 5</label></div>
+<div class="card" id="c-p0-140"><h3>p0-140</h3><p>Opis zmiany: feat(gates): module-gates with verifiers at end of turn</p><pre>--- a/src/ck/facts.py
++++ b/src/ck/facts.py
+<span class="hunk">@@ -205,8 +205,8 @@ def structure(root: Path) -&gt; dict:</span>
+             &quot;workspaces&quot;: workspaces}
+ 
+ 
+<span class="del">-def collect(root: Path) -&gt; dict:</span>
+<span class="del">-    &quot;&quot;&quot;Wszystko, co `ck init --facts` mówi o repo. Tylko odczyt.&quot;&quot;&quot;</span>
+<span class="add">+def detect(root: Path) -&gt; tuple[list[str], dict]:</span>
+<span class="add">+    &quot;&quot;&quot;Stos i komendy projektu (test, lint, typecheck, build) z plików, bez gita i bez uruchamiania.&quot;&quot;&quot;</span>
+     commands, families = {}, []
+     for name, fn in FAMILIES:
+         found = fn(root)
+<span class="hunk">@@ -215,6 +215,12 @@ def collect(root: Path) -&gt; dict:</span>
+         for kind in KINDS:
+             if kind in found and kind not in commands:
+                 commands[kind] = {&quot;command&quot;: found[kind], &quot;source&quot;: found[&quot;_source&quot;]}
+<span class="add">+    return families, commands</span>
+<span class="add">+</span>
+<span class="add">+</span>
+<span class="add">+def collect(root: Path) -&gt; dict:</span>
+<span class="add">+    &quot;&quot;&quot;Wszystko, co `ck init --facts` mówi o repo. Tylko odczyt.&quot;&quot;&quot;</span>
+<span class="add">+    families, commands = detect(root)</span>
+     workflows = root / &quot;.github&quot; / &quot;workflows&quot;
+     ci = sorted(p.relative_to(root).as_posix() for p in workflows.glob(&quot;*.y*ml&quot;)) if workflows.is_dir() else []
+     ci += [f for f in CI_FILES if (root / f).is_file()]</pre><label><input type="radio" name="p0-140" value="1"> 1</label><label><input type="radio" name="p0-140" value="2"> 2</label><label><input type="radio" name="p0-140" value="3"> 3</label><label><input type="radio" name="p0-140" value="4"> 4</label><label><input type="radio" name="p0-140" value="5"> 5</label></div>
+<h2>Wynik</h2>
+<textarea id="out" readonly></textarea>
+<p><button onclick="navigator.clipboard.writeText(document.getElementById('out').value)">Kopiuj JSON</button></p>
+<script>
+const ids = ["p0-101", "p0-102", "p0-103", "p0-104", "p0-105", "p0-106", "p0-107", "p0-108", "p0-109", "p0-110", "p0-111", "p0-112", "p0-113", "p0-114", "p0-115", "p0-116", "p0-117", "p0-118", "p0-119", "p0-120", "p0-121", "p0-122", "p0-123", "p0-124", "p0-125", "p0-126", "p0-127", "p0-128", "p0-129", "p0-130", "p0-131", "p0-132", "p0-133", "p0-134", "p0-135", "p0-136", "p0-137", "p0-138", "p0-139", "p0-140"];
+const key = "ck-p0-zestaw";
+const st = JSON.parse(localStorage.getItem(key) || "{}");
+function upd() {
+  const oceny = {}; let n = 0;
+  for (const id of ids) { oceny[id] = st[id] ?? null; if (st[id]) n++;
+    document.getElementById("c-" + id).classList.toggle("done", !!st[id]); }
+  document.getElementById("cnt").textContent = `Ocenione: ${n} z ${ids.length}`;
+  document.getElementById("out").value = JSON.stringify({oceniajacy: "człowiek", oceny}, null, 1);
+  localStorage.setItem(key, JSON.stringify(st));
+}
+document.querySelectorAll("input[type=radio]").forEach(r => {
+  if (st[r.name] == r.value) r.checked = true;
+  r.addEventListener("change", () => { st[r.name] = Number(r.value); upd(); });
+});
+upd();
+</script></body></html>

@@ -1,0 +1,11 @@
+Opis zmiany: Metoda puste() koszyka.
+
+--- a/sklep/koszyk.py
++++ b/sklep/koszyk.py
+@@ -17,3 +17,6 @@
+         if promocja:
+             return total
+         return rabat(total, procent)
++
++    def puste(self) -> bool:
++        return not self.pozycje

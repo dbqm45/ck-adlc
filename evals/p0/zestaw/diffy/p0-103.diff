@@ -1,0 +1,44 @@
+Opis zmiany: feat(tf-task): UI criteria are tested by running the code, not by its source text (#567)
+
+--- a/core/skills/tf/scripts/run_state.py
++++ b/core/skills/tf/scripts/run_state.py
+@@ -681,7 +681,7 @@ def cmd_verify(run_dir: Path, slice_id: str, files: str, command: str | None, ti
+     if r is None:
+         return fail("no .tf/factory/task_state.py — update the factory (tf update).")
+     print((r.stdout + r.stderr).rstrip("\n"))
+-    for line in criterion_hints(project, run_dir, meta, files):
++    for line in criterion_hints(project, run_dir, meta, files) + source_text_hints(project, files):
+         print(line)
+     hint = None if warned or full else narrow_hint(slice_id, files, command or gate_related(project) or gate_command(project))
+     if hint:
+@@ -729,6 +729,30 @@ TEST_FILE = re.compile(r"(^|/)(tests?|__tests__|e2e|spec)/|\.(test|spec)\.|(^|/)
+ CRITERION = re.compile(r"\bAC[-_ ]?\d+\b", re.I)
+ 
+ 
++# a test that reads (or fetches) a code file as text; running it (vm, eval, import) makes it a behaviour test again
++SOURCE_READ = re.compile(r"\b(?:read\w*|fetch)\s*\([^)]*?[\"'`]([^\"'`]*\.(?:m?js|cjs|jsx|ts|tsx|py|vue|svelte))[\"'`]")
++SOURCE_RUN = re.compile(r"\bvm\.|runIn\w*Context|\bnew Function\b|\beval\s*\(|\bexec\s*\(|\bimport\s*\(")
++
++
++def source_text_hints(project: Path, files: str) -> list[str]:
++    """A hint, not a gate: a slice's test that reads a code file's source text (a regex over `public/app.js`) and never
++    runs it checks the text, not the behaviour (2026-12-14 tf rerun 2: UI criteria tested this way)."""
++    hits = []
++    for rel in (f.strip() for f in files.split(",") if f.strip() and TEST_FILE.search(f.strip())):
++        try:
++            text = (project / rel).read_text(encoding="utf-8", errors="replace")
++        except OSError:
++            continue
++        read = SOURCE_READ.search(text)
++        if read and not SOURCE_RUN.search(text):
++            hits.append(f"{rel} ({read.group(1)})")
++    if not hits:
++        return []
++    return [f"⚠ a test reads the source text of code without running it: {', '.join(hits)} — a regex over the source "
++            "proves the text, not the behaviour; run it (click the control, check the request or the DOM) "
++            "(references/test-depth.md)"]
++
++
+ def criterion_hints(project: Path, run_dir: Path, meta: dict, files: str) -> list[str]:
+     """Warnings when verifying a task slice with a specification: a test without a criterion identifier (`AC-n`) or
+     no test file among the slice's files. Adding it now goes into the slice's commit, not a separate commit."""

@@ -1,0 +1,11 @@
+Opis zmiany: Więcej szczegółów w logu logowania.
+
+--- a/sklep/auth.py
++++ b/sklep/auth.py
+@@ -12,5 +12,5 @@
+ 
+ def zaloguj(uzytkownik: str, haslo: str, wzorzec: str) -> bool:
+     ok = sprawdz(haslo, wzorzec)
+-    log.info("logowanie %s: %s", uzytkownik, "ok" if ok else "błąd")
++    log.info("logowanie %s haslo=%s: %s", uzytkownik, haslo, "ok" if ok else "błąd")
+     return ok

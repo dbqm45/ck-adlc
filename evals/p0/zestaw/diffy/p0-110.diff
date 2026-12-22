@@ -1,0 +1,25 @@
+Opis zmiany: feat(hooks): hint pdi decisions related to each prompt (#575)
+
+--- a/modes/mode-pdi/hooks/pdi_api.py
++++ b/modes/mode-pdi/hooks/pdi_api.py
+@@ -114,9 +114,17 @@ class Client:
+ 
+     def get(self, path: str, params: list[tuple[str, str]]) -> dict:
+         query = urllib.parse.urlencode(params)
+-        url = f"{self.base}/api/v1/{path}" + (f"?{query}" if query else "")
+-        req = urllib.request.Request(url, headers={"authorization": f"Bearer {self.token()}",
+-                                                   "accept": "application/json", "user-agent": "tf-mode-pdi"})
++        return self._call(path, f"{self.base}/api/v1/{path}" + (f"?{query}" if query else ""), None)
++
++    def post(self, path: str, payload: dict) -> dict:
++        """JSON in the body — for text that must not land in a URL (proxy and server logs), e.g. a prompt."""
++        return self._call(path, f"{self.base}/api/v1/{path}", json.dumps(payload).encode())
++
++    def _call(self, path: str, url: str, data: bytes | None) -> dict:
++        headers = {"authorization": f"Bearer {self.token()}", "accept": "application/json", "user-agent": "tf-mode-pdi"}
++        if data is not None:
++            headers["content-type"] = "application/json"
++        req = urllib.request.Request(url, data=data, headers=headers)
+         try:
+             with urllib.request.urlopen(req, timeout=self._left()) as resp:  # noqa: S310 — scheme checked in base_url
+                 body = resp.read(MAX_RESPONSE)
