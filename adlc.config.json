@@ -26,5 +26,12 @@
         ".github/workflows/**"
       ]
     }
+  },
+  "paths": {
+    "quick": {
+      "ignore": [
+        "adlc.lock.json"
+      ]
+    }
   }
 }

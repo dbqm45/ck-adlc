@@ -21,6 +21,7 @@ Etap 5, rekomendacja R14. Wszystko zostaje w repo użytkownika: nic nie jest wys
 | odmowy przed narzędziem | rekordy `pre-tool` według rodzaju (`scope`, `merge`, `tests`, `feature-gate`, `feature-approve`, `bug-order`) |
 | czas hooków przy końcu tury | mediana `ms` rekordów `stop` |
 | przydziały routera, rozpoczęte zadania, deeskalacje | `route`, `start` (deeskalacja: start lżejszej ścieżki niż przydział routera w ciągu godziny) |
+| porzucone zadania | `abandon` (`paths.py clear` albo `start --replace` na niezakończonym zadaniu); porzucone zadanie nie wchodzi do pary głównej |
 | eskalacje ścieżki | szybka zmiana przekroczyła limity (`quick-limit`) |
 | konflikty specyfikacji, czekanie na bramce | `spec-review` z `conflict`; od recenzji `ok` do `approve` (feature) albo od `repro` do `verify` (bug), mediana w minutach |
 | recenzje i weta recenzenta | `/ck:review` zapisuje werdykt (`scope.py review --verdict ok|important`) |

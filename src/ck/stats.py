@@ -55,7 +55,7 @@ def _median(xs: list) -> float | None:
 
 def _bucket() -> dict:
     return {"turns": 0, "pass": 0, "block": 0, "escalate": 0, "errors": 0, "rounds": 0, "stop_ms": [],
-            "blocks": {}, "escalations": {}, "pre_tool": {}, "routed": 0, "started": 0, "deescalated": 0,
+            "blocks": {}, "escalations": {}, "pre_tool": {}, "routed": 0, "started": 0, "abandoned": 0, "deescalated": 0,
             "path_escalated": 0, "spec_conflicts": 0, "reviews": 0, "review_vetoes": 0, "handoffs": 0,
             "gate_wait_min": [], "tasks": []}
 
@@ -123,6 +123,11 @@ def summarize(records: list[dict]) -> dict:
                 b(path)["gate_wait_min"].append((r.get("t", 0) - reviewed.pop(labels["task"])) / 60)
             elif action == "handoff":
                 b(path)["handoffs"] += 1
+            elif action == "abandon":
+                x = b(path)
+                x["abandoned"] += 1
+                task = labels.get("task")
+                x["tasks"] = [t for t in x["tasks"] if t["task"] != task]   # porzucone nie liczy się do pary
             elif action == "review":
                 x = b(path)
                 x["reviews"] += 1
@@ -200,7 +205,7 @@ def collect(root: Path, days: int | None = None) -> dict:
             "errors": x["errors"], "verifierRounds": x["rounds"],
             "roundsPerTurnEnd": round(x["block"] / ends, 2) if ends else None,
             "stopMsMedian": _median(x["stop_ms"]), "blocks": x["blocks"], "escalations": x["escalations"],
-            "preTool": x["pre_tool"], "routed": x["routed"], "started": x["started"],
+            "preTool": x["pre_tool"], "routed": x["routed"], "started": x["started"], "abandoned": x["abandoned"],
             "deescalated": x["deescalated"], "pathEscalated": x["path_escalated"],
             "specConflicts": x["spec_conflicts"], "reviews": x["reviews"], "reviewVetoes": x["review_vetoes"],
             "handoffs": x["handoffs"], "gateWaitMinMedian": _median(x["gate_wait_min"]),
@@ -235,7 +240,7 @@ def render(data: dict) -> list[str]:
         if x["preTool"]:
             out.append(f"  odmowy przed narzędziem: {_kinds(x['preTool'])}")
         if x["started"] or x["routed"]:
-            out.append(f"  zadania: rozpoczęte {x['started']}, przydziały routera {x['routed']}, deeskalacje "
+            out.append(f"  zadania: rozpoczęte {x['started']}, porzucone {x['abandoned']}, przydziały routera {x['routed']}, deeskalacje "
                        f"{x['deescalated']}, eskalacje ścieżki {x['pathEscalated']}, przekazania {x['handoffs']}")
         if x["specConflicts"] or x["gateWaitMinMedian"] is not None:
             out.append(f"  bramka: konflikty specyfikacji {x['specConflicts']}"

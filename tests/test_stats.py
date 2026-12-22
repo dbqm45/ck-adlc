@@ -62,6 +62,9 @@ class StatsTest(unittest.TestCase):
             {"t": t + 201, "event": "stop", "result": "escalate", "kind": "quick-limit", "ms": 50,
              "labels": {"path": "quick"}},
             {"t": t + 300, "event": "stop", "result": "pass", "ms": 10},
+            {"t": t + 400, "event": "module", "action": "start", "labels": {"path": "quick", "task": "docs/ck/zadania/c.md"}},
+            {"t": t + 401, "event": "module", "action": "abandon", "how": "clear",
+             "labels": {"path": "quick", "task": "docs/ck/zadania/c.md"}},
         )
         data = stats.collect(self.root)
         bug, quick = data["paths"]["bug"], data["paths"]["quick"]
@@ -79,6 +82,9 @@ class StatsTest(unittest.TestCase):
         self.assertIn("rundy weryfikatorów: 2", text)
         self.assertIn("deeskalacje 1", text)
         self.assertIn("z uwagami Important 1", text)
+        self.assertEqual((quick["started"], quick["abandoned"]), (2, 1))
+        self.assertEqual(quick["pair"]["tasks"], 1)                      # porzucone c.md poza parą główną
+        self.assertIn("porzucone 1", text)
 
     def test_time_to_merge_and_followups(self):
         day = 86400

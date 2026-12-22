@@ -2,6 +2,12 @@
 
 All notable changes to ck-adlc. Format: Keep a Changelog; versions: SemVer.
 
+## [Unreleased]
+### Fixed
+- **paths:** (`module-paths` 0.3.1) błąd w samym teście (zgłoszenie `bug`, same pliki testów) router kieruje do szybkiej zmiany zamiast do ścieżki bug, która wymaga poprawki kodu; szybka zmiana ma `finish`; `clear` i `start --replace` zapisują porzucenie niezakończonego zadania; polskie „ł” zostaje w nazwie pliku zadania.
+- **core:** `ck info --stats` liczy porzucone zadania osobno i pomija je w parze głównej.
+- **tests:** testy na Windows: ścieżka z literą dysku w teście zapisów i dekodowanie wyjścia `ck` jako UTF-8.
+
 ## [0.9.0] — 2026-12-22
 Telemetria lokalna, para główna i płatne pomiary za zgodą (Etap 5).
 ### Added
