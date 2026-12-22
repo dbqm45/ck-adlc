@@ -3,6 +3,7 @@
 Moduł z `modules/module-gates` jest kopiowany do repo testowego i dodawany ścieżką. Projekt testowy to
 pakiet Pythona z testem unittest, więc `ck init --facts` wykrywa komendę testów sam."""
 
+import importlib.util
 import json
 import re
 import os
@@ -445,8 +446,12 @@ class VerifierConfigTest(GatesBase):
         self.assertIn("zmieniona konfiguracja weryfikatorów: pytest.ini", reason)
         self.assertIn("Moduł zgłasza sprawę do człowieka", reason)
         self.assertIsNone(self.stop(active=True))
-        # pytest.ini zmienia też komendę testów (python -m pytest), a odfiltrowane testy to kod 5: czerwono
-        self.assertIn("zakończył się kodem 5", self.stop())
+        # pytest.ini zmienia też komendę testów (python -m pytest): odfiltrowane testy to kod 5 (czerwono),
+        # a bez pytesta w środowisku to sprawa środowiska, raz do człowieka
+        if importlib.util.find_spec("pytest"):
+            self.assertIn("zakończył się kodem 5", self.stop())
+        else:
+            self.assertIn("No module named pytest", self.stop())
 
     def test_package_scripts_and_pyproject_sections(self):
         git(self.root, "checkout", "-q", self.main)
