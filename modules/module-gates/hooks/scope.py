@@ -84,10 +84,19 @@ def relative(root: Path, raw: str, cwd: str) -> str | None:
     p = Path(os.path.expanduser(raw))
     if not p.is_absolute():
         p = Path(cwd) / p
-    try:
-        return Path(os.path.normpath(p)).relative_to(Path(os.path.normpath(root))).as_posix()
-    except ValueError:
-        return None                                 # poza repo: to sprawa guarda, nie zakresu
+    # ta sama ścieżka bywa zapisana różnie: dowiązania (/var i /private/var na macOS), krótkie nazwy 8.3 i wielkość
+    # liter na Windows; porównanie i po normpath, i po realpath
+    for norm in (os.path.normpath, os.path.realpath):
+        a, b = os.path.normcase(norm(str(p))), os.path.normcase(norm(str(root)))
+        try:
+            rel = os.path.relpath(a, b)
+        except ValueError:                          # inny dysk na Windows
+            continue
+        if rel != os.pardir and not rel.startswith(os.pardir + os.sep) and not os.path.isabs(rel):
+            # wielkość liter z oryginalnej ścieżki (normcase zmienia ją na Windows)
+            orig = norm(str(p))
+            return Path(orig[len(orig) - len(rel):] if rel != "." else ".").as_posix()
+    return None                                     # poza repo: to sprawa guarda, nie zakresu
 
 
 def disable_markers(settings: dict) -> list[re.Pattern]:
