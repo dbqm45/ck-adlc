@@ -208,15 +208,16 @@ class PathsMeasuresTest(unittest.TestCase):
         self.assertEqual(e["fresh"]["false"], 1)
 
     def test_writes_read_from_each_tool(self):
-        repo = Path("/r")
+        repo = Path(tempfile.gettempdir()).resolve() / "r"      # bezwzględna także w Windows (z dyskiem)
+        r = str(repo)
         claude = json.dumps({"type": "assistant", "message": {"content": [
-            {"type": "tool_use", "name": "Write", "input": {"file_path": "/r/tests/t.py"}},
-            {"type": "tool_use", "name": "Edit", "input": {"file_path": "/r/a.py"}}]}})
+            {"type": "tool_use", "name": "Write", "input": {"file_path": str(repo / "tests" / "t.py")}},
+            {"type": "tool_use", "name": "Edit", "input": {"file_path": str(repo / "a.py")}}]}})
         self.assertEqual(self.m.writes("claude", claude, repo), ["tests/t.py", "a.py"])
-        gemini = json.dumps({"type": "tool_use", "tool_name": "write_file", "parameters": {"file_path": "/r/a.py"}})
+        gemini = json.dumps({"type": "tool_use", "tool_name": "write_file", "parameters": {"file_path": r + "/a.py"}})
         self.assertEqual(self.m.writes("gemini", gemini, repo), ["a.py"])
         codex = json.dumps({"type": "item.completed", "item": {"type": "file_change",
-                                                               "changes": [{"path": "/r/b.py", "kind": "add"}]}})
+                                                               "changes": [{"path": r + "/b.py", "kind": "add"}]}})
         self.assertEqual(self.m.writes("codex", codex, repo), ["b.py"])
 
     def test_hidden_tests_accept_good_and_reject_bad_code(self):
