@@ -230,7 +230,7 @@ def now() -> str:
 
 
 def slug(text: str) -> str:
-    s = unicodedata.normalize("NFKD", text).encode("ascii", "ignore").decode().lower()
+    s = unicodedata.normalize("NFKD", text.replace("ł", "l").replace("Ł", "L")).encode("ascii", "ignore").decode().lower()
     return re.sub(r"[^a-z0-9]+", "-", s).strip("-")[:48] or "zadanie"
 
 
@@ -255,6 +255,10 @@ def route(kind: str, unclear: bool, oracle: bool, paths: list[str], lines: int, 
         return {"path": "feature", "reason": f"zasięg wymaga specyfikacji i planu zatwierdzonych przez człowieka ({what})"}
     if unclear:
         return {"path": "ask", "reason": "nie da się napisać DoD bez pytań: zadaj jedno pytanie z rekomendacją"}
+    if kind == "bug" and paths and all(TEST_FILE.search(p) for p in paths) \
+            and len(paths) <= max_files and lines <= max_lines:
+        return {"path": "quick", "reason": "błąd w samym teście: ścieżka bug wymaga poprawki kodu, więc szybka "
+                                           "zmiana z DoD „test przechodzi i nadal sprawdza to samo”"}
     if kind == "bug":
         if oracle:
             return {"path": "bug", "reason": "błąd z wyrocznią: test repro, poprawka, ten sam test zielony"}
@@ -312,9 +316,11 @@ def cmd_start(args, root: Path) -> int:
     settings = settings_from_ck(root)
     old = load_state(root)
     if old and old.get("status") not in DONE and not args.replace:
-        print(f"Aktywne zadanie: {old['file']} ({old['path']}, status {old.get('status')}). Dokończ je albo "
-              f"podaj --replace.", file=sys.stderr)
+        print(f"Aktywne zadanie: {old['file']} ({old['path']}, status {old.get('status')}). Dokończ je "
+              f"(`finish`) albo podaj --replace.", file=sys.stderr)
         return 1
+    if old and old.get("status") not in DONE:
+        abandon(root, old, "replace")
     title = " ".join(args.title.split())
     if not title:
         print("podaj --title", file=sys.stderr)
@@ -440,7 +446,9 @@ def cmd_verify(args, root: Path) -> int:
     settings = settings_from_ck(root)
     counts, _ = changes(root, state["base"])
     if not code_files(counts, settings):
-        print("Test przechodzi, ale kod się nie zmienił: test repro mógł zostać zmieniony zamiast poprawki.",
+        print("Test przechodzi, ale kod się nie zmienił: test repro mógł zostać zmieniony zamiast poprawki. "
+              "Jeśli błąd jest w samym teście, to nie jest ścieżka bug: `clear`, potem `start quick` z DoD "
+              "„test przechodzi i nadal sprawdza to samo”.",
               file=sys.stderr)
         return 1
     state.update({"status": "verified", "verified": now()})
@@ -483,7 +491,38 @@ def cmd_status(args, root: Path) -> int:
     return 0
 
 
+def abandon(root: Path, state: dict, how: str) -> None:
+    """Zadanie porzucone przed końcem: zdarzenie dla telemetrii (nie liczy się do pary głównej)."""
+    event(root, "abandon", labels={"path": state.get("path", ""), "task": state.get("file", "")}, how=how,
+          status=str(state.get("status", "")))
+
+
+def cmd_finish(args, root: Path) -> int:
+    """finish: feature po implementacji (feature.py); quick po zmianie i weryfikatorach."""
+    state = load_state(root)
+    if state.get("path") != "quick":
+        return cmd_feature(args, root)
+    settings = settings_from_ck(root)
+    counts, _ = changes(root, state["base"])
+    if not [f for f in counts if not is_task_file(f, settings)]:
+        print("brak zmian względem bazy zadania (poza plikiem zadania)", file=sys.stderr)
+        return 1
+    state.update({"status": "done", "done": now()})
+    save_state(root, state)
+    path = root / state["file"]
+    try:
+        path.write_text(set_status(path.read_text(encoding="utf-8"), "done"), encoding="utf-8")
+    except OSError:
+        pass
+    event(root, "finish", labels={"path": "quick", "task": state["file"]})
+    print(f"Szybka zmiana zakończona. Dołącz {state['file']} do commita.")
+    return 0
+
+
 def cmd_clear(args, root: Path) -> int:
+    old = load_state(root)
+    if old and old.get("status") not in DONE:
+        abandon(root, old, "clear")
     try:
         state_file(root).unlink()
     except OSError:
@@ -665,7 +704,7 @@ def main(argv: list[str]) -> int:
     v.add_argument("--notes", default="")
     a = sub.add_parser("approve", help="feature: zatwierdzenie specyfikacji i planu (tylko człowiek)")
     a.add_argument("--despite-conflict", action="store_true", help="zatwierdź mimo konfliktu z domeną")
-    sub.add_parser("finish", help="feature: implementacja zakończona")
+    sub.add_parser("finish", help="quick albo feature: zadanie zakończone")
     h = sub.add_parser("handoff", help="zamknij fazę: plik przekazania dla nowej sesji")
     h.add_argument("--note", default="", help="co ustalono i co zostało")
     sub.add_parser("status", help="aktywne zadanie")
@@ -676,7 +715,7 @@ def main(argv: list[str]) -> int:
         print("poza repo gita", file=sys.stderr)
         return 1
     return {"route": cmd_route, "start": cmd_start, "repro": cmd_repro, "verify": cmd_verify,
-            "spec-check": cmd_feature, "spec-review": cmd_feature, "approve": cmd_feature, "finish": cmd_feature,
+            "spec-check": cmd_feature, "spec-review": cmd_feature, "approve": cmd_feature, "finish": cmd_finish,
             "handoff": cmd_handoff, "status": cmd_status, "clear": cmd_clear}[args.command](args, root)
 
 

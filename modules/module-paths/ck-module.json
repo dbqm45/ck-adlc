@@ -1,6 +1,6 @@
 {
   "name": "module-paths",
-  "version": "0.3.0",
+  "version": "0.3.1",
   "type": "workflow",
   "description": "Router /ck:work i ścieżki zadań: szybka zmiana (DoD w jednym zdaniu, progi), bug (test repro przed poprawką) i feature (intent, specyfikacja, recenzja, zatwierdzenie przez człowieka, nowa sesja).",
   "core": ">=0.7.0 <1.0",

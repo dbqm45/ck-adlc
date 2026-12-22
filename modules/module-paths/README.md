@@ -43,6 +43,10 @@ Agent nie wybiera ścieżki łagodniejszej niż wynik `route`. Człowiek może j
 3. Przy zakończeniu tury hook liczy zmianę względem stanu z chwili startu (commity, drzewo, nowe pliki; bez
    plików zadań, `paths.quick.ignore` i artefaktów budowania). Ponad `paths.quick.limits` (100 linii, 5 plików),
    w ścieżkach ryzyka albo w zależnościach sprawa idzie raz do człowieka: zadanie wymaga specyfikacji (ścieżka feature).
+4. `paths.py finish` zamyka zadanie (status `done`).
+
+Router kieruje błąd w samym teście (zgłoszenie `bug`, wszystkie pliki to testy) do szybkiej zmiany: ścieżka bug
+wymaga poprawki kodu i odrzuca weryfikację, gdy zmienił się tylko test.
 
 ## Bug (`/ck:bug`)
 
@@ -98,7 +102,7 @@ zmianami jest blokowany. Commit z implementacją musi zawierać plik specyfikacj
 | plik przekazania fazy | obok pliku zadania: `<zadanie>.handoff.md` |
 | stan aktywnego zadania (ścieżka, baza, status, repro) | `.git/ck-adlc/paths/task.json`, lokalnie |
 
-`paths.py status` pokazuje aktywne zadanie, `paths.py clear` je czyści (plik zadania zostaje). Nowy `start`
+`paths.py status` pokazuje aktywne zadanie, `paths.py clear` je czyści (plik zadania zostaje; niezakończone zadanie trafia do telemetrii jako porzucone, tak samo przy `start --replace`). Nowy `start`
 odmawia, dopóki poprzednie zadanie nie jest `verified`, `done` albo przekazane człowiekowi (`--replace` zastępuje).
 
 ## Telemetria

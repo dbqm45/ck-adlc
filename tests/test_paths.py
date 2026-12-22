@@ -57,6 +57,8 @@ class ModuleTest(unittest.TestCase):
 # Tabela routingu (3.1): rodzaj, niejasność, wyrocznia, pliki, linie → ścieżka
 ROUTES = [
     ("bug", False, True, ["calc.py"], 5, "bug"),
+    ("bug", False, True, ["tests/test_calc.py"], 4, "quick"),               # błąd w samym teście
+    ("bug", False, False, ["tests/test_calc.py"], 4, "quick"),
     ("bug", False, True, ["calc.py", "tests/test_calc.py"], 30, "bug"),
     ("bug", False, False, ["calc.py"], 5, "feature"),                       # nie da się odtworzyć testem
     ("bug", True, True, ["calc.py"], 5, "ask"),
@@ -82,7 +84,7 @@ ROUTES = [
 class RouterTest(unittest.TestCase):
     def test_routing_table(self):
         mod = load_paths_module()
-        self.assertEqual(len(ROUTES), 20)
+        self.assertEqual(len(ROUTES), 22)
         for kind, unclear, oracle, paths, lines, want in ROUTES:
             with self.subTest(kind=kind, paths=paths, lines=lines):
                 got = mod.route(kind, unclear, oracle, paths, lines, dict(mod.DEFAULTS), ["src/billing.py"])
@@ -173,6 +175,24 @@ class QuickTest(PathsBase):
         self.assertIn("value() ma docstring.", (self.root / rel).read_text("utf-8"))
         self.write("calc.py", 'def value():\n    """Wartość."""\n    return 2\n')
         self.assertIsNone(self.stop())
+
+    def test_finish_closes_task_and_clear_logs_abandon(self):
+        rel = self.start()
+        self.assertEqual(self.task("finish").returncode, 1)                 # bez zmiany nie ma czego zamykać
+        self.write("calc.py", 'def value():\n    """Wartość."""\n    return 2\n')
+        r = self.task("finish")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertIn("Status: done", (self.root / rel).read_text("utf-8"))
+        self.assertEqual(self.task("start", "quick", "--title", "Druga", "--dod", "d.").returncode, 0)
+        self.assertEqual(self.task("clear").returncode, 0)                    # porzucona w trakcie
+        log = [json.loads(x) for x in (self.root / ".git/ck-adlc/hooks/log.jsonl").read_text("utf-8").splitlines()]
+        actions = [(r.get("action"), (r.get("labels") or {}).get("task", "")) for r in log if r.get("event") == "module"]
+        self.assertIn(("finish", rel), actions)
+        self.assertEqual([a for a in actions if a[0] == "abandon"][0][1].endswith("-druga.md"), True)
+        self.assertNotIn(("abandon", rel), actions)                            # zakończone nie jest porzucone
+
+    def test_slug_keeps_polish_l(self):
+        self.assertEqual(load_paths_module().slug("Błąd w łączeniu"), "blad-w-laczeniu")
 
     def test_over_limit_escalates_once(self):
         self.start()
