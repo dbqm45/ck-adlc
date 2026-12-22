@@ -4,7 +4,7 @@ name: conformance
 # z modułem (skill, komenda, agent). Bez kluczy API: żądania do modelu trafiają do lokalnego serwera.
 # Potem testy zachowania: atrapa modelu zleca polecenia i agentów, guard musi je zatrzymać, a hooki
 # modułu (stop, pre-tool) blokować zakończenie tury i zapis poza zakresem.
-# Na końcu pomiary P0 i P1 na atrapie (`scripts/evals.py`): sprawdzają narzędzie pomiarowe i mierzą,
+# Na końcu pomiary P0, P1, P2, P3 i P5 na atrapie (`scripts/evals.py`): sprawdzają narzędzie pomiarowe i mierzą,
 # ile nazw i opisów skilli każde CLI wysyła modelowi.
 # Czerwony wynik bez zmian w ck to zwykle zmiana formatu po stronie narzędzia.
 on:
@@ -25,6 +25,7 @@ on:
       - "scripts/mockmodel.py"
       - "scripts/conformance.py"
       - "scripts/evals.py"
+      - "scripts/evals_paths.py"
       - "evals/**"
       - ".github/workflows/conformance.yml"
 
@@ -51,10 +52,11 @@ jobs:
         run: python scripts/conformance.py --require
       - name: Testy zachowania z atrapą modelu
         run: python scripts/behavior.py --only claude,gemini,codex --require
-      - name: Pomiary na atrapie modelu (P0, P1)
+      - name: Pomiary na atrapie modelu (P0, P1, P2, P3, P5)
         run: |
           python scripts/evals.py p0 --only claude,gemini,codex --require --out evals-out
           python scripts/evals.py p1 --only claude,gemini,codex --require --quick --out evals-out
+          python scripts/evals.py paths --only claude,gemini,codex --require --quick --out evals-out
       - name: Raport pomiarów
         if: always()
         uses: actions/upload-artifact@v4

@@ -98,7 +98,21 @@ Agent nie rozszerza zakresu zadania sam.
 - **Sekrety w zmianie.** Przy zakończeniu tury skaner `ck` sprawdza wszystko, co może trafić do commita
   (indeks, zmiany, nowe pliki). Prawdopodobny sekret blokuje: powód podaje plik, linię, rodzaj i odcisk, bez
   samego sekretu. Fałszywe trafienie zgłasza się człowiekowi, który dodaje wyjątek w `safety.secretAllow`.
-- Porównanie z planem zadania dojdzie z `module-paths` (Etap 3).
+- Porównanie z planem zadania: `module-paths` (specyfikacja feature, progi szybkiej zmiany).
+
+## SAST w ścieżkach auth, wejścia i logów
+
+Zmiana pliku z `gates.sast.paths` (poza testami: auth, logowanie, sesje, tokeny, API, kontrolery, logi) uruchamia
+weryfikator `sast` z `gates.verify.commands`, tak jak testy: przy czerwonym wyniku koniec tury jest blokowany,
+błędy zastane na bazie nie blokują. Narzędzie wybiera projekt:
+
+```
+ck config set gates.verify.commands '{"sast": "semgrep scan --config auto --error --quiet"}' --project
+```
+
+Bez komendy `sast` taka zmiana idzie raz do człowieka (`gates.sast.missing` = `ask`; `off` wyłącza). `sast`
+w `gates.verify.kinds` uruchamia analizę przy każdej zmianie. Powód: w badaniu Veracode (2025) kod modeli
+zawierał podatność w ok. 45% zadań związanych z bezpieczeństwem.
 
 ## Ochrona testów
 
@@ -149,6 +163,8 @@ pozwala albo człowiek zatwierdza odruchowo.
 | `gates.scope.protectedPaths` | `[]` | Ścieżki (glob, np. `.github/workflows/**`), których agent nie zmienia. Lista `grow`. |
 | `gates.scope.dependencies` | `ask` | `ask`: zmiana zależności idzie raz do człowieka; `off`: bez zgłaszania. `tighten`: organizacja może wymusić `ask`. |
 | `gates.scope.allowedPaths` | `["**"]` | Ścieżki, w których agent może zmieniać pliki. Lista `narrow`: można ją tylko zawężać. |
+| `gates.sast.paths` | auth, login, session, security, crypto, password, token, api, routes, controllers, handlers, logging, logger | Ścieżki, których zmiana uruchamia SAST. Lista `grow`. |
+| `gates.sast.missing` | `ask` | `ask`: zmiana w tych ścieżkach bez komendy `sast` idzie raz do człowieka; `off`: bez zgłaszania. `tighten`. |
 | `gates.tests.markers` | `[]` | Dodatkowe znaczniki wyłączenia testu (wyrażenia regularne). Lista `grow`. |
 | `gates.merge.branches` | `["main", "master"]` | Gałęzie, na które agent nie wypycha i na których nie scala (obok gałęzi domyślnej `origin`). Lista `grow`. |
 

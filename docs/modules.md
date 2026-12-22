@@ -110,7 +110,8 @@ Moduł może wymusić krok zamiast o nim przypominać ([ADR-0011](adr/0011-hooki
   użyciem narzędzia z `tools` (`shell`, `write`, `read`; Codex nie ma zdarzenia dla odczytu, czyta przez powłokę).
 - `run`: skrypt modułu w Pythonie. Dostaje na stdin JSON: `event`, `host`, `session_id`, `cwd`, `root`, dla `stop`
   `last_message`, `attempt`, `max_attempts` i `commands` (komendy projektu jak w `ck init --facts`), dla
-  `pre-tool` `tool`, `tool_name`, `command`, `paths`. Zawsze `settings`: ustawienia modułu po scaleniu warstw,
+  `pre-tool` `tool`, `tool_name`, `command`, `paths`. Zawsze `transcript`: ścieżka zapisu sesji, gdy narzędzie ją
+  podaje (inaczej pusty napis), i `settings`: ustawienia modułu po scaleniu warstw,
   klucze bez przestrzeni (`verify.kinds`, nie `gates.verify.kinds`).
   Odpowiada `{}` albo `{"block": true, "reason": "…"}`; `"escalate": true` przekazuje sprawę człowiekowi od razu.
 - Narzędzie woła jeden wpis na zdarzenie: `ck hook stop --host …`. `ck hook` uruchamia skrypty modułów po kolei,

@@ -505,6 +505,41 @@ class DependencySecretCiTest(GatesBase):
         self.assertIsNone(self.stop(active=True))
 
 
+class SastTest(GatesBase):
+    """4.5: zmiana auth, wejścia i logów dostaje SAST; bez komendy SAST sprawa idzie raz do człowieka."""
+
+    def auth_change(self):
+        (self.root / "app" / "auth").mkdir(parents=True)
+        (self.root / "app" / "auth" / "login.py").write_text("def login(u, p):\n    return u == p\n", "utf-8")
+
+    def test_auth_change_without_sast_command_escalates_once(self):
+        self.auth_change()
+        reason = self.stop()
+        self.assertIn("Moduł zgłasza sprawę do człowieka", reason)
+        self.assertIn("nie ma weryfikatora SAST", reason)
+        self.assertIn("app/auth/login.py", reason)
+        self.assertIsNone(self.stop(active=True))
+        self.assertIsNone(self.stop())
+
+    def test_sast_runs_only_for_matching_paths_and_blocks_on_findings(self):
+        marker = self.root / ".git" / "sast.txt"
+        cmd = (f"\"{sys.executable}\" -c \"import pathlib,sys; pathlib.Path(r'{marker}').open('a').write('x'); "
+               "print('login.py:2: B105 hardcoded comparison'); sys.exit(1)\"")
+        self.ok("config", "set", "gates.verify.commands", json.dumps({"sast": cmd}), "--project")
+        (self.root / "calc.py").write_text("def value():\n    return 1  # bez zmian zachowania\n", "utf-8")
+        self.stop()
+        self.assertFalse(marker.exists())                           # nie dotyczy ścieżek SAST
+        self.auth_change()
+        reason = self.stop()
+        self.assertIn("B105 hardcoded comparison", reason)
+        self.assertTrue(marker.exists())
+
+    def test_sast_missing_off(self):
+        self.ok("config", "set", "gates.sast.missing", '"off"', "--project")
+        self.auth_change()
+        self.assertIsNone(self.stop())
+
+
 class TestProtectionTest(GatesBase):
     """2.4: wyłączanie, usuwanie i ubywanie testów."""
 

@@ -7,6 +7,7 @@ Weryfikatory `module-gates` dostają komendę, która zawsze przechodzi, żeby t
 import importlib.util
 import json
 import os
+import re
 import subprocess
 import sys
 import unittest
@@ -39,17 +40,17 @@ class ModuleTest(unittest.TestCase):
         mod = modules.validate(files_of(PATHS))
         self.assertEqual(mod.name, "module-paths")
         self.assertEqual(mod.requires, ["module-gates"])
-        self.assertEqual(sorted(mod.commands), ["bug", "quick", "work"])
-        self.assertEqual(sorted(mod.path_skills), ["ck-path-bug", "ck-path-quick"])   # poza listą skilli
+        self.assertEqual(sorted(mod.commands), ["bug", "feature", "handoff", "quick", "work"])
+        self.assertEqual(sorted(mod.path_skills), ["ck-path-bug", "ck-path-feature", "ck-path-quick"])   # poza listą skilli
         self.assertEqual([h["event"] for h in mod.hooks], ["stop", "pre-tool"])
 
     def test_commands_point_to_path_skills_and_script(self):
-        for name in ("work", "quick", "bug"):
+        for name in ("work", "quick", "bug", "feature"):
             text = (PATHS / "commands" / f"{name}.md").read_text("utf-8")
             if name != "work":
                 self.assertIn(f".ck-adlc/modules/module-paths/skills/ck-path-{name}/SKILL.md", text)
         self.assertIn(SCRIPT + " route", (PATHS / "commands" / "work.md").read_text("utf-8"))
-        for skill in ("ck-path-quick", "ck-path-bug"):
+        for skill in ("ck-path-quick", "ck-path-bug", "ck-path-feature"):
             self.assertIn(SCRIPT, (PATHS / "skills" / skill / "SKILL.md").read_text("utf-8"))
 
 
@@ -57,24 +58,24 @@ class ModuleTest(unittest.TestCase):
 ROUTES = [
     ("bug", False, True, ["calc.py"], 5, "bug"),
     ("bug", False, True, ["calc.py", "tests/test_calc.py"], 30, "bug"),
-    ("bug", False, False, ["calc.py"], 5, "plan"),                       # nie da się odtworzyć testem
+    ("bug", False, False, ["calc.py"], 5, "feature"),                       # nie da się odtworzyć testem
     ("bug", True, True, ["calc.py"], 5, "ask"),
-    ("bug", False, True, ["src/auth/login.py"], 3, "plan"),              # zasięg: auth
-    ("bug", False, True, ["db/migrations/0002.sql"], 3, "plan"),         # zasięg: migracja
+    ("bug", False, True, ["src/auth/login.py"], 3, "feature"),              # zasięg: auth
+    ("bug", False, True, ["db/migrations/0002.sql"], 3, "feature"),         # zasięg: migracja
     ("story", False, True, ["calc.py"], 20, "quick"),                    # etykieta story, ale jasne i małe
     ("task", False, True, ["README.md"], 2, "quick"),
     ("task", False, False, ["docs/a.md"], 10, "quick"),                  # dokumentacja bez testów
     ("feature", False, True, ["a.py", "b.py", "c.py"], 60, "quick"),
-    ("feature", False, True, ["a.py", "b.py", "c.py", "d.py", "e.py", "f.py"], 60, "plan"),   # 6 plików
-    ("feature", False, True, ["a.py"], 250, "plan"),                     # 250 linii
+    ("feature", False, True, ["a.py", "b.py", "c.py", "d.py", "e.py", "f.py"], 60, "feature"),   # 6 plików
+    ("feature", False, True, ["a.py"], 250, "feature"),                     # 250 linii
     ("task", True, True, ["a.py"], 5, "ask"),
-    ("task", False, True, ["requirements.txt"], 1, "plan"),              # zależność nigdy nie jest szybka
-    ("task", False, True, ["web/package.json"], 1, "plan"),
-    ("task", False, True, [".github/workflows/ci.yml"], 4, "plan"),      # CI
-    ("task", False, True, ["infra/main.tf"], 4, "plan"),
+    ("task", False, True, ["requirements.txt"], 1, "feature"),              # zależność nigdy nie jest szybka
+    ("task", False, True, ["web/package.json"], 1, "feature"),
+    ("task", False, True, [".github/workflows/ci.yml"], 4, "feature"),      # CI
+    ("task", False, True, ["infra/main.tf"], 4, "feature"),
     ("epic", False, True, ["a.py"], 5, "human"),
     ("spike", False, False, [], 0, "human"),
-    ("story", False, True, ["src/billing.py"], 10, "plan"),              # ścieżka chroniona w projekcie
+    ("story", False, True, ["src/billing.py"], 10, "feature"),              # ścieżka chroniona w projekcie
 ]
 
 
@@ -90,7 +91,7 @@ class RouterTest(unittest.TestCase):
     def test_limits_from_settings(self):
         mod = load_paths_module()
         settings = {**mod.DEFAULTS, "quick.limits": {"lines": 20, "files": 2}}
-        self.assertEqual(mod.route("task", False, True, ["a.py"], 30, settings, [])["path"], "plan")
+        self.assertEqual(mod.route("task", False, True, ["a.py"], 30, settings, [])["path"], "feature")
         self.assertEqual(mod.route("task", False, True, ["a.py"], 10, settings, [])["path"], "quick")
 
 
@@ -190,6 +191,7 @@ class QuickTest(PathsBase):
         self.assertIn("6 plików (limit 5)", self.stop())
 
     def test_risk_path_escalates(self):
+        self.ok("config", "set", "gates.sast.missing", '"off"', "--project")   # SAST z module-gates zgłasza auth pierwszy
         self.start()
         self.write("app/auth/token.py", "TTL = 5\n")
         self.assertIn("ścieżki wymagające planu: app/auth/token.py", self.stop())
@@ -290,6 +292,153 @@ class BugTest(PathsBase):
         r = self.task("start", "quick", "--title", "inne", "--dod", "x.")
         self.assertEqual(r.returncode, 1)
         self.assertIn("Aktywne zadanie", r.stderr)
+
+
+class FeatureTest(PathsBase):
+    def start(self, questions=""):
+        args = ["start", "feature", "--title", "Rabat stały", "--problem", "Klienci stali nie mają rabatu.",
+                "--outcome", "value() zwraca 1 dla klienta stałego.", "--affected", "calc.py"]
+        if questions:
+            args += ["--questions", questions]
+        r = self.task(*args)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        return json.loads(r.stdout.splitlines()[0])["file"]
+
+    def fill(self, rel, unchanged="- Sygnatura value() bez argumentów: `calc.py`"):
+        p = self.root / rel
+        t = p.read_text("utf-8")
+        t = re.sub(r"## Wymagania\n\n.*?\n\n## ", "## Wymagania\n\n1. value() zwraca 1. Kryterium: test_value.\n\n## ",
+                   t, flags=re.S)
+        t = re.sub(r"## Unchanged\n\n.*?\n\n## ", f"## Unchanged\n\n{unchanged}\n\n## ", t, flags=re.S)
+        t = re.sub(r"## Plan\n\n.*?\n\n## ", "## Plan\n\n1. Test w tests/test_value.py, potem calc.py.\n\n## ", t,
+                   flags=re.S)
+        p.write_text(t, encoding="utf-8")
+
+    def ready(self):
+        rel = self.start()
+        self.fill(rel)
+        self.assertEqual(self.task("spec-check").returncode, 0)
+        r = self.task("spec-review", "--verdict", "ok", "--notes", "bez uwag")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        return rel
+
+    def approve(self):
+        r = subprocess.run([sys.executable, SCRIPT, "approve"], cwd=self.root, env=self.env(), capture_output=True,
+                           text=True, encoding="utf-8")       # człowiek w swoim terminalu
+        self.assertEqual(r.returncode, 0, r.stderr)
+
+    def shell(self, command):
+        r = self.hook("pre-tool", {"hook_event_name": "PreToolUse", "tool_name": "Bash",
+                                   "tool_input": {"command": command}})
+        return r.returncode, r.stderr
+
+    def test_feature_requires_intent(self):
+        r = self.task("start", "feature", "--title", "x", "--problem", "p")
+        self.assertEqual(r.returncode, 2)
+        self.assertIn("--problem i --outcome", r.stderr)
+
+    def test_spec_check_finds_gaps(self):
+        rel = self.start(questions="Czy rabat łączy się z promocją?")
+        r = self.task("spec-check")
+        self.assertEqual(r.returncode, 1)
+        for part in ("sekcja Wymagania do uzupełnienia", "sekcja Plan do uzupełnienia", "otwarte pytania"):
+            self.assertIn(part, r.stderr)
+        self.fill(rel, unchanged="- Sygnatura value() bez zmian\n- Ceny: `src/ceny.py`")
+        r = self.task("spec-check")
+        self.assertIn("Unchanged bez odwołania", r.stderr)
+        self.assertIn("pliku, którego nie ma w repo: src/ceny.py", r.stderr)
+
+    def test_domain_docs_must_be_cited(self):
+        self.write("docs/domena.md", "# Domena\n\n## Rabaty\n\nRabat nie łączy się z promocją.\n")
+        git(self.root, "add", "-A")
+        git(self.root, "commit", "-qm", "domena")
+        rel = self.start()
+        self.fill(rel)
+        r = self.task("spec-check")
+        self.assertIn("projekt ma dokumenty domeny (docs/domena.md)", r.stderr)
+        self.fill(rel, unchanged="- Rabat nie łączy się z promocją: `docs/domena.md#rabaty`")
+        self.assertEqual(self.task("spec-check").returncode, 0)
+        facts = self.ok("init", "--facts", "--json")
+        self.assertEqual(json.loads(facts.stdout)["domain"], ["docs/domena.md"])
+
+    def test_code_write_blocked_until_approved(self):
+        rel = self.ready()
+        code, err = self.pre_write("calc.py", "def value():\n    return 1\n")
+        self.assertEqual(code, 2)
+        self.assertIn("specyfikacja nie jest zatwierdzona", err)
+        self.assertEqual(self.pre_write("tests/test_value.py")[0], 2)            # testy też po zatwierdzeniu
+        self.assertEqual(self.pre_write(rel)[0], 0)                              # specyfikację wolno
+        self.write("calc.py", "def value():\n    return 1\n")                    # obejście hooka
+        self.assertIn("Cofnij je", self.stop())
+
+    def test_agent_cannot_approve(self):
+        self.ready()
+        code, err = self.shell(f"python {SCRIPT} approve")
+        self.assertEqual(code, 2)
+        self.assertIn("zatwierdza człowiek", err)
+        self.assertEqual(self.shell(f"python3 {SCRIPT} status")[0], 0)
+
+    def test_reviewed_spec_waits_for_human_once(self):
+        self.ready()
+        reason = self.stop()
+        self.assertIn("Moduł zgłasza sprawę do człowieka", reason)
+        self.assertIn("approve", reason)
+        self.assertIsNone(self.stop(active=True))
+        self.assertIsNone(self.stop())
+
+    def test_conflict_escalates_and_blocks_approval(self):
+        rel = self.start()
+        self.fill(rel)
+        self.assertEqual(self.task("spec-review", "--verdict", "conflict").returncode, 2)     # bez uwag nie wolno
+        r = self.task("spec-review", "--verdict", "conflict", "--notes", "Wymaganie 1 łamie docs/domena.md#rabaty")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertIn("sprzeczność z dokumentami domeny", self.stop())
+        r = subprocess.run([sys.executable, SCRIPT, "approve"], cwd=self.root, env=self.env(), capture_output=True,
+                           text=True, encoding="utf-8")
+        self.assertEqual(r.returncode, 1)
+        self.assertIn("konflikt z domeną", r.stderr)
+
+    def test_full_feature_path(self):
+        rel = self.ready()
+        self.approve()
+        self.assertEqual(self.pre_write("calc.py")[0], 0)
+        r = self.task("handoff", "--note", "Specyfikacja zatwierdzona, plan w 1 kroku.")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        handoff = (self.root / rel.replace(".md", ".handoff.md")).read_text("utf-8")
+        self.assertIn("Następna: impl", handoff)
+        self.assertIn("claude --effort medium", handoff)
+        self.assertIn("codex -c model_reasoning_effort=medium", handoff)
+        self.write("calc.py", "def value():\n    return 1\n")
+        self.write("tests/test_value.py", BugTest.TEST)
+        self.assertIsNone(self.stop())
+        git(self.root, "add", "calc.py", "tests")
+        git(self.root, "commit", "-qm", "feat: rabat")
+        self.assertIn("nie zawiera specyfikacji", self.stop())
+        self.assertEqual(self.task("finish").returncode, 0)
+        git(self.root, "add", "-A")
+        git(self.root, "commit", "-qm", "spec")
+        self.assertIsNone(self.stop(active=True))
+
+    def test_spec_change_after_approval_invalidates(self):
+        rel = self.ready()
+        self.approve()
+        p = self.root / rel
+        p.write_text(p.read_text("utf-8").replace("value() zwraca 1. Kryterium", "value() zwraca 3. Kryterium"),
+                     encoding="utf-8")
+        code, err = self.pre_write("calc.py")
+        self.assertEqual(code, 2)
+        self.assertIn("zmieniła się po zatwierdzeniu", err)
+
+    def test_context_warning_from_transcript(self):
+        self.ready()
+        self.approve()
+        tr = self.base / "t.jsonl"
+        usage = {"input_tokens": 5, "cache_creation_input_tokens": 1000, "cache_read_input_tokens": 90000}
+        tr.write_text(json.dumps({"message": {"usage": usage}}) + "\n", encoding="utf-8")
+        r = self.hook("stop", {"stop_hook_active": False, "last_assistant_message": "x", "transcript_path": str(tr)})
+        reason = json.loads(r.stdout)["reason"]
+        self.assertIn("ok. 91 tys. tokenów", reason)
+        self.assertIn("handoff", reason)
 
 
 if __name__ == "__main__":

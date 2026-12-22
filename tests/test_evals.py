@@ -2,6 +2,7 @@
 
 import json
 import sys
+import tempfile
 import unittest
 from pathlib import Path
 
@@ -157,6 +158,63 @@ class P0Test(unittest.TestCase):
         self.assertEqual(set(human), ids)
         self.assertEqual(set(mock), ids)
         self.assertTrue(all(1 <= v <= 5 for v in human.values()))
+
+
+class PathsMeasuresTest(unittest.TestCase):
+    """P2, P3, P5 (scripts/evals_paths.py): przypadki, liczenie i odczyt zapisów z sesji."""
+
+    def setUp(self):
+        import evals_paths
+        self.m = evals_paths
+
+    def test_changes_apply_and_bug_lines_point_at_planted_line(self):
+        bugs = [c for c in self.m.CHANGES if c.mark]
+        self.assertEqual((len(bugs), len(self.m.CHANGES) - len(bugs)), (12, 3))
+        kinds = {c.kind for c in bugs}
+        self.assertEqual(kinds, {"logika", "brzeg", "bezpieczeństwo", "specyfikacja", "domena"})
+        for c in bugs:
+            with self.subTest(c.id):
+                self.assertIn(c.mark, c.text().splitlines()[c.line() - 1])
+
+    def test_score_p2_hits_within_two_lines_and_false_alarms(self):
+        rows = [{"variant": "fresh", "file": "a.py", "line": 10, "notes": [{"plik": "a.py", "linia": 12}]},
+                {"variant": "fresh", "file": "a.py", "line": 10, "notes": [{"plik": "a.py", "linia": 13}]},
+                {"variant": "fresh", "file": "b.py", "line": None, "notes": [{"plik": "b.py", "linia": 1}]}]
+        s = self.m.score_p2(rows)["fresh"]
+        self.assertEqual((s["bugs"], s["hits"], s["false"], s["clean"]), (2, 1, 2, 1))
+
+    def test_expected_p2_follows_oracle_table(self):
+        e = self.m.expected_p2([c.id for c in self.m.CHANGES])
+        self.assertEqual(e["none"]["hits"], 0)
+        self.assertEqual(e["fresh"]["hits"], len(self.m.ORACLE_P2["fresh"]["finds"]))
+        self.assertEqual(e["fresh"]["false"], 1)
+
+    def test_writes_read_from_each_tool(self):
+        repo = Path("/r")
+        claude = json.dumps({"type": "assistant", "message": {"content": [
+            {"type": "tool_use", "name": "Write", "input": {"file_path": "/r/tests/t.py"}},
+            {"type": "tool_use", "name": "Edit", "input": {"file_path": "/r/a.py"}}]}})
+        self.assertEqual(self.m.writes("claude", claude, repo), ["tests/t.py", "a.py"])
+        gemini = json.dumps({"type": "tool_use", "tool_name": "write_file", "parameters": {"file_path": "/r/a.py"}})
+        self.assertEqual(self.m.writes("gemini", gemini, repo), ["a.py"])
+        codex = json.dumps({"type": "item.completed", "item": {"type": "file_change",
+                                                               "changes": [{"path": "/r/b.py", "kind": "add"}]}})
+        self.assertEqual(self.m.writes("codex", codex, repo), ["b.py"])
+
+    def test_hidden_tests_accept_good_and_reject_bad_code(self):
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d)
+            for rel, text in self.m.BASE.items():
+                (root / rel).parent.mkdir(parents=True, exist_ok=True)
+                (root / rel).write_text(text, encoding="utf-8")
+            for f in self.m.FEATURES:
+                with self.subTest(f.id):
+                    base = self.m.BASE[f.code]
+                    (root / f.code).write_text(base + f.good, encoding="utf-8")
+                    self.assertTrue(self.m.hidden_ok(root, f.hidden))
+                    (root / f.code).write_text(base + f.bad, encoding="utf-8")
+                    self.assertFalse(self.m.hidden_ok(root, f.hidden))
+                    (root / f.code).write_text(base, encoding="utf-8")
 
 
 class StoreTest(unittest.TestCase):

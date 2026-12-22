@@ -205,6 +205,24 @@ def structure(root: Path) -> dict:
             "workspaces": workspaces}
 
 
+# Dokumenty domeny (R11): reguły biznesu, słownik, kontekst ograniczony. Specyfikacja zmiany odwołuje się do nich.
+DOMAIN_GLOBS = ("DOMAIN.md", "DOMENA.md", "CONTEXT.md", "GLOSSARY.md", "docs/domena*.md", "docs/domain*.md",
+                "docs/domena/**/*.md", "docs/domain/**/*.md", "docs/glossary*.md", "docs/slownik*.md",
+                "docs/słownik*.md", "docs/business-rules*.md", "docs/reguly*.md", "docs/reguły*.md")
+
+
+def domain_docs(root: Path, patterns: tuple[str, ...] | list[str] = DOMAIN_GLOBS) -> list[str]:
+    found: set[str] = set()
+    for pat in patterns:
+        try:
+            for p in root.glob(pat):
+                if p.is_file():
+                    found.add(p.relative_to(root).as_posix())
+        except (OSError, ValueError):
+            continue
+    return sorted(found)[:50]
+
+
 def detect(root: Path) -> tuple[list[str], dict]:
     """Stos i komendy projektu (test, lint, typecheck, build) z plików, bez gita i bez uruchamiania."""
     commands, families = {}, []
@@ -237,6 +255,7 @@ def collect(root: Path) -> dict:
         "ci": ci,
         "styleConfigs": [f for f in STYLE_FILES if (root / f).is_file()],
         "docs": [f for f in DOCS if (root / f).exists()],
+        "domain": domain_docs(root),
         "instructions": [f for f in INSTRUCTIONS if (root / f).is_file()],
         "commits": commit_style(root),
         "structure": structure(root),
@@ -255,6 +274,7 @@ def render(f: dict) -> list[str]:
               f"  CI:          {', '.join(f['ci']) or '—'}",
               f"  styl kodu:   {', '.join(f['styleConfigs']) or '—'}",
               f"  dokumenty:   {', '.join(f['docs']) or '—'}",
+              f"  domena:      {', '.join(f.get('domain') or []) or '—'}",
               f"  instrukcje:  {', '.join(f['instructions']) or '—'}",
               f"  commity:     {c['style']} ({c['conventional']}/{c['sampled']})",
               f"  struktura:   {s['trackedFiles']} plików; " + (", ".join(s["topDirs"]) or "—")

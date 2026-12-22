@@ -73,5 +73,45 @@
     ],
     "grow": true,
     "help": "gałęzie, na które agent nie wypycha i na których nie scala (obok gałęzi domyślnej origin)"
+  },
+  "sast.paths": {
+    "type": "list",
+    "default": [
+      "**/auth/**",
+      "**/*auth*.*",
+      "**/oauth/**",
+      "**/login*",
+      "**/session*",
+      "**/security/**",
+      "**/crypto/**",
+      "**/*password*",
+      "**/*token*",
+      "**/*jwt*",
+      "**/api/**",
+      "**/routes/**",
+      "**/controllers/**",
+      "**/handlers/**",
+      "**/views/**",
+      "**/forms/**",
+      "**/validators/**",
+      "**/*serializer*",
+      "**/*parser*",
+      "**/logging/**",
+      "**/*logger*",
+      "**/log/**",
+      "**/logs/**"
+    ],
+    "grow": true,
+    "help": "ścieżki auth, wejścia i logów (R11): zmiana w nich (poza testami) uruchamia weryfikator sast z gates.verify.commands; projekt i osoba mogą dodać, nie mogą usunąć"
+  },
+  "sast.missing": {
+    "type": "string",
+    "default": "ask",
+    "choices": [
+      "ask",
+      "off"
+    ],
+    "tighten": true,
+    "help": "zmiana w gates.sast.paths bez komendy sast w gates.verify.commands: ask przekazuje to raz człowiekowi, off pomija"
   }
 }

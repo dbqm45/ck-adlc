@@ -6,7 +6,10 @@
   },
   "quick.limits": {
     "type": "object",
-    "default": {"lines": 100, "files": 5},
+    "default": {
+      "lines": 100,
+      "files": 5
+    },
     "help": "progi szybkiej zmiany (ADR-0012): zmienione linie i pliki; ponad nimi zadanie idzie do człowieka po plan"
   },
   "quick.ignore": {
@@ -16,8 +19,39 @@
   },
   "riskPaths": {
     "type": "list",
-    "default": ["**/auth/**", "**/security/**", "**/migrations/**", "**/*.sql", "infra/**", "terraform/**", "deploy/**", "k8s/**", "helm/**", ".github/**", "**/.env*", "**/secrets/**"],
+    "default": [
+      "**/auth/**",
+      "**/security/**",
+      "**/migrations/**",
+      "**/*.sql",
+      "infra/**",
+      "terraform/**",
+      "deploy/**",
+      "k8s/**",
+      "helm/**",
+      ".github/**",
+      "**/.env*",
+      "**/secrets/**"
+    ],
     "grow": true,
     "help": "ścieżki o dużym zasięgu skutków: zmiana w nich zawsze wymaga planu (router i szybka zmiana); projekt i osoba mogą dodać, nie mogą usunąć"
+  },
+  "domainDocs": {
+    "type": "list",
+    "default": [],
+    "grow": true,
+    "help": "wzorce dokumentów domeny (reguły biznesu, słownik); puste: DOMAIN.md, CONTEXT.md, GLOSSARY.md, docs/domena*.md, docs/domain*.md i podobne. Specyfikacja feature musi się do nich odwołać"
+  },
+  "effort": {
+    "type": "object",
+    "default": {},
+    "help": "effort per ścieżka i faza (low, medium, high, max), ustawiany przy starcie sesji; puste: quick low, bug medium, feature.spec high, feature.impl medium, review medium"
+  },
+  "phase.warn": {
+    "type": "object",
+    "default": {
+      "tokens": 80000
+    },
+    "help": "próg kontekstu sesji (tokeny), po którym koniec tury raz proponuje zamknięcie fazy i nową sesję; 0 wyłącza"
   }
 }

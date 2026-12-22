@@ -169,6 +169,30 @@ def agent_model(adapter: str, tier: str, tiers: dict, allowed: list[str]) -> tup
     return model, None
 
 
+# Effort sesji (ADR-0015): ustawiany przy starcie sesji, nigdy w jej trakcie. Tylko tam, gdzie narzędzie ma flagę;
+# Gemini CLI i Copilot nie mają (stan: grudzień 2026), więc dla nich podpowiedź mówi tylko o modelu.
+EFFORT_LEVELS = ("low", "medium", "high", "max")
+START = {"claude": "claude", "codex": "codex", "gemini": "gemini", "copilot": "copilot"}
+
+
+def effort_flag(adapter: str, effort: str) -> str | None:
+    if effort not in EFFORT_LEVELS:
+        return None
+    if adapter == "claude":
+        return f"--effort {effort}"
+    if adapter == "codex":                      # Codex nie ma poziomu max: najwyższy to high
+        return f"-c model_reasoning_effort={'high' if effort == 'max' else effort}"
+    return None
+
+
+def session_hint(adapter: str, effort: str) -> str:
+    """Polecenie startu nowej sesji z effortem fazy albo uwaga, że narzędzie go nie ustawia."""
+    flag = effort_flag(adapter, effort)
+    if flag:
+        return f"{START.get(adapter, adapter)} {flag}"
+    return f"{START.get(adapter, adapter)} (narzędzie nie ustawia effortu z wiersza poleceń; wybierz model fazy)"
+
+
 def _skills_note(skills: list[str]) -> str:
     if not skills:
         return ""

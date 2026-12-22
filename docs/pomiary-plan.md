@@ -1,6 +1,6 @@
 # Plan pomiarów przed projektem ścieżek zadań
 
-Stan: ścieżka A dla P0 i P1 działa (`scripts/evals.py`, wyniki: `docs/evals/2026-12-20-p0-p1-atrapa.md`); P2, P3 i P5 na atrapie oraz cała ścieżka B czekają. Decyzja o płatnym pomiarze: później (20 gru 2026).
+Stan: ścieżka A dla P0 i P1 działa (`scripts/evals.py`, wyniki: `docs/evals/2026-12-20-p0-p1-atrapa.md`), dla P2, P3 i P5 od 22 gru 2026 (`scripts/evals.py paths`, wyniki: `docs/evals/2026-12-22-p2-p3-p5-atrapa.md`); cała ścieżka B czeka. Decyzja o płatnym pomiarze: później (20 gru 2026).
 Podstawa: raport „Skille, persony i subagenci w harnessie” (20 gru 2026) i jego sekcja „Weryfikacja w źródłach
 pierwotnych”, uzupełnione raportem „Kontekst transformerów a ścieżki i tf” (20 gru 2026): P0, P5, liczba powtórzeń,
 zestaw potwierdzający. Wzór narzędzia: `tf` `tools/bench.py` i `tools/bench/persona_ab.py` (przeniesienie do rejestru

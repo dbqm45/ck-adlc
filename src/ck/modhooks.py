@@ -3,7 +3,7 @@
 Narzędzie woła jeden wpis na zdarzenie (`ck hook stop --host codex`). `ck hook`:
 
 1. czyta wejście narzędzia i robi z niego wejście neutralne (`event`, `session_id`, `cwd`, `root`, `tool`,
-   `paths`, `contents`, `command`, `last_message`, `attempt`);
+   `paths`, `contents`, `command`, `last_message`, `attempt`, `transcript`);
 2. bierze listę hooków z manifestu instalacji (`.ck-adlc/manifest.json`, klucz `hooks`) w kolejności modułów
    i sprawdza sumę każdego skryptu; skrypt zmieniony po instalacji to blokada;
 3. uruchamia skrypty po kolei tym samym interpreterem; pierwsza blokada wygrywa; skrypt dostaje też
@@ -86,6 +86,8 @@ def neutral(event: str, data: dict, host: str) -> dict:
     out = {"event": event, "host": host, "cwd": cwd,
            "session_id": str(data.get("session_id") or data.get("sessionId") or ""),
            "stop_active": bool(data.get("stop_hook_active") or data.get("stopHookActive"))}
+    tr = data.get("transcript_path") or data.get("transcriptPath")
+    out["transcript"] = tr if isinstance(tr, str) else ""      # zapis sesji, gdy narzędzie go podaje
     if event == "stop":
         msg = data.get("last_assistant_message") or data.get("prompt_response") or ""
         out["last_message"] = msg if isinstance(msg, str) else ""

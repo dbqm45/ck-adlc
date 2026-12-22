@@ -2,6 +2,14 @@
 
 All notable changes to ck-adlc. Format: Keep a Changelog; versions: SemVer.
 
+## [Unreleased]
+### Added
+- **paths:** ścieżka feature `/ck:feature` (`module-paths` 0.2.0): intent (Problem, Outcome, Affected, Constraints, Open questions), jeden plik specyfikacji z wymaganiami, regułami Unchanged z odwołaniami do kodu albo dokumentów domeny i planem, `spec-check`, recenzja agentem `ck-paths-spec-reviewer` i jedna bramka zatwierdzana przez człowieka w jego terminalu (`approve`; agentowi hook to odrzuca). Do zatwierdzenia zapis poza specyfikacją jest odrzucany, zmiana specyfikacji po zatwierdzeniu je unieważnia. Router kieruje do feature zamiast „plan”.
+- **paths:** zamknięcie fazy `/ck:handoff` (plik przekazania z poleceniem startu nowej sesji), raz na zadanie propozycja nowej sesji po ok. 80 tys. tokenów kontekstu (`paths.phase.warn`) i effort per ścieżka i faza (`paths.effort`).
+- **gates:** SAST (`module-gates` 0.2.0): zmiana w ścieżkach auth, wejścia i logów (`gates.sast.paths`) uruchamia weryfikator `sast` z `gates.verify.commands`; bez komendy sprawa idzie raz do człowieka (`gates.sast.missing`).
+- **core:** `transcript` (ścieżka zapisu sesji) w wejściu hooków modułów, dokumenty domeny w `ck init --facts` (`domain`) i polecenie startu sesji z effortem (Claude Code `--effort`, Codex `model_reasoning_effort`).
+- **evals:** P2 (recenzja: bez review, autorecenzja, świeży recenzent), P3 (pytanie przed założeniem, test przed kodem) i P5 (nowa sesja z plikiem przekazania) na atrapie modelu (`scripts/evals.py paths`), także w CI.
+
 ## [0.7.0] — 2026-12-22
 Ścieżki zadań: router, szybka zmiana i bug (Etap 3).
 ### Added

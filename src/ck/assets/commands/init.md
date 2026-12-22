@@ -9,6 +9,7 @@ Przygotuj albo odśwież sekcję projektu w `AGENTS.md`: krótką wiedzę o tym 
    - `## Projekt`: jedno zdanie, czym jest repo.
    - `### Komendy`: test, lint, typecheck, build z faktów. Brakującą oznacz „brak”, nie zgaduj.
    - `### Konwencje`: styl commitów (z faktów), układ katalogów, wzorce widoczne w kodzie, z nazwą pliku jako przykładem.
+   - `### Domena`: tylko gdy fakty mają `domain`: lista dokumentów domeny (reguły, słownik) z jednym zdaniem, co każdy ustala. Specyfikacje zmian odwołują się do nich.
    - `### Pułapki`: tylko jeśli coś wynika z plików (np. testy bez `__init__.py`, generowane katalogi).
    Pomiń to, co jest już w bloku ck-adlc w `AGENTS.md`, w README albo wynika wprost z konfiguracji.
 4. Zapisz propozycję do pliku w katalogu tymczasowym systemu i uruchom `ck init --section <plik> --dry-run`. Pokaż człowiekowi propozycję i różnice względem obecnej sekcji, potem zapytaj, czy zapisać.

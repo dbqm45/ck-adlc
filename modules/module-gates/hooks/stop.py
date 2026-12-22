@@ -333,6 +333,20 @@ def verifiers(data: dict) -> list[tuple[str, str]]:
     return out
 
 
+def sast_verifier(root: Path, settings: dict) -> list[tuple[str, str]]:
+    """Weryfikator `sast` (komenda z `verify.commands`), gdy zmiana dotyka `sast.paths`; `verify.kinds` z `sast`
+    uruchamia go zawsze."""
+    sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+    import scope
+    cmd = scope.sast_command(settings)
+    if not cmd:
+        return []
+    if "sast" in (settings.get("verify.kinds") or []):
+        return [("sast", cmd)]
+    base = base_ref(root)[0]
+    return [("sast", cmd)] if scope.sast_files(changed_files(root, base), settings) else []
+
+
 # ---------------------------------------------------------------- koniec tury
 
 DOCS_ONLY = re.compile(r"\.(md|markdown|rst|txt|adoc|png|jpe?g|gif|svg|webp)$|(^|/)(docs?|LICENSE[^/]*|CHANGELOG[^/]*)(/|$)",
@@ -455,6 +469,7 @@ def main() -> int:
     root = Path(data["root"])
     settings = data.get("settings") or {}
     full = verifiers(data)
+    full += sast_verifier(root, settings)
     if not full:
         return 0                                  # nic do uruchomienia: ck info mówi, że bramka nie ma komend
     base = base_ref(root)

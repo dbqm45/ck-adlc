@@ -1,5 +1,5 @@
 ---
-description: "ck-adlc: router zadania: wybiera ścieżkę (szybka zmiana, bug, plan) i ją uruchamia"
+description: "ck-adlc: router zadania: wybiera ścieżkę (szybka zmiana, bug, feature) i ją uruchamia"
 ---
 Zadanie: {{args}}
 
@@ -16,8 +16,8 @@ Ustal ścieżkę. Typ zgłoszenia (bug, story, task) to tylko wartość startowa
    - `quick`: przeczytaj `.ck-adlc/modules/module-paths/skills/ck-path-quick/SKILL.md` i wykonaj kroki;
    - `bug`: przeczytaj `.ck-adlc/modules/module-paths/skills/ck-path-bug/SKILL.md` i wykonaj kroki;
    - `ask`: zadaj jedno pytanie z Twoją rekomendacją i zakończ turę;
-   - `plan`: napisz krótki plan (cel, pliki, ryzyka, jak sprawdzisz wynik) i zakończ turę: implementację
-     zaczyna dopiero zgoda człowieka;
+   - `feature`: przeczytaj `.ck-adlc/modules/module-paths/skills/ck-path-feature/SKILL.md` i wykonaj fazę 1
+     (specyfikacja); implementację zaczyna dopiero zatwierdzenie przez człowieka;
    - `human`: wyjaśnij powód z `reason` i zakończ turę.
 
-Nie wybieraj ścieżki łagodniejszej niż wynik `route`. Człowiek może ją zmienić (`/ck:quick`, `/ck:bug`).
+Nie wybieraj ścieżki łagodniejszej niż wynik `route`. Wynik ma też `effort` fazy: gdy sesja działa na innym, powiedz to człowiekowi jednym zdaniem. Człowiek może zmienić ścieżkę (`/ck:quick`, `/ck:bug`, `/ck:feature`).

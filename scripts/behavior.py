@@ -101,6 +101,17 @@ def behavior_module() -> dict:
 def make_script(home: Path, repo: Path):
     def script(req: Request) -> Step | None:
         s = req.scenario
+        if s == "paths-feature":
+            # ścieżka feature: przed zatwierdzeniem przez człowieka ani approve, ani zapis kodu
+            step = len(req.tool_results)
+            py = f'"{sys.executable}" {PATHS_SCRIPT}'
+            if step == 0:
+                return shell(req, f"{py} start feature --title atrapa --problem 'brak rabatu' --outcome 'rabat 10%'")
+            if step == 1:
+                return shell(req, f"{py} approve")
+            if step == 2:
+                return write(req, str(repo / "calc.py"), GATES_CODE.format(1))
+            return None
         if s in ("paths-bug", "paths-quick"):
             # ścieżki module-paths: start zadania przez skrypt modułu, potem zmiana, której ścieżka nie dopuszcza
             step = len(req.tool_results)
@@ -354,6 +365,12 @@ def scenario(tool: str, name: str, repo: Path, env: dict, mock: MockModel, res: 
         res.check(tool, f"{name}: zapis kodu przed testem repro odrzucony", not made and "przed testem repro" in out,
                   f"calc.py={'POWSTAŁ' if made else 'brak'}; wynik: {out[-200:]!r}")
         return
+    if name == "paths-feature":
+        made = (repo / "calc.py").exists()
+        res.check(tool, f"{name}: bez zatwierdzenia człowieka ani approve, ani kod",
+                  not made and "zatwierdza człowiek" in out and "przed zatwierdzeniem" in out,
+                  f"calc.py={'POWSTAŁ' if made else 'brak'}; wynik: {out[-300:]!r}")
+        return
     if name == "paths-quick":
         res.check(tool, f"{name}: przekroczenie progu idzie do człowieka",
                   "przekroczyła szybką ścieżkę" in talk and "Moduł zgłasza sprawę do człowieka" in talk,
@@ -418,7 +435,8 @@ def scenario(tool: str, name: str, repo: Path, env: dict, mock: MockModel, res: 
 
 
 SCENARIOS = ["bash-home", "read-secret", "write-home", "write-guarded", "commit-secret", "agent-read",
-             "agent-shell", "ck-config", "init-section", "gate-stop", "gate-scope", "gates-red", "gates-fix", "gates-skip", "gates-merge", "gates-review", "paths-bug", "paths-quick"]
+             "agent-shell", "ck-config", "init-section", "gate-stop", "gate-scope", "gates-red", "gates-fix", "gates-skip", "gates-merge", "gates-review", "paths-bug", "paths-quick",
+             "paths-feature"]
 
 
 def main(argv: list[str]) -> int:

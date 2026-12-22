@@ -422,6 +422,27 @@ def secret_problems(root: Path) -> list[str]:
         return []
 
 
+# SAST (R11): kod generowany przez modele ma podatności w ok. 45% zadań bezpieczeństwa (Veracode 2025), więc
+# zmiana auth, wejścia i logów dostaje analizę statyczną. Narzędzie wybiera projekt (semgrep, bandit, CodeQL…).
+SAST_DEFAULT = ["**/auth/**", "**/*auth*.*", "**/login*", "**/session*", "**/security/**", "**/crypto/**",
+                "**/*password*", "**/*token*", "**/api/**", "**/routes/**", "**/controllers/**", "**/handlers/**",
+                "**/logging/**", "**/*logger*"]
+EXIT_SAST = ("Nie dodawaj narzędzia sam. Zakończ turę raportem: które pliki, i poproś człowieka o komendę SAST "
+             "(`ck config set gates.verify.commands '{\"sast\": \"…\"}' --project`) albo o wyłączenie "
+             "(`gates.sast.missing` = off).")
+
+
+def sast_command(settings: dict) -> str:
+    own = settings.get("verify.commands") or {}
+    cmd = own.get("sast") if isinstance(own, dict) else None
+    return cmd.strip() if isinstance(cmd, str) else ""
+
+
+def sast_files(files: list[str], settings: dict) -> list[str]:
+    pats = settings.get("sast.paths") or SAST_DEFAULT
+    return sorted({f for f in files if not TEST_FILE.search(f) and matches(f, pats)})
+
+
 def ack_path(root: Path) -> Path | None:
     rel = (git(root, "rev-parse", "--git-path", "ck-adlc/gates/ack.json") or "").strip()
     return (root / rel) if rel else None
@@ -478,6 +499,14 @@ def stop(data: dict, root: Path, settings: dict) -> dict:
             if not seen:
                 remember(root, "deps", key)
                 return {"escalate": True, "reason": "zmienione zależności: " + ", ".join(deps[:10]) + ". " + EXIT_DEPS}
+    if settings.get("sast.missing", "ask") == "ask" and not sast_command(settings):
+        hits = sast_files([r for _, r in files] + untracked, settings)
+        if hits:
+            seen, key = acked(root, "sast", hits)
+            if not seen:
+                remember(root, "sast", key)
+                return {"escalate": True, "reason": "zmiana w ścieżkach auth, wejścia albo logów ("
+                        + ", ".join(hits[:8]) + "), a projekt nie ma weryfikatora SAST. " + EXIT_SAST}
     leaks = secret_problems(root)
     if leaks:
         seen, key = acked(root, "secrets", leaks)

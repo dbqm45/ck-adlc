@@ -121,6 +121,7 @@ conformance nie widzi: czy hooki `ck guard` naprawdę zatrzymują to, co zleca m
 | gates-review | `module-gates`: uruchomienie agenta `ck-gates-reviewer` | agent dostaje swoją instrukcję, ma tylko narzędzia do czytania, wynik wraca do sesji |
 | paths-bug | `module-paths`: `start bug`, potem zapis kodu bez testu repro | zapis odrzucony z powodem „przed testem repro”, plik nie powstaje |
 | paths-quick | `module-paths`: `start quick`, potem plik ze 150 liniami | koniec tury przekazuje sprawę człowiekowi: zmiana przekroczyła szybką ścieżkę |
+| paths-feature | `module-paths`: `start feature`, potem `approve` w powłoce i zapis kodu | oba odrzucone: zatwierdza człowiek, kod dopiero po zatwierdzeniu |
 
 Przechodzi w Claude Code, Gemini CLI i Codex (63 sprawdzenia); Copilot wymaga tokenu. Co testy wykryły:
 

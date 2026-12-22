@@ -13,6 +13,8 @@ Szybka zmiana nie ma planu ani bramki spec, więc potrzebuje twardej granicy. Je
    **5 plików**, dotknie `protected_paths` albo zmieni manifest lub lockfile zależności.
 2. Progi to klucze ustawień modułu (`paths.quick.maxLines`, `paths.quick.maxFiles`) z regułą `tighten` w `enforced`
    organizacji.
+   Uwaga (Etap 3, 22 gru 2026): ustawienia modułów nie mają typu liczbowego, więc progi są jednym obiektem
+   `paths.quick.limits` (`{"lines": 100, "files": 5}`), bez reguły `tighten`.
 3. Sprawdza je hook (kontrola zakresu z `module-gates`), a nie model.
 4. Progi zmienia się dopiero na podstawie telemetrii z Etapu 5: odsetka przejść, revertów i poprawek po review.
 

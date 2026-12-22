@@ -8,6 +8,7 @@ co CLI faktycznie wysyła modelowi (nazwy i opisy), bo to zależy od narzędzia,
 
     python scripts/evals.py p1 [--only claude,gemini,codex] [--sizes 20,60,180] [--quick] [--out KATALOG]
     python scripts/evals.py p0 [--only claude] [--k 3] [--human evals/p0/oceny-czlowieka.przyklad.json]
+    python scripts/evals.py paths [--measures p2,p3,p5] [--only …] [--k 1] [--quick]   (scripts/evals_paths.py)
 
 - **P1:** katalog sztucznych skilli o rozłącznych tematach (moduł `module-p1`), prośby „powinien się włączyć”
   i „nie powinien”, warianty: `auto` (sama prośba), `explicit` (nazwa skilla w prośbie), `command` (`/ck:p1`).
@@ -576,10 +577,10 @@ def p0(args, tools: list[str]) -> int:
 def main(argv: list[str]) -> int:
     ap = argparse.ArgumentParser(description=__doc__.split("\n", 1)[0])
     sub = ap.add_subparsers(dest="measure", required=True)
-    for name in ("p1", "p0"):
+    for name in ("p1", "p0", "paths"):
         sp = sub.add_parser(name)
         sp.add_argument("--only", default=",".join(TOOLS))
-        sp.add_argument("--k", type=int, default=1 if name == "p1" else 3, help="powtórzenia każdego przebiegu")
+        sp.add_argument("--k", type=int, default=3 if name == "p0" else 1, help="powtórzenia każdego przebiegu")
         sp.add_argument("--out", default=str(Path(tempfile.gettempdir()) / f"ck-evals-{name}"))
         sp.add_argument("--require", action="store_true", help="brak CLI w PATH to błąd")
         sp.add_argument("--model", choices=["mock"], default="mock",
@@ -587,6 +588,9 @@ def main(argv: list[str]) -> int:
         if name == "p1":
             sp.add_argument("--sizes", default="20,60,180")
             sp.add_argument("--quick", action="store_true", help="4 prośby trafiające i 2 obce na rozmiar")
+        elif name == "paths":
+            sp.add_argument("--measures", default="p2,p3,p5")
+            sp.add_argument("--quick", action="store_true", help="po kilka przypadków każdego pomiaru")
         else:
             sp.add_argument("--human", default=str(EVALS / "p0" / "oceny-czlowieka.przyklad.json"))
     args = ap.parse_args(argv)
@@ -604,6 +608,9 @@ def main(argv: list[str]) -> int:
     if not tools:
         print("brak narzędzi do pomiaru")
         return 1 if args.require else 0
+    if args.measure == "paths":
+        import evals_paths
+        return evals_paths.run(args, tools, Store)
     return p1(args, tools) if args.measure == "p1" else p0(args, tools)
 
 
