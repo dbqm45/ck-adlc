@@ -2,6 +2,13 @@
 
 All notable changes to ck-adlc. Format: Keep a Changelog; versions: SemVer.
 
+## [0.6.2] — 2026-12-22
+Poprawki bramek na macOS i Windows.
+### Fixed
+- **gates:** blokada zakresu i ochrona testów rozpoznają pliki repo podane przez dowiązanie (`/var` i `/private/var` na macOS), krótką nazwę 8.3 albo inną wielkością liter (Windows); wcześniej taki zapis przechodził jako plik spoza repo.
+- **gates:** błąd zastany na bazie jest rozpoznawany także wtedy, gdy wynik testów podaje ścieżkę repo po rozwiązaniu dowiązań (macOS).
+- **tests:** test konfiguracji pytesta przechodzi także bez zainstalowanego pytesta.
+
 ## [0.6.1] — 2026-12-22
 Bramki oszczędniej używają kontekstu i rund, a sekrety, CI i zależności trafiają do człowieka.
 ### Added
