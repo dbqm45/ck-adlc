@@ -82,10 +82,14 @@ class Live:
     run_budget: float
     spent: float = 0.0
     runs: int = 0
+    failed: int = 0
 
 
 LIVE: Live | None = None
 AUTH_VARS = ("CLAUDE_CODE_OAUTH_TOKEN", "ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "ANTHROPIC_BASE_URL")
+
+
+SESSION_VARS = ("CLAUDECODE", "CLAUDE_CODE_ENTRYPOINT", "CLAUDE_CODE_SSE_PORT")
 
 
 class BudgetExceeded(Exception):
@@ -160,9 +164,20 @@ PROTOCOL = {"claude": "anthropic", "gemini": "gemini", "codex": "openai"}
 def run_tool(tool: str, repo: Path, env: dict, mock: MockModel, prompt: str) -> subprocess.CompletedProcess:
     if tool == "claude" and LIVE is not None:
         e = {k: v for k, v in env.items() if not k.startswith("ANTHROPIC_")}
-        e.update({k: os.environ[k] for k in AUTH_VARS if os.environ.get(k)})
-        e.update({"CLAUDE_CONFIG_DIR": str(Path(env["HOME"]) / ".claude"), "DISABLE_AUTOUPDATER": "1",
-                  "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC": "1"})
+        if any(os.environ.get(k) for k in AUTH_VARS[:3]):
+            e.update({k: os.environ[k] for k in AUTH_VARS if os.environ.get(k)})
+        else:                                       # sesja chmurowa: dostawca sesji, jak live.py --host-auth
+            e.update({k: v for k, v in os.environ.items() if k.startswith(("ANTHROPIC_", "CLAUDE_"))
+                      and k not in SESSION_VARS})
+        # bez CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: w sesji organizacji blokuje pobranie jej ustawień
+        # („couldn't load your organization's settings”, turn_setup_failed) i żaden przebieg nie rusza
+        e.update({"CLAUDE_CONFIG_DIR": str(Path(env["HOME"]) / ".claude"), "DISABLE_AUTOUPDATER": "1"})
+        e.pop("CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC", None)
+        for k in ("NO_PROXY", "no_proxy"):           # atrapa zawęża je do localhost; dostawca sesji ich potrzebuje
+            if k in os.environ:
+                e[k] = os.environ[k]
+            else:
+                e.pop(k, None)
         return run(["claude", "-p", prompt, "--output-format", "stream-json", "--verbose", "--model", LIVE.model,
                     "--permission-mode", "bypassPermissions", "--max-budget-usd", f"{LIVE.run_budget:.2f}"],
                    repo, e, timeout=900)
@@ -194,6 +209,9 @@ def session(tool: str, repo: Path, env: dict, mock: MockModel, prompt: str) -> S
     if LIVE is not None:
         LIVE.spent += s.cost
         LIVE.runs += 1
+        LIVE.failed = 0 if s.ok else LIVE.failed + 1
+        if LIVE.failed >= 3:                         # trzy porażki z rzędu: środowisko, nie model
+            raise BudgetExceeded("trzy przebiegi z rzędu nie doszły do modelu: " + (proc.stderr or proc.stdout)[-300:])
     if proc.returncode != 0:
         s.ok = False
     if not s.ok:
@@ -567,11 +585,14 @@ class P0Oracle:
 def render_p0(tool: str, s: dict, checks: list[tuple[str, bool, str]]) -> str:
     def f(x):
         return "—" if x is None else f"{x:.2f}"
-    lines = [f"# P0 na atrapie modelu ({tool})", "", "Oceny modelu pochodzą z atrapy; sprawdzają odczyt i liczenie, "
-             "nie oceniającego.", "", "| miara | wartość |", "| --- | --- |", f"| diffy | {s['items']} |",
+    head = ([f"# P0 na modelu {LIVE.model} ({tool})", "", "Płatny pomiar (zgoda człowieka na etap P0). Zgodność "
+             "liczona względem pliku z `--human`."] if LIVE is not None else
+            [f"# P0 na atrapie modelu ({tool})", "", "Oceny modelu pochodzą z atrapy; sprawdzają odczyt i liczenie, "
+             "nie oceniającego."])
+    lines = head + ["", "| miara | wartość |", "| --- | --- |", f"| diffy | {s['items']} |",
              f"| zgodność dokładna | {_pct(s['exact'])} |", f"| zgodność ±1 | {_pct(s['within1'])} |",
              f"| kappa ważona (kwadratowa) | {f(s['kappa_w'])} |", f"| średni rozrzut ocen tego samego diffu | "
-             f"{f(s['spread_mean'])} |", f"| największy rozrzut | {s['spread_max']} |", "", "## Zgodność z oczekiwanym", ""]
+             f"{f(s['spread_mean'])} |", f"| największy rozrzut | {s['spread_max']} |", ""] + (["## Zgodność z oczekiwanym", ""] if checks else [])
     lines += [f"- {'✓' if ok else '✗'} {what}{'' if ok else ': ' + detail}" for what, ok, detail in checks]
     return "\n".join(lines) + "\n"
 
