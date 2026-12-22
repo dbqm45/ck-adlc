@@ -1,6 +1,6 @@
 # Plan pomiarów przed projektem ścieżek zadań
 
-Stan: ścieżka A dla P0 i P1 działa (`scripts/evals.py`, wyniki: `docs/evals/2026-12-20-p0-p1-atrapa.md`), dla P2, P3 i P5 od 22 gru 2026 (`scripts/evals.py paths`, wyniki: `docs/evals/2026-12-22-p2-p3-p5-atrapa.md`); cała ścieżka B czeka. Decyzja o płatnym pomiarze: później (20 gru 2026).
+Stan: ścieżka A dla P0 i P1 działa (`scripts/evals.py`, wyniki: `docs/evals/2026-12-20-p0-p1-atrapa.md`), dla P2, P3 i P5 od 22 gru 2026 (`scripts/evals.py paths`, wyniki: `docs/evals/2026-12-22-p2-p3-p5-atrapa.md`); ścieżka B ma od 0.9.0 runner z bramką zgody i limitem kosztu (`--consent`, `--budget`), żaden płatny etap nie był jeszcze uruchomiony. Decyzja o płatnym pomiarze: później (20 gru 2026).
 Podstawa: raport „Skille, persony i subagenci w harnessie” (20 gru 2026) i jego sekcja „Weryfikacja w źródłach
 pierwotnych”, uzupełnione raportem „Kontekst transformerów a ścieżki i tf” (20 gru 2026): P0, P5, liczba powtórzeń,
 zestaw potwierdzający. Wzór narzędzia: `tf` `tools/bench.py` i `tools/bench/persona_ab.py` (przeniesienie do rejestru
@@ -94,6 +94,19 @@ Stan ścieżki A (20 gru 2026):
 ## Ścieżka B: płatny pomiar na prawdziwych modelach
 
 Warunek: ścieżka A zielona i zgoda człowieka na koszt (data i limit wpisane w raporcie, jak w `tf`).
+
+Uruchomienie (od 0.9.0, na razie tylko Claude Code, bo tylko on podaje koszt przebiegu):
+
+```bash
+python scripts/evals.py p0 --only claude --model claude-sonnet-5-6 --consent p0 --budget 5 --human evals/p0/oceny-czlowieka.json
+```
+
+- `--consent` musi nazywać dokładnie uruchamiany etap: `p0`, `p1` albo `paths:<pomiary>` (np. `paths:p2,p5`).
+  Zgoda na jeden etap nie otwiera następnego. Agent nie podaje `--consent` bez zgody człowieka w rozmowie.
+- `--budget` (USD) jest wymagany i zatrzymuje pomiar po przekroczeniu sumy; `--run-budget` (domyślnie 1 USD)
+  trafia do `claude --max-budget-usd`. Przerwany pomiar wznawia to samo polecenie (zapisane przebiegi są pomijane).
+- Raport na prawdziwym modelu nie porównuje z tabelą atrapy; pokazuje zmierzone wartości, pass@1, pass^k i koszt.
+- Kolejność etapów (plan, 5.3): P0 (40 diffów ocenionych przez człowieka), P1, potem P2 i P5, na końcu P3 i P4.
 
 - Modele: co najmniej dwa, Claude i jeden spoza Anthropic (Codex albo Gemini), bo efekty person różnią się między
   modelami (arXiv 2607.17420: Opus i GPT-5.5). Klucze przez formularz środowiska, nigdy w czacie ani w repo.

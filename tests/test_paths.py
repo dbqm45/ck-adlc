@@ -273,6 +273,18 @@ class BugTest(PathsBase):
         git(self.root, "add", "-A")
         git(self.root, "commit", "-qm", "test i plik zadania")
         self.assertIsNone(self.stop(active=True))
+        # telemetria: zdarzenia modułu i tury z etykietą ścieżki, metryki w ck info --stats
+        data = json.loads(self.ok("info", "--stats", "--json").stdout)["paths"]["bug"]
+        self.assertEqual(data["started"], 1)
+        self.assertGreaterEqual(data["block"], 2)
+        self.assertIn("bug-verify", data["blocks"])
+        self.assertIn("bug-artifacts", data["blocks"])
+        self.assertIsNotNone(data["gateWaitMinMedian"])
+        self.assertIsNotNone(data["stopMsMedian"])
+        git(self.root, "checkout", "-q", self.main)
+        git(self.root, "merge", "-q", "--no-ff", "-m", "merge", "feature")
+        pair = json.loads(self.ok("info", "--stats", "--json").stdout)["paths"]["bug"]["pair"]
+        self.assertEqual((pair["merged"], pair["followup"]), (1, 0))
 
     def test_verify_requires_code_change(self):
         self.start()
@@ -418,6 +430,10 @@ class FeatureTest(PathsBase):
         git(self.root, "add", "-A")
         git(self.root, "commit", "-qm", "spec")
         self.assertIsNone(self.stop(active=True))
+        data = json.loads(self.ok("info", "--stats", "--json").stdout)["paths"]["feature"]
+        self.assertEqual((data["started"], data["handoffs"]), (1, 1))
+        self.assertIn("feature-artifacts", data["blocks"])
+        self.assertIsNotNone(data["gateWaitMinMedian"])               # od recenzji ok do zatwierdzenia
 
     def test_spec_change_after_approval_invalidates(self):
         rel = self.ready()

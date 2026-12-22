@@ -141,6 +141,10 @@ Działa zawsze, bez ustawienia, które ją wyłącza.
   „Do not report”, soczewki w trybie shadow. Skopiuj szablon do repo i dopasuj do zespołu.
 - Recenzja nie jest jeszcze wymuszana hookiem. Wymusi ją ścieżka zadania (`module-paths`, Etap 3).
 
+Krok 4 `/ck:review` zapisuje werdykt recenzenta w lokalnym dzienniku hooków
+(`python .ck-adlc/modules/module-gates/hooks/scope.py review --verdict ok|important --important N`);
+`ck info --stats` liczy z tego weta recenzenta ([docs/telemetria.md](../../docs/telemetria.md)).
+
 ## Merge robi człowiek
 
 Hook `pre-tool` odrzuca polecenia, które zamykają zadanie za człowieka:

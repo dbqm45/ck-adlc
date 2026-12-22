@@ -264,6 +264,7 @@ def cmd_review(args, root: Path) -> int:
     body = f"{P.now()}, werdykt **{args.verdict}**, skrót `{h}`\n\n{notes or '(bez uwag)'}"
     text = P.set_status(P.replace_section(text, "Recenzja specyfikacji", body), status)
     (root / state["file"]).write_text(text, encoding="utf-8")
+    P.event(root, "spec-review", labels={"path": "feature", "task": state["file"]}, verdict=args.verdict)
     if status == "conflict":
         print("Zapisano konflikt specyfikacji z domeną. Zakończ turę: rozstrzyga człowiek.")
     else:
@@ -299,6 +300,8 @@ def cmd_approve(args, root: Path) -> int:
             + "\n\nZmiana specyfikacji po zatwierdzeniu wymaga ponownej recenzji i zatwierdzenia.")
     text = P.set_status(P.replace_section(text, "Zatwierdzenie", body), "approved")
     (root / state["file"]).write_text(text, encoding="utf-8")
+    P.event(root, "approve", labels={"path": "feature", "task": state["file"]},
+            despite_conflict=bool(args.despite_conflict))
     print(f"Zatwierdzone ({h}). Agent zapisze teraz plik przekazania (`handoff`); implementację zacznij w nowej "
           "sesji.")
     return 0
@@ -320,6 +323,7 @@ def cmd_finish(args, root: Path) -> int:
     state.update({"status": "done", "done": P.now()})
     P.save_state(root, state)
     (root / state["file"]).write_text(P.set_status(text, "done"), encoding="utf-8")
+    P.event(root, "finish", labels={"path": "feature", "task": state["file"]})
     print(f"Implementacja zakończona. Dołącz {state['file']} do commita; potem /ck:review.")
     return 0
 
@@ -330,7 +334,7 @@ def cmd_finish(args, root: Path) -> int:
 def approve_blocked(data: dict) -> dict:
     """Zatwierdzenie należy do człowieka: agent nie uruchamia `approve`."""
     if data.get("tool") == "shell" and APPROVE_CMD.search(data.get("command") or ""):
-        return {"block": True, "reason": "specyfikację zatwierdza człowiek w swoim terminalu, nie agent. "
+        return {"block": True, "kind": "feature-approve", "reason": "specyfikację zatwierdza człowiek w swoim terminalu, nie agent. "
                                          "Zakończ turę i poproś o zatwierdzenie."}
     return {}
 
@@ -362,7 +366,7 @@ def hook_pre(data: dict, root: Path, state: dict, settings: dict) -> dict:
             continue
         bad.append(rel)
     if bad:
-        return {"block": True, "reason": f"zapis {', '.join(bad[:5])} przed zatwierdzeniem: {why}. W fazie spec "
+        return {"block": True, "kind": "feature-gate", "reason": f"zapis {', '.join(bad[:5])} przed zatwierdzeniem: {why}. W fazie spec "
                                          f"zmieniasz tylko plik specyfikacji {state['file']}."}
     return {}
 
@@ -371,20 +375,20 @@ def hook_stop(data: dict, root: Path, state: dict, settings: dict, counts: dict)
     code = sorted(f for f in counts if not P.is_task_file(f, settings))
     ok, why = current(root, state)
     if code and not ok:
-        return {"block": True, "reason": f"zmiany poza specyfikacją ({', '.join(code[:5])}), a {why}. Cofnij je: "
+        return {"block": True, "kind": "feature-gate", "reason": f"zmiany poza specyfikacją ({', '.join(code[:5])}), a {why}. Cofnij je: "
                                          "implementacja zaczyna się po zatwierdzeniu, w nowej sesji."}
     status = state.get("status")
     if status == "conflict" and not P.acked(root, state, "feature:conflict:" + state["review"]["hash"]):
-        return {"escalate": True, "reason": "recenzja specyfikacji zgłosiła sprzeczność z dokumentami domeny: "
+        return {"escalate": True, "kind": "feature-conflict", "reason": "recenzja specyfikacji zgłosiła sprzeczność z dokumentami domeny: "
                 f"{state['review'].get('notes', '')}. Decyzja należy do człowieka: poprawić specyfikację albo "
                 "zatwierdzić ją świadomie (`approve --despite-conflict`)."}
     if status == "reviewed" and not P.acked(root, state, "feature:approve:" + state["review"]["hash"]):
-        return {"escalate": True, "reason": f"specyfikacja {state['file']} jest gotowa i zrecenzowana. Zatwierdź "
+        return {"escalate": True, "kind": "feature-wait", "reason": f"specyfikacja {state['file']} jest gotowa i zrecenzowana. Zatwierdź "
                 f"ją w swoim terminalu: `python {P.SELF} approve` (albo popraw i poproś o nową recenzję)."}
     base = state["base"]
     committed = [f for f in (P.git(root, "diff", "--name-only", f"{base}..HEAD") or "").splitlines() if f]
     if ok and committed and any(not P.is_task_file(f, settings) for f in committed) \
             and state["file"] not in committed:
-        return {"block": True, "reason": f"commit z implementacją nie zawiera specyfikacji {state['file']}. "
+        return {"block": True, "kind": "feature-artifacts", "reason": f"commit z implementacją nie zawiera specyfikacji {state['file']}. "
                                          "Dołącz ją do commita (zostaje w repo jako opis zmiany)."}
     return {}

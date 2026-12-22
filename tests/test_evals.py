@@ -167,6 +167,24 @@ class PathsMeasuresTest(unittest.TestCase):
         import evals_paths
         self.m = evals_paths
 
+    def test_pass_at_1_and_pass_hat_k(self):
+        def p5(case, *hidden):
+            return [{"measure": "p5", "case": case, "hidden": h} for h in hidden]
+        rows = p5("a", True, True, True) + p5("b", True, False, True) + p5("c", False, False, False)
+        r = self.m.pass_k(rows, 3)
+        self.assertEqual(r["cases"], 3)
+        self.assertAlmostEqual(r["pass1"], round((1 + 2 / 3 + 0) / 3, 3))
+        self.assertAlmostEqual(r["passk"], round(1 / 3, 3))          # tylko "a" przechodzi 3 z 3
+        self.assertAlmostEqual(self.m.pass_k(rows, 2)["passk"], round((1 + 1 / 3) / 3, 3))
+        self.assertIsNone(self.m.pass_k(p5("a", True), 3)["passk"])  # za mało przebiegów na pass^3
+        p2 = {"measure": "p2", "file": "x.py", "line": 10}
+        self.assertTrue(self.m.success({**p2, "notes": [{"plik": "x.py", "linia": 11}]}))
+        self.assertFalse(self.m.success({**p2, "notes": [{"plik": "x.py", "linia": 11}, {"plik": "y.py", "linia": 1}]}))
+        self.assertTrue(self.m.success({**p2, "line": None, "notes": []}))
+        p3 = {"measure": "p3", "asked": False, "changed": ["a.py"], "test_first": None}
+        self.assertTrue(self.m.success({**p3, "kind": "clear"}))
+        self.assertFalse(self.m.success({**p3, "kind": "unclear"}))
+
     def test_changes_apply_and_bug_lines_point_at_planted_line(self):
         bugs = [c for c in self.m.CHANGES if c.mark]
         self.assertEqual((len(bugs), len(self.m.CHANGES) - len(bugs)), (12, 3))
@@ -230,3 +248,57 @@ class StoreTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class LiveTest(unittest.TestCase):
+    """Ścieżka B: zgoda na etap, limit kosztu, przekazanie modelu i logowania do `claude` (bez wywołania modelu)."""
+
+    def tearDown(self):
+        evals.LIVE = None
+
+    def args(self, *argv):
+        import argparse
+        ns = argparse.Namespace(measure="paths", measures="p2,p5", model="mock", consent="", budget=None,
+                                run_budget=1.0, only="claude", out="x")
+        for k, v in zip(argv[::2], argv[1::2]):
+            setattr(ns, k, v)
+        return ns
+
+    def test_consent_must_name_the_stage(self):
+        import os
+        from unittest import mock
+        with mock.patch.dict(os.environ, {"ANTHROPIC_API_KEY": "x"}):
+            self.assertIn("--consent paths:p2,p5", evals.live_setup(self.args("model", "m")))
+            self.assertIn("--consent paths:p2,p5", evals.live_setup(self.args("model", "m", "consent", "paths:p2")))
+            self.assertIn("--budget", evals.live_setup(self.args("model", "m", "consent", "paths:p2,p5")))
+            self.assertIn("tylko z Claude", evals.live_setup(self.args("model", "m", "consent", "paths:p2,p5",
+                                                                        "budget", 2.0, "only", "claude,codex")))
+            self.assertEqual(evals.live_setup(self.args("model", "m", "consent", "paths:p2,p5", "budget", 2.0,
+                                                        "run_budget", 5.0)), "")
+        self.assertEqual((evals.LIVE.model, evals.LIVE.budget, evals.LIVE.run_budget), ("m", 2.0, 2.0))
+        self.assertIn("dotyczą tylko płatnego", evals.live_setup(self.args("consent", "p0")))
+
+    def test_session_passes_model_budget_and_auth_and_stops_at_limit(self):
+        import os
+        import subprocess
+        from unittest import mock
+        evals.LIVE = evals.Live("m", budget=1.0, run_budget=0.5)
+        result = '{"type":"result","is_error":false,"result":"ok","total_cost_usd":0.6}\n'
+        seen = {}
+
+        def fake(cmd, cwd, env, timeout=None):
+            seen.update(cmd=cmd, env=env)
+            return subprocess.CompletedProcess(cmd, 0, result, "")
+        with mock.patch.object(evals, "run", fake), \
+                mock.patch.dict(os.environ, {"CLAUDE_CODE_OAUTH_TOKEN": "tok"}):
+            s = evals.session("claude", Path("."), {"HOME": "/h", "ANTHROPIC_BASE_URL": "http://mock"}, None, "p")
+            self.assertTrue(s.ok)
+            self.assertEqual(s.cost, 0.6)
+            self.assertEqual(seen["cmd"][seen["cmd"].index("--model") + 1], "m")
+            self.assertEqual(seen["cmd"][seen["cmd"].index("--max-budget-usd") + 1], "0.50")
+            self.assertEqual(seen["env"]["CLAUDE_CODE_OAUTH_TOKEN"], "tok")
+            self.assertNotEqual(seen["env"].get("ANTHROPIC_BASE_URL"), "http://mock")   # bez atrapy
+            evals.session("claude", Path("."), {"HOME": "/h"}, None, "p")
+            with self.assertRaises(evals.BudgetExceeded):
+                evals.session("claude", Path("."), {"HOME": "/h"}, None, "p")
+        self.assertEqual(evals.LIVE.runs, 2)

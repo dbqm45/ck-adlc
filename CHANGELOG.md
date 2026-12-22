@@ -2,6 +2,12 @@
 
 All notable changes to ck-adlc. Format: Keep a Changelog; versions: SemVer.
 
+## [Unreleased]
+### Added
+- **core:** telemetria lokalna `ck info --stats [--days N] [--json]`: metryki per ścieżka zadania z dziennika hooków (tury, rundy weryfikatorów, blokady i eskalacje według rodzaju, odmowy przed narzędziem, czas hooków, deeskalacje, konflikty i czekanie na bramce, weta recenzenta, przekazania) oraz para główna z historii git: czas do merge'a i odsetek revertów albo poprawek `fix:` w 14 dni. Dziennik notuje każde zakończenie tury (wynik, czas, rodzaj blokady, etykiety modułu) i rotuje się po 5 MB.
+- **paths, gates:** (`module-paths` i `module-gates` 0.3.0) rodzaje blokad (`kind`), etykieta ścieżki zadania i zdarzenia modułów w dzienniku (route, start, repro, verify, spec-review, approve, handoff, finish); `/ck:review` zapisuje werdykt recenzenta.
+- **evals:** pass@1 i pass^k w raporcie `scripts/evals.py paths`; płatny pomiar na Claude Code (`--model`) tylko ze zgodą na dany etap (`--consent`) i limitem kosztu (`--budget`, `--run-budget`).
+
 ## [0.8.0] — 2026-12-22
 Ścieżka feature, granica faz, effort i SAST (Etap 4).
 ### Added

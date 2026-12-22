@@ -269,6 +269,17 @@ def cmd_uninstall(args: argparse.Namespace) -> int:
 
 def cmd_info(args: argparse.Namespace) -> int:
     root = repo.git_root()
+    if args.stats:
+        if root is None:
+            _say("ck info --stats: to nie jest repozytorium git")
+            return EXIT_PROBLEM
+        from ck import stats
+        data = stats.collect(root, args.days)
+        if args.json:
+            print(json.dumps(data, ensure_ascii=False, indent=2))
+        else:
+            _say(*stats.render(data))
+        return EXIT_OK
     data = info.diagnose(root)
     if not args.offline and not selfver.disabled():
         data["latest"] = selfver.latest()
@@ -693,6 +704,10 @@ def build_parser() -> argparse.ArgumentParser:
                    help="(CI, sieć) sprawdza przypięcie polityki organizacji z jej repo")
     s.add_argument("--require-org", metavar="github:WŁAŚCICIEL/REPO/PLIK[@WERSJA]",
                    help="(CI organizacji, sieć) projekt musi dziedziczyć tę politykę; zawiera --verify-org")
+    s.add_argument("--stats", action="store_true",
+                   help="metryki z lokalnego dziennika hooków per ścieżka zadania (rundy, eskalacje, bramki, "
+                        "czas do merge'a, reverty i poprawki)")
+    s.add_argument("--days", type=int, metavar="N", help="z --stats: tylko ostatnie N dni")
     s.add_argument("--offline", action="store_true",
                    help="bez sprawdzania najnowszego wydania (domyślnie raz na dobę; w CI nigdy)")
     s.set_defaults(run=cmd_info)

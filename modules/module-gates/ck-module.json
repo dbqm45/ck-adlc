@@ -1,6 +1,6 @@
 {
   "name": "module-gates",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "type": "workflow",
   "description": "Wspólny koniec zadania: weryfikatory przy zakończeniu tury, kontrola zakresu, ochrona testów, limit rund i eskalacja do człowieka.",
   "core": ">=0.6.1 <1.0",

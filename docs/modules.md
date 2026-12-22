@@ -114,6 +114,8 @@ Moduł może wymusić krok zamiast o nim przypominać ([ADR-0011](adr/0011-hooki
   podaje (inaczej pusty napis), i `settings`: ustawienia modułu po scaleniu warstw,
   klucze bez przestrzeni (`verify.kinds`, nie `gates.verify.kinds`).
   Odpowiada `{}` albo `{"block": true, "reason": "…"}`; `"escalate": true` przekazuje sprawę człowiekowi od razu.
+  Opcjonalnie `"kind"` (rodzaj blokady, np. `verify`, `scope`, `bug-order`) i `"labels"` (np. `{"path": "bug"}`)
+  trafiają do dziennika i do `ck info --stats`.
 - Narzędzie woła jeden wpis na zdarzenie: `ck hook stop --host …`. `ck hook` uruchamia skrypty modułów po kolei,
   sprawdza ich sumy z manifestu instalacji i tłumaczy odpowiedź na format narzędzia.
 - Limit rund: po `hooks.maxAttempts` blokadach z rzędu (domyślnie 2) kolejna blokada każe zakończyć turę raportem,
@@ -121,7 +123,13 @@ Moduł może wymusić krok zamiast o nim przypominać ([ADR-0011](adr/0011-hooki
 - Błąd skryptu, przekroczony czas i skrypt zmieniony po instalacji blokują. Przy ponownej próbie zakończenia błąd
   przepuszcza, żeby uszkodzony hook nie zapętlił sesji.
 - Codex uruchamia zmienione hooki projektu dopiero po zgodzie (`/hooks`); `ck module add` i `ck info` o tym mówią.
-- Dziennik blokad i eskalacji: `.git/ck-adlc/hooks/log.jsonl` (lokalnie, nic nie jest wysyłane).
+- Dziennik hooków (telemetria lokalna, nic nie jest wysyłane): `.git/ck-adlc/hooks/log.jsonl`, po 5 MB
+  poprzedni w `log.1.jsonl`. Wpis na każde zakończenie tury z modułami (wynik, runda, czas skryptów, rodzaj
+  blokady, etykiety), na każdą odmowę przed narzędziem i na zdarzenia modułów (`"event": "module"`, np. start
+  zadania, recenzja, zatwierdzenie). Moduł dopisuje zdarzenie sam do pliku spod `git rev-parse --git-path
+  ck-adlc/hooks/log.jsonl`.
+- `ck info --stats [--days N] [--json]`: metryki per ścieżka zadania z dziennika i z historii git
+  ([telemetria.md](telemetria.md)).
 
 ## Skille ścieżek
 

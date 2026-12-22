@@ -79,6 +79,20 @@ def repo_root(cwd: Path) -> Path | None:
     return Path(out.strip()) if out else None
 
 
+def event(root: Path, action: str, **fields) -> None:
+    """Zdarzenie modułu w dzienniku hooków rdzenia (`ck info --stats`); lokalnie, błąd zapisu niczego nie zmienia."""
+    out = (git(root, "rev-parse", "--git-path", "ck-adlc/hooks/log.jsonl") or "").strip()
+    p = Path(out or ".git/ck-adlc/hooks/log.jsonl")
+    p = p if p.is_absolute() else root / p
+    try:
+        p.parent.mkdir(parents=True, exist_ok=True)
+        with p.open("a", encoding="utf-8") as f:
+            f.write(json.dumps({"t": int(dt.datetime.now().timestamp()), "event": "module", "module": "module-paths",
+                                "action": action, **fields}, ensure_ascii=False) + "\n")
+    except OSError:
+        pass
+
+
 def state_file(root: Path) -> Path:
     out = (git(root, "rev-parse", "--git-path", "ck-adlc/paths/task.json") or "").strip()
     p = Path(out or ".git/ck-adlc/paths/task.json")
@@ -255,6 +269,26 @@ def route(kind: str, unclear: bool, oracle: bool, paths: list[str], lines: int, 
 # ---------------------------------------------------------------- polecenia agenta
 
 
+def last_route(root: Path) -> str:
+    """Ścieżka z ostatniego `route` w ciągu godziny (do liczenia deeskalacji: start łagodniejszy niż route)."""
+    out = (git(root, "rev-parse", "--git-path", "ck-adlc/hooks/log.jsonl") or "").strip()
+    p = Path(out or ".git/ck-adlc/hooks/log.jsonl")
+    p = p if p.is_absolute() else root / p
+    try:
+        lines = p.read_text(encoding="utf-8").splitlines()[-200:]
+    except OSError:
+        return ""
+    limit = dt.datetime.now().timestamp() - 3600
+    for line in reversed(lines):
+        try:
+            rec = json.loads(line)
+        except ValueError:
+            continue
+        if rec.get("event") == "module" and rec.get("action") == "route" and rec.get("t", 0) >= limit:
+            return str((rec.get("labels") or {}).get("path", ""))
+    return ""
+
+
 def cmd_route(args, root: Path) -> int:
     settings = settings_from_ck(root)
     res = route(args.kind, args.unclear == "yes", args.oracle == "yes",
@@ -265,6 +299,7 @@ def cmd_route(args, root: Path) -> int:
     defaults = {"quick": "low", "bug": "medium", "feature": "high"}
     if res["path"] in defaults:
         res["effort"] = level if level in ("low", "medium", "high", "max") else defaults[res["path"]]
+    event(root, "route", labels={"path": res["path"]}, kind=args.kind)
     print(json.dumps(res, ensure_ascii=False))
     return 0
 
@@ -323,6 +358,7 @@ def cmd_start(args, root: Path) -> int:
     target.write_text(body, encoding="utf-8")
     save_state(root, {"path": args.path, "file": rel, "title": title, "base": head, "status": status,
                       "started": now(), "acked": []})
+    event(root, "start", labels={"path": args.path, "task": rel}, routed=last_route(root))
     print(json.dumps({"path": args.path, "file": rel, "base": head[:12]}, ensure_ascii=False))
     if args.path == "bug":
         print("Następny krok: test repro, który pada z podanego powodu, i "
@@ -385,6 +421,7 @@ def cmd_repro(args, root: Path) -> int:
     text = replace_section(text, "Repro", f"`{args.cmd}`; oczekiwany powód: `{args.expect}`")
     text = replace_section(text, "Przed poprawką", run_record(args.cmd, code, out))
     p.write_text(set_status(text, "reproduced"), encoding="utf-8")
+    event(root, "repro", labels={"path": "bug", "task": state["file"]})
     print(f"Repro zapisane w {state['file']}: test pada z podanego powodu. Teraz popraw kod i uruchom "
           f"`python {SELF} verify`.")
     return 0
@@ -412,6 +449,7 @@ def cmd_verify(args, root: Path) -> int:
     text = p.read_text(encoding="utf-8") if p.exists() else ""
     text = replace_section(text, "Po poprawce", run_record(cmd, code, out))
     p.write_text(set_status(text, "verified"), encoding="utf-8")
+    event(root, "verify", labels={"path": "bug", "task": state["file"]})
     print(f"Zweryfikowane: ten sam test przechodzi. Dołącz {state['file']} i test do commita.")
     return 0
 
@@ -435,6 +473,7 @@ def cmd_handoff(args, root: Path) -> int:
     target.write_text(text, encoding="utf-8")
     state.setdefault("handoffs", []).append({"file": rel, "status": state.get("status"), "at": now()})
     save_state(root, state)
+    event(root, "handoff", labels={"path": state["path"], "task": state["file"]}, status=state.get("status"))
     print(f"Plik przekazania: {rel}. Zakończ turę; następną fazę zacznij w nowej sesji od tego pliku.")
     return 0
 
@@ -484,7 +523,7 @@ def hook_pre(data: dict, root: Path, state: dict, settings: dict) -> dict:
             continue
         bad.append(rel)
     if bad:
-        return {"block": True, "reason": f"zmiana kodu ({', '.join(bad[:5])}) przed testem repro. " + EXIT_REPRO}
+        return {"block": True, "kind": "bug-order", "reason": f"zmiana kodu ({', '.join(bad[:5])}) przed testem repro. " + EXIT_REPRO}
     return {}
 
 
@@ -518,19 +557,19 @@ def hook_stop(data: dict, root: Path, state: dict, settings: dict) -> dict:
         if why and not acked(root, state, "quick:" + "|".join(why)):
             state["status"] = "escalated"
             save_state(root, state)
-            return {"escalate": True, "reason": "zmiana przekroczyła szybką ścieżkę: " + "; ".join(why) + ". "
+            return {"escalate": True, "kind": "quick-limit", "reason": "zmiana przekroczyła szybką ścieżkę: " + "; ".join(why) + ". "
                     + EXIT_QUICK}
         return {}
     # bug
     code = code_files(counts, settings)
     if not state.get("repro"):
         if code:
-            return {"block": True, "reason": f"zmiana kodu ({', '.join(code[:5])}) bez testu repro. Cofnij ją, "
+            return {"block": True, "kind": "bug-order", "reason": f"zmiana kodu ({', '.join(code[:5])}) bez testu repro. Cofnij ją, "
                     "zapisz repro, potem popraw. " + EXIT_REPRO}
         return {}                    # sama analiza albo pytanie do człowieka
     if state.get("status") != "verified":
         if code:
-            return {"block": True, "reason": f"poprawka bez weryfikacji: uruchom `python {SELF} verify` (ten sam "
+            return {"block": True, "kind": "bug-verify", "reason": f"poprawka bez weryfikacji: uruchom `python {SELF} verify` (ten sam "
                     "test repro musi przejść). Tylko status verified kończy ścieżkę bug."}
         return {}
     committed = [f for f in (git(root, "diff", "--name-only", f"{base}..HEAD") or "").splitlines() if f]
@@ -541,7 +580,7 @@ def hook_stop(data: dict, root: Path, state: dict, settings: dict) -> dict:
         if not any(TEST_FILE.search(f) for f in committed):
             missing.append("test repro")
         if missing:
-            return {"block": True, "reason": "commit z poprawką nie zawiera: " + ", ".join(missing)
+            return {"block": True, "kind": "bug-artifacts", "reason": "commit z poprawką nie zawiera: " + ", ".join(missing)
                     + ". Dołącz je do commita (artefakty zostają w repo jako dowód)."}
     return context_warning(data, root, state, settings)
 
@@ -558,7 +597,7 @@ def context_warning(data: dict, root: Path, state: dict, settings: dict) -> dict
     tokens = feature.context_tokens(data.get("transcript") or "")
     if not tokens or limit <= 0 or tokens < limit or acked(root, state, f"context:{limit}"):
         return {}
-    return {"escalate": True, "reason": f"kontekst sesji ma ok. {tokens // 1000} tys. tokenów (próg {limit // 1000} "
+    return {"escalate": True, "kind": "context", "reason": f"kontekst sesji ma ok. {tokens // 1000} tys. tokenów (próg {limit // 1000} "
             f"tys.): jakość spada z długością kontekstu. Zamknij fazę: `python {SELF} handoff --note '…'`, potem "
             "nowa sesja od pliku przekazania."}
 
@@ -582,6 +621,9 @@ def hook(raw: str) -> int:
     settings = {**DEFAULTS, **(data.get("settings") or {})}
     res = hook_stop(data, root, state, settings) if data.get("event") == "stop" else \
         hook_pre(data, root, state, settings)
+    # etykiety do telemetrii rdzenia (ck info --stats liczy metryki per ścieżka)
+    res = {**res, "labels": {"path": state.get("path", ""), "status": str(state.get("status", "")),
+                             "task": state.get("file", "")}}
     print(json.dumps(res, ensure_ascii=False))
     return 0
 

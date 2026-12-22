@@ -101,6 +101,13 @@ zmianami jest blokowany. Commit z implementacją musi zawierać plik specyfikacj
 `paths.py status` pokazuje aktywne zadanie, `paths.py clear` je czyści (plik zadania zostaje). Nowy `start`
 odmawia, dopóki poprzednie zadanie nie jest `verified`, `done` albo przekazane człowiekowi (`--replace` zastępuje).
 
+## Telemetria
+
+Odpowiedź hooka niesie etykietę ścieżki i zadania (`labels`) i rodzaj blokady (`kind`), a polecenia skryptu
+(`route`, `start`, `repro`, `verify`, `spec-review`, `approve`, `handoff`, `finish`) dopisują zdarzenie do
+lokalnego dziennika hooków rdzenia. `ck info --stats` liczy z nich metryki per ścieżka i parę główną (czas do
+merge'a pliku zadania, reverty i poprawki): [docs/telemetria.md](../../docs/telemetria.md).
+
 ## Ustawienia
 
 | Klucz | Domyślnie | Znaczenie |

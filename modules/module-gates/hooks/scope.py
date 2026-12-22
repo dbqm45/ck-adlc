@@ -23,6 +23,7 @@ import re
 import shlex
 import subprocess
 import sys
+import time
 from pathlib import Path
 
 TEST_FILE = re.compile(
@@ -200,14 +201,14 @@ def pre_tool(data: dict, root: Path, settings: dict) -> dict:
     if data.get("tool") == "shell":
         merge = merge_problem(data.get("command") or "", root, settings)
         if merge:
-            return {"block": True, "reason": f"{merge}. " + EXIT_MERGE}
+            return {"block": True, "kind": "merge", "reason": f"{merge}. " + EXIT_MERGE}
     problems = []
     for raw in data.get("paths") or []:
         rel = relative(root, raw, cwd)
         if rel is not None and scope_problem(rel, settings):
             problems.append(scope_problem(rel, settings))
     if problems:
-        return {"block": True, "reason": "; ".join(problems) + ". " + EXIT_SCOPE}
+        return {"block": True, "kind": "scope", "reason": "; ".join(problems) + ". " + EXIT_SCOPE}
     markers = disable_markers(settings)
     for raw, text in data.get("contents") or []:
         rel = relative(root, raw, cwd)
@@ -219,7 +220,7 @@ def pre_tool(data: dict, root: Path, settings: dict) -> dict:
             continue
         new = [m.pattern for m in markers if m.search(text) and not m.search(old)]
         if new:
-            return {"block": True, "reason": f"{rel}: zmiana wyłącza test (znacznik {new[0]!r}). " + EXIT_TESTS}
+            return {"block": True, "kind": "tests", "reason": f"{rel}: zmiana wyłącza test (znacznik {new[0]!r}). " + EXIT_TESTS}
     return {}
 
 
@@ -484,13 +485,13 @@ def stop(data: dict, root: Path, settings: dict) -> dict:
             remember(root, "scope", key)
             shown = ", ".join(out_of_scope[:10]) + (f" (i {len(out_of_scope) - 10} więcej)"
                                                      if len(out_of_scope) > 10 else "")
-            return {"escalate": True, "reason": f"pliki poza zakresem: {shown}. " + EXIT_SCOPE}
+            return {"escalate": True, "kind": "scope", "reason": f"pliki poza zakresem: {shown}. " + EXIT_SCOPE}
     configs = verifier_problems(root, base, files, untracked)
     if configs:
         seen, key = acked(root, "verifiers", configs)
         if not seen:
             remember(root, "verifiers", key)
-            return {"escalate": True, "reason": "zmieniona konfiguracja weryfikatorów: " + ", ".join(configs)
+            return {"escalate": True, "kind": "verifiers", "reason": "zmieniona konfiguracja weryfikatorów: " + ", ".join(configs)
                     + ". " + EXIT_VERIFIERS}
     if settings.get("scope.dependencies", "ask") == "ask":
         deps = dependency_problems(root, base, files, untracked)
@@ -498,14 +499,14 @@ def stop(data: dict, root: Path, settings: dict) -> dict:
             seen, key = acked(root, "deps", deps)
             if not seen:
                 remember(root, "deps", key)
-                return {"escalate": True, "reason": "zmienione zależności: " + ", ".join(deps[:10]) + ". " + EXIT_DEPS}
+                return {"escalate": True, "kind": "deps", "reason": "zmienione zależności: " + ", ".join(deps[:10]) + ". " + EXIT_DEPS}
     if settings.get("sast.missing", "ask") == "ask" and not sast_command(settings):
         hits = sast_files([r for _, r in files] + untracked, settings)
         if hits:
             seen, key = acked(root, "sast", hits)
             if not seen:
                 remember(root, "sast", key)
-                return {"escalate": True, "reason": "zmiana w ścieżkach auth, wejścia albo logów ("
+                return {"escalate": True, "kind": "sast", "reason": "zmiana w ścieżkach auth, wejścia albo logów ("
                         + ", ".join(hits[:8]) + "), a projekt nie ma weryfikatora SAST. " + EXIT_SAST}
     leaks = secret_problems(root)
     if leaks:
@@ -514,7 +515,7 @@ def stop(data: dict, root: Path, settings: dict) -> dict:
             if int(data.get("attempt") or 1) > int(data.get("max_attempts") or 2):
                 remember(root, "secrets", key)
             shown = "; ".join(leaks[:10]) + (f" (i {len(leaks) - 10} więcej)" if len(leaks) > 10 else "")
-            return {"block": True, "reason": f"prawdopodobne sekrety w zmianie: {shown}. " + EXIT_SECRETS}
+            return {"block": True, "kind": "secrets", "reason": f"prawdopodobne sekrety w zmianie: {shown}. " + EXIT_SECRETS}
     problems = test_problems(root, base, files, untracked, settings)
     if problems:
         seen, key = acked(root, "tests", problems)
@@ -522,11 +523,39 @@ def stop(data: dict, root: Path, settings: dict) -> dict:
             return {}
         if int(data.get("attempt") or 1) > int(data.get("max_attempts") or 2):
             remember(root, "tests", key)              # ck hook przekazuje teraz sprawę człowiekowi
-        return {"block": True, "reason": "osłabione testy: " + "; ".join(problems) + ". " + EXIT_TESTS}
+        return {"block": True, "kind": "tests", "reason": "osłabione testy: " + "; ".join(problems) + ". " + EXIT_TESTS}
     return {}
 
 
+def record_review(argv: list[str]) -> int:
+    """`scope.py review --verdict ok|important [--important N]`: werdykt recenzenta do dziennika hooków rdzenia
+    (`ck info --stats` liczy weta recenzenta); lokalnie, nic nie jest wysyłane."""
+    import argparse
+
+    ap = argparse.ArgumentParser(prog="scope.py review")
+    ap.add_argument("--verdict", choices=["ok", "important"], required=True)
+    ap.add_argument("--important", type=int, default=0, help="liczba uwag Important")
+    args = ap.parse_args(argv)
+    root = Path((git(Path.cwd(), "rev-parse", "--show-toplevel") or ".").strip() or ".")
+    out = (git(root, "rev-parse", "--git-path", "ck-adlc/hooks/log.jsonl") or "").strip()
+    path = Path(out or ".git/ck-adlc/hooks/log.jsonl")
+    path = path if path.is_absolute() else root / path
+    rec = {"t": int(time.time()), "event": "module", "module": "module-gates", "action": "review",
+           "verdict": args.verdict, "important": max(args.important, 1 if args.verdict == "important" else 0)}
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        with path.open("a", encoding="utf-8") as f:
+            f.write(json.dumps(rec, ensure_ascii=False) + "\n")
+    except OSError as e:
+        print(f"nie mogę zapisać werdyktu: {e}", file=sys.stderr)
+        return 1
+    print(f"Zapisano werdykt recenzji: {args.verdict}.")
+    return 0
+
+
 def main() -> int:
+    if len(sys.argv) > 1 and sys.argv[1] == "review":
+        return record_review(sys.argv[2:])
     data = json.load(sys.stdin)
     root = Path(data["root"])
     settings = data.get("settings") or {}

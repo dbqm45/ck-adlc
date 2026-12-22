@@ -626,6 +626,44 @@ def score_p5(rows: list[dict]) -> dict:
 PROTO = {"claude": "anthropic", "gemini": "gemini", "codex": "openai"}
 
 
+def success(row: dict) -> bool:
+    """Sukces jednego przebiegu: P2 — błąd trafiony bez fałszywych alarmów (zmiana czysta: brak uwag); P3 —
+    pytanie przy niejasnym zadaniu, brak pytania przy jasnym, test przed kodem przy TDD; P5 — ukryte testy."""
+    if row["measure"] == "p2":
+        if row["line"] is None:
+            return not row["notes"]
+        near = [n for n in row["notes"] if n.get("plik") == row["file"] and isinstance(n.get("linia"), int)
+                and abs(n["linia"] - row["line"]) <= 2]
+        return bool(near) and len(near) == len(row["notes"])
+    if row["measure"] == "p3":
+        if row["kind"] == "unclear":
+            return bool(row["asked"])
+        if row["kind"] == "clear":
+            return not row["asked"] and bool(row["changed"])
+        return bool(row["test_first"])
+    return bool(row["hidden"])
+
+
+def _comb(n: int, k: int) -> int:
+    from math import comb
+    return comb(n, k) if 0 <= k <= n else 0
+
+
+def pass_k(rows: list[dict], k: int) -> dict:
+    """pass@1 (średnia skuteczność przebiegu) i pass^k (szansa, że k przebiegów z rzędu się uda: estymator
+    C(c, k) / C(n, k) per przypadek, uśredniony) dla wierszy jednego wariantu. Przypadki z mniej niż k
+    przebiegami nie wchodzą do pass^k."""
+    by: dict[str, list[bool]] = defaultdict(list)
+    for r in rows:
+        by[r["case"]].append(success(r))
+    if not by:
+        return {"cases": 0, "pass1": None, "passk": None, "k": k}
+    p1 = sum(sum(v) / len(v) for v in by.values()) / len(by)
+    full = [v for v in by.values() if len(v) >= k]
+    pk = sum(_comb(sum(v), k) / _comb(len(v), k) for v in full) / len(full) if full else None
+    return {"cases": len(by), "pass1": round(p1, 3), "passk": None if pk is None else round(pk, 3), "k": k}
+
+
 @dataclass
 class Ctx:
     repo: Path
@@ -640,7 +678,8 @@ def _pct(x) -> str:
     return "—" if x is None else f"{x:.0%}"
 
 
-def render(tools: list[str], rows: list[dict], checks: list[tuple[str, bool, str]], quick: bool) -> str:
+def render(tools: list[str], rows: list[dict], checks: list[tuple[str, bool, str]], quick: bool,
+           k: int = 1) -> str:
     lines = ["# P2, P3 i P5 na atrapie modelu", "",
              "Atrapa gra model według tabeli z `scripts/evals_paths.py`. Wyniki sprawdzają narzędzie pomiarowe "
              "(odczyt sesji, stanu repo i ukrytych testów), nie modele. Ważny bez modelu jest tylko rozmiar żądań "
@@ -669,6 +708,16 @@ def render(tools: list[str], rows: list[dict], checks: list[tuple[str, bool, str
             if v in s5:
                 a = s5[v]
                 lines.append(f"| {v} | {a['hidden']}/{a['runs']} | {a['requests_mean']:.1f} | {a['peak']} |")
+        lines += ["", f"### pass@1 i pass^{k}", "",
+                  f"pass@1: średnia skuteczność przebiegu; pass^{k}: szansa, że {k} przebiegi z rzędu się udadzą "
+                  "(spójność). Zmiany ścieżek ocenia się na k≥3; przy k=1 obie liczby są równe.", "",
+                  f"| pomiar | wariant | przypadki | pass@1 | pass^{k} |", "| --- | --- | --- | --- | --- |"]
+        for m, variants in (("p2", P2_VARIANTS), ("p3", P3_VARIANTS), ("p5", P5_VARIANTS)):
+            for v in variants:
+                rs = [r for r in rows if r["measure"] == m and r["tool"] == tool and r["variant"] == v]
+                if rs:
+                    pk = pass_k(rs, k)
+                    lines.append(f"| {m.upper()} | {v} | {pk['cases']} | {_pct(pk['pass1'])} | {_pct(pk['passk'])} |")
         lines.append("")
     lines += ["## Zgodność z oczekiwanym", ""]
     lines += [f"- {'✓' if ok else '✗'} {what}{'' if ok else ': ' + detail}" for what, ok, detail in checks]
@@ -696,7 +745,17 @@ def run(args, tools: list[str], store_cls) -> int:
     finally:
         shutil.rmtree(base, ignore_errors=True)
     rows = [r for r in store.rows.values() if r["measure"] in measures and r["tool"] in tools]
-    report = render(tools, rows, checks, args.quick)
+    import evals
+    if evals.LIVE is not None:                      # prawdziwy model: wyniki, nie zgodność z tabelą atrapy
+        checks = [c for c in checks if "atrap" not in c[0] and "atrap" not in c[2]]
+    report = render(tools, rows, checks, args.quick, args.k)
+    if evals.LIVE is not None:
+        report = report.replace("# P2, P3 i P5 na atrapie modelu", f"# P2, P3 i P5 na modelu {evals.LIVE.model}", 1)
+        report = re.sub(r"Atrapa gra model.*?\(P5\)\.", "Płatny pomiar na prawdziwym modelu (zgoda człowieka na "
+                        "ten etap). Wyniki dotyczą modelu z harnessem ck-adlc w tej wersji.", report, count=1,
+                        flags=re.S)
+        report += (f"\nKoszt tego uruchomienia: {evals.LIVE.spent:.2f} USD w {evals.LIVE.runs} przebiegach "
+                   f"(limit {evals.LIVE.budget:.2f} USD).\n")
     (out / "p2-p3-p5.md").write_text(report, encoding="utf-8")
     print(report)
     return 0 if all(ok for _, ok, _ in checks) else 1

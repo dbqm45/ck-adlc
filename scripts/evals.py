@@ -18,13 +18,28 @@ co CLI faktycznie wysyła modelowi (nazwy i opisy), bo to zależy od narzędzia,
 
 Wznawianie: wyniki dopisywane do `wyniki.jsonl` w `--out`; przebieg już zapisany jest pomijany.
 Kod wyjścia 1, gdy wynik atrapy różni się od oczekiwanego albo któreś CLI zawiodło.
-Ścieżka B (płatny pomiar na prawdziwych modelach) wymaga zgody człowieka i jeszcze nie jest zaimplementowana.
+
+Ścieżka B (płatny pomiar na prawdziwym modelu, na razie tylko Claude Code) uruchamia się wyłącznie za zgodą
+człowieka na dany etap, z limitem kosztu:
+
+    python scripts/evals.py p0 --only claude --model claude-sonnet-5-6 --consent p0 --budget 5 \
+        --human evals/p0/oceny-czlowieka.json
+
+- `--consent` musi nazywać dokładnie uruchamiany etap (`p0`, `p1` albo `paths:<pomiary>`, np. `paths:p2,p5`);
+  inny etap wymaga osobnej zgody. Agent nie podaje `--consent` bez wyraźnej zgody człowieka w rozmowie.
+- `--budget` (USD, wymagany) zatrzymuje pomiar, gdy suma kosztów przebiegów dojdzie do limitu; każdy przebieg
+  ma dodatkowo `claude --max-budget-usd` (`--run-budget`). Koszt z wyniku `claude` (przy subskrypcji to wartość
+  umowna). Przerwany pomiar wznawia się tym samym poleceniem: zapisane przebiegi są pomijane.
+- Logowanie jak w `scripts/live.py`: `CLAUDE_CODE_OAUTH_TOKEN` albo `ANTHROPIC_API_KEY` w środowisku, a w sesji
+  chmurowej dostawca sesji (`ANTHROPIC_BASE_URL`). Na prawdziwym modelu raport nie porównuje wyników z tabelą
+  atrapy; pokazuje zmierzone wartości, koszt i pass@1 oraz pass^k.
 """
 
 from __future__ import annotations
 
 import argparse
 import json
+import os
 import re
 import shutil
 import subprocess
@@ -56,6 +71,25 @@ class Session:
     ok: bool = True                                  # CLI skończyło się poprawnie i wydało zapis
     error: str = ""
     raw: str = ""
+    cost: float = 0.0                                # USD z wyniku CLI (tylko prawdziwy model)
+
+
+@dataclass
+class Live:
+    """Płatny pomiar (ścieżka B): model, limit sumy kosztów i limit jednego przebiegu."""
+    model: str
+    budget: float
+    run_budget: float
+    spent: float = 0.0
+    runs: int = 0
+
+
+LIVE: Live | None = None
+AUTH_VARS = ("CLAUDE_CODE_OAUTH_TOKEN", "ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "ANTHROPIC_BASE_URL")
+
+
+class BudgetExceeded(Exception):
+    pass
 
 
 def _lines(stdout: str) -> list[dict]:
@@ -84,6 +118,7 @@ def parse_claude(stdout: str) -> Session:
         elif ev.get("type") == "result":
             s.ok = not ev.get("is_error", False)
             s.text = str(ev.get("result") or "")
+            s.cost = float(ev.get("total_cost_usd") or 0)
     return s
 
 
@@ -123,6 +158,14 @@ PROTOCOL = {"claude": "anthropic", "gemini": "gemini", "codex": "openai"}
 
 
 def run_tool(tool: str, repo: Path, env: dict, mock: MockModel, prompt: str) -> subprocess.CompletedProcess:
+    if tool == "claude" and LIVE is not None:
+        e = {k: v for k, v in env.items() if not k.startswith("ANTHROPIC_")}
+        e.update({k: os.environ[k] for k in AUTH_VARS if os.environ.get(k)})
+        e.update({"CLAUDE_CONFIG_DIR": str(Path(env["HOME"]) / ".claude"), "DISABLE_AUTOUPDATER": "1",
+                  "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC": "1"})
+        return run(["claude", "-p", prompt, "--output-format", "stream-json", "--verbose", "--model", LIVE.model,
+                    "--permission-mode", "bypassPermissions", "--max-budget-usd", f"{LIVE.run_budget:.2f}"],
+                   repo, e, timeout=900)
     if tool == "claude":
         e = {**env, "ANTHROPIC_BASE_URL": mock.url, "ANTHROPIC_API_KEY": "sk-ant-evals",
              "CLAUDE_CONFIG_DIR": str(Path(env["HOME"]) / ".claude"), "DISABLE_AUTOUPDATER": "1",
@@ -139,12 +182,18 @@ def run_tool(tool: str, repo: Path, env: dict, mock: MockModel, prompt: str) -> 
 
 
 def session(tool: str, repo: Path, env: dict, mock: MockModel, prompt: str) -> Session:
+    if LIVE is not None and LIVE.spent >= LIVE.budget:
+        raise BudgetExceeded(f"limit kosztu {LIVE.budget:.2f} USD osiągnięty ({LIVE.spent:.2f} USD, "
+                             f"{LIVE.runs} przebiegów)")
     try:
         proc = run_tool(tool, repo, env, mock, prompt)
     except subprocess.TimeoutExpired:
         return Session(ok=False, error="CLI nie skończyło w czasie")
     s = PARSERS[tool](proc.stdout)
     s.raw = proc.stdout
+    if LIVE is not None:
+        LIVE.spent += s.cost
+        LIVE.runs += 1
     if proc.returncode != 0:
         s.ok = False
     if not s.ok:
@@ -419,6 +468,8 @@ def p1(args, tools: list[str]) -> int:
             checks.append((tag, False, f"CLI: {r['error'][-160:]}"))
             continue
         read = [s for s in r["skills"] if s.startswith(SKILL_PREFIX)]
+        if LIVE is not None:
+            continue
         if read != r["ordered"]:
             checks.append((tag, False, f"odczyt z sesji {read} ≠ zlecone przez atrapę {r['ordered']}"))
         elif r["ordered"] and not r["loaded"]:
@@ -428,6 +479,8 @@ def p1(args, tools: list[str]) -> int:
         tool, n, variant = key.split("/")
         expect_recall = 1.0 if variant != "auto" or vis.get(f"{tool}/{n}", {}).get("names") == int(n) else None
         ok = s["errors"] == 0 and s["precision"] in (1.0, None) and (expect_recall is None or s["recall"] == expect_recall)
+        if LIVE is not None:                        # prawdziwy model: wynik, nie zgodność z atrapą
+            ok = s["errors"] == 0
         checks.append((f"{key}: precyzja 100%, czułość zgodna z widocznością", ok,
                        f"precyzja {_pct(s['precision'])}, czułość {_pct(s['recall'])}, błędy {s['errors']}"))
     bad = [c for c in checks if not c[1]]
@@ -557,7 +610,8 @@ def p0(args, tools: list[str]) -> int:
                 expect = score_p0(human, {i: [mock_table[i][r % len(mock_table[i])] for r in range(args.k)]
                                           for i, _ in items if i in mock_table})
                 same = all(s[m] == expect[m] for m in ("items", "exact", "within1", "kappa_w", "spread_mean"))
-                checks.append(("miary zgodne z tabelą atrapy", same, f"odczyt {s} ≠ oczekiwane {expect}"))
+                if LIVE is None:
+                    checks.append(("miary zgodne z tabelą atrapy", same, f"odczyt {s} ≠ oczekiwane {expect}"))
                 report = render_p0(tool, s, checks)
                 (out / f"p0-{tool}.md").write_text(report, encoding="utf-8")
                 (out / f"p0-{tool}.json").write_text(json.dumps(s, ensure_ascii=False, indent=1), "utf-8")
@@ -574,6 +628,35 @@ def p0(args, tools: list[str]) -> int:
 # ---------------------------------------------------------------- wejście
 
 
+def stage(args) -> str:
+    return f"paths:{args.measures}" if args.measure == "paths" else args.measure
+
+
+def live_setup(args) -> str:
+    """Ścieżka B: zgoda na dokładnie ten etap, limit kosztu, tylko Claude Code. Zwraca opis problemu albo ""."""
+    global LIVE
+    if args.model == "mock":
+        if args.consent or args.budget is not None:
+            return "--consent i --budget dotyczą tylko płatnego pomiaru (--model <model Claude>)"
+        return ""
+    if args.consent != stage(args):
+        return (f"Płatny pomiar etapu {stage(args)} wymaga zgody człowieka na ten etap: --consent {stage(args)}. "
+                "Zgoda na inny etap nie wystarcza (docs/pomiary-plan.md). Agent nie podaje jej sam.")
+    if args.budget is None or args.budget <= 0:
+        return "Płatny pomiar wymaga limitu kosztu: --budget USD (np. --budget 5)."
+    others = [t for t in args.only.split(",") if t and t != "claude"]
+    if others:
+        return (f"Płatny pomiar działa na razie tylko z Claude Code (--only claude); {', '.join(others)} nie "
+                "podają kosztu przebiegu, więc limit nie byłby pewny.")
+    if not any(os.environ.get(k) for k in AUTH_VARS):
+        return ("Brak logowania do modelu: ustaw CLAUDE_CODE_OAUTH_TOKEN (claude setup-token) albo "
+                "ANTHROPIC_API_KEY w środowisku.")
+    LIVE = Live(args.model, args.budget, min(args.run_budget, args.budget))
+    print(f"Płatny pomiar {stage(args)}: model {args.model}, limit {args.budget:.2f} USD "
+          f"(przebieg do {LIVE.run_budget:.2f} USD), wyniki w {args.out}.")
+    return ""
+
+
 def main(argv: list[str]) -> int:
     ap = argparse.ArgumentParser(description=__doc__.split("\n", 1)[0])
     sub = ap.add_subparsers(dest="measure", required=True)
@@ -583,8 +666,13 @@ def main(argv: list[str]) -> int:
         sp.add_argument("--k", type=int, default=3 if name == "p0" else 1, help="powtórzenia każdego przebiegu")
         sp.add_argument("--out", default=str(Path(tempfile.gettempdir()) / f"ck-evals-{name}"))
         sp.add_argument("--require", action="store_true", help="brak CLI w PATH to błąd")
-        sp.add_argument("--model", choices=["mock"], default="mock",
-                        help="ścieżka B (prawdziwe modele) wymaga zgody człowieka i nie jest jeszcze dostępna")
+        sp.add_argument("--model", default="mock",
+                        help="mock (atrapa, za darmo) albo model Claude do płatnego pomiaru (wymaga --consent i "
+                             "--budget)")
+        sp.add_argument("--consent", default="",
+                        help="zgoda człowieka na ten etap płatnego pomiaru: p0, p1 albo paths:<pomiary>")
+        sp.add_argument("--budget", type=float, help="płatny pomiar: limit sumy kosztów [USD]")
+        sp.add_argument("--run-budget", type=float, default=1.0, help="płatny pomiar: limit jednego przebiegu [USD]")
         if name == "p1":
             sp.add_argument("--sizes", default="20,60,180")
             sp.add_argument("--quick", action="store_true", help="4 prośby trafiające i 2 obce na rozmiar")
@@ -594,6 +682,10 @@ def main(argv: list[str]) -> int:
         else:
             sp.add_argument("--human", default=str(EVALS / "p0" / "oceny-czlowieka.przyklad.json"))
     args = ap.parse_args(argv)
+    problem = live_setup(args)
+    if problem:
+        print(problem)
+        return 2
     tools = []
     for t in [x for x in args.only.split(",") if x]:
         if t not in TOOLS:
@@ -608,10 +700,18 @@ def main(argv: list[str]) -> int:
     if not tools:
         print("brak narzędzi do pomiaru")
         return 1 if args.require else 0
-    if args.measure == "paths":
-        import evals_paths
-        return evals_paths.run(args, tools, Store)
-    return p1(args, tools) if args.measure == "p1" else p0(args, tools)
+    try:
+        if args.measure == "paths":
+            import evals_paths
+            return evals_paths.run(args, tools, Store)
+        return p1(args, tools) if args.measure == "p1" else p0(args, tools)
+    except BudgetExceeded as e:
+        print(f"Pomiar zatrzymany: {e}. Zapisane przebiegi są w {args.out}/wyniki.jsonl; to samo polecenie z "
+              "większym --budget wznowi pomiar i zapisze raport.")
+        return 3
+    finally:
+        if LIVE is not None:
+            print(f"Koszt pomiaru: {LIVE.spent:.2f} USD w {LIVE.runs} przebiegach (limit {LIVE.budget:.2f} USD).")
 
 
 if __name__ == "__main__":

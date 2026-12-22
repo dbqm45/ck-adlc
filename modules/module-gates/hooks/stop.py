@@ -140,7 +140,7 @@ def escalate_once(root: Path, kind: str, key_parts: list[str], reason: str) -> d
         return {}
     ack[kind] = key
     save(root, "ack.json", ack)
-    return {"escalate": True, "reason": reason}
+    return {"escalate": True, "reason": reason, "kind": f"verify-{kind}"}
 
 
 # ---------------------------------------------------------------- uruchamianie
@@ -429,7 +429,7 @@ def decide(root: Path, todo: list[tuple[str, str]], base: tuple[str, str], attem
                                 "co próbowałeś i jakie masz hipotezy.\n" + "\n\n".join(parts))
             if res:
                 return res, False
-        return {"block": True, "reason": "weryfikatory nie przechodzą.\n" + "\n\n".join(parts) + "\n\n"
+        return {"block": True, "kind": "verify", "reason": "weryfikatory nie przechodzą.\n" + "\n\n".join(parts) + "\n\n"
                 + "".join(n + "\n" for n in notes) + EXIT}, False
     if env:
         return escalate_once(root, "env", [e.split("`")[1] for e in env] + [base[0]],

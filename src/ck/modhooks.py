@@ -128,13 +128,32 @@ def _save_state(path: Path, state: dict) -> None:
         pass
 
 
-def _log(root: Path, record: dict) -> None:
-    """Dziennik blokad i eskalacji (telemetria lokalna, Etap 5); błąd zapisu niczego nie zmienia."""
+LOG_MAX = 5 * 1024 * 1024
+
+
+def _labels(trace: list) -> dict:
+    """Etykiety z odpowiedzi modułów (np. ścieżka zadania z module-paths), scalone w kolejności."""
+    out: dict = {}
+    for t in trace:
+        out.update(t.get("labels") or {})
+    return out
+
+
+def log_path(root: Path) -> Path:
     from ck import repo
 
+    return repo.git_path(root, "ck-adlc/hooks") / "log.jsonl"
+
+
+def _log(root: Path, record: dict) -> None:
+    """Dziennik hooków: każde zakończenie tury, blokady przed narzędziem i zdarzenia modułów (telemetria lokalna,
+    Etap 5, nic nie jest wysyłane); błąd zapisu niczego nie zmienia. Po 5 MB dziennik przechodzi do
+    `log.1.jsonl` (jeden poprzedni zostaje)."""
     try:
-        path = repo.git_path(root, "ck-adlc/hooks") / "log.jsonl"
+        path = log_path(root)
         path.parent.mkdir(parents=True, exist_ok=True)
+        if path.is_file() and path.stat().st_size > LOG_MAX:
+            os.replace(path, path.with_name("log.1.jsonl"))
         with path.open("a", encoding="utf-8") as f:
             f.write(json.dumps({"t": int(time.time()), **record}, ensure_ascii=False) + "\n")
     except OSError:
@@ -223,12 +242,16 @@ def run_one(root: Path, entry: dict, payload: dict) -> dict:
     if not isinstance(out, dict):
         return {"block": True, "error": True, "reason": f"{module}: hook zwrócił coś innego niż obiekt JSON"}
     reason = out.get("reason") if isinstance(out.get("reason"), str) else ""
+    kind = out.get("kind") if isinstance(out.get("kind"), str) else ""
+    labels = out.get("labels") if isinstance(out.get("labels"), dict) else {}
     return {"block": bool(out.get("block")), "escalate": bool(out.get("escalate")), "error": False,
-            "reason": f"{module}: {reason}" if reason else module}
+            "reason": f"{module}: {reason}" if reason else module, "kind": kind[:40],
+            "labels": {str(k)[:40]: str(v)[:200] for k, v in list(labels.items())[:10]}}
 
 
-def run_all(root: Path, event: str, payload: dict) -> dict | None:
-    """Pierwsza blokada albo None."""
+def run_all(root: Path, event: str, payload: dict, trace: list | None = None) -> dict | None:
+    """Pierwsza blokada albo None. `trace` dostaje wpis na każdy uruchomiony skrypt (moduł, czas, wynik, rodzaj,
+    etykiety) do dziennika."""
     found = entries(root, event)
     if found:
         payload["_settings"] = module_settings(root)
@@ -239,7 +262,13 @@ def run_all(root: Path, event: str, payload: dict) -> dict | None:
     for entry in found:
         if event == "pre-tool" and payload.get("tool") not in (entry.get("tools") or []):
             continue
+        t0 = time.monotonic()
         res = run_one(root, entry, payload)
+        if trace is not None:
+            trace.append({"module": entry.get("module"), "ms": int((time.monotonic() - t0) * 1000),
+                          "result": "error" if res.get("error") else "escalate" if res.get("escalate")
+                          else "block" if res["block"] else "pass", "kind": res.get("kind", ""),
+                          "labels": res.get("labels") or {}})
         if res["block"] or res.get("escalate"):
             res["module"] = entry.get("module")
             return res
@@ -269,35 +298,43 @@ def handle_stop(root: Path, payload: dict) -> tuple[int, str, str]:
     blocks = int(state.get("blocks") or 0)
     payload["attempt"] = blocks + 1
     payload["max_attempts"] = limit
-    res = run_all(root, "stop", payload)
+    trace: list = []
+    t0 = time.monotonic()
+    res = run_all(root, "stop", payload, trace)
+    base = {"event": "stop", "session": payload["session_id"], "host": payload.get("host", ""),
+            "attempt": blocks + 1, "ms": int((time.monotonic() - t0) * 1000), "modules": trace,
+            "labels": _labels(trace)}
     if res is None:
         _save_state(path, {})
+        if trace:
+            _log(root, {**base, "result": "pass"})
         return 0, "", ""
+    base["kind"] = res.get("kind", "")
     if res.get("error") and payload["stop_active"]:
-        _log(root, {"event": "stop", "session": payload["session_id"], "result": "error-pass",
-                    "module": res.get("module"), "reason": res["reason"]})
+        _log(root, {**base, "result": "error-pass", "module": res.get("module"), "reason": res["reason"]})
         _save_state(path, {})
         return 0, "", f"ck hook: {res['reason']} (ponowna próba, przepuszczam)\n"
     if res.get("escalate") or blocks + 1 >= limit + 1:
         msg = (ESCALATE_EARLY if res.get("escalate") else ESCALATE).format(n=limit, reason=res["reason"])
         _save_state(path, {"blocks": blocks + 1, "escalated": True})
-        _log(root, {"event": "stop", "session": payload["session_id"], "result": "escalate",
-                    "attempt": blocks + 1, "module": res.get("module"), "reason": res["reason"]})
+        _log(root, {**base, "result": "escalate", "early": bool(res.get("escalate")), "module": res.get("module"),
+                    "reason": res["reason"]})
         return stop_block(f"ck hook: {msg}")
     _save_state(path, {"blocks": blocks + 1})
-    _log(root, {"event": "stop", "session": payload["session_id"], "result": "block", "attempt": blocks + 1,
-                "module": res.get("module"), "reason": res["reason"]})
+    _log(root, {**base, "result": "block", "module": res.get("module"), "reason": res["reason"]})
     left = limit - blocks - 1
     return stop_block(f"ck hook: {res['reason']} (runda {blocks + 1} z {limit}"
                       + (f"; zostało {left})" if left else "; następna blokada kończy się eskalacją)"))
 
 
 def handle_pre(root: Path, payload: dict) -> tuple[int, str, str]:
-    res = run_all(root, "pre-tool", payload)
+    trace: list = []
+    res = run_all(root, "pre-tool", payload, trace)
     if res is None:
         return 0, "", ""
-    _log(root, {"event": "pre-tool", "session": payload["session_id"], "result": "block",
-                "module": res.get("module"), "tool": payload.get("tool_name"), "reason": res["reason"]})
+    _log(root, {"event": "pre-tool", "session": payload["session_id"], "host": payload.get("host", ""),
+                "result": "block", "module": res.get("module"), "kind": res.get("kind", ""),
+                "labels": _labels(trace), "tool": payload.get("tool_name"), "reason": res["reason"]})
     return 2, "", f"ck hook: {res['reason']}\n"
 
 
