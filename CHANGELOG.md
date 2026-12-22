@@ -2,6 +2,19 @@
 
 All notable changes to ck-adlc. Format: Keep a Changelog; versions: SemVer.
 
+## [0.6.0] — 2026-12-22
+Wspólny koniec zadania: moduł `module-gates` nie pozwala agentowi skończyć tury, gdy testy albo lint nie przechodzą, pilnuje zakresu i testów oraz zostawia merge człowiekowi.
+### Added
+- **gates:** `module-gates` (`github:dbqm45/ck-adlc/modules/module-gates`): weryfikatory (`gates.verify.kinds`, komendy z `ck init --facts` albo `gates.verify.commands`) na koniec tury; czerwony wynik blokuje z komendą i końcem wyjścia, po `hooks.maxAttempts` rundach eskalacja. Błąd zastany (czerwone także na bazie, sprawdzane w `git worktree`) i problem środowiska (brak narzędzia, skryptu, modułu, przekroczony czas) idą raz do człowieka zamiast blokować.
+- **gates:** `gates.verify.when` (`turn`/`commit`) i `gates.verify.quick` (szybsze komendy na turę bez nowego commita); nowy commit zawsze dostaje pełne komendy, zmiana samej dokumentacji nie uruchamia weryfikatorów, stan po pełnym zestawie nie jest sprawdzany drugi raz. Czerwony test jest uruchamiany drugi raz: zielony za drugim razem nie blokuje i trafia do `flaky.jsonl`.
+- **gates:** kontrola zakresu (`gates.scope.protectedPaths`, `allowedPaths`), ochrona testów (usunięte testy liczone w całej zmianie, znaczniki wyłączenia, `gates.tests.markers`) i zmiany konfiguracji weryfikatorów zgłaszane człowiekowi.
+- **gates:** blokada merge i pushu na `main`/`master`/gałęzie z `gates.merge.branches`, także `gh pr merge` i `gh api …/merge`.
+- **gates:** `/ck:review` i agent `ck-gates-reviewer` (świeży kontekst, tylko odczyt, na pierwszym planie) z szablonem `REVIEW.md`; przykład polityki organizacji z wymaganym `module-gates`.
+- **hooks:** hooki modułów dostają swoje ustawienia (`settings`) i komendy projektu (`commands`); `permissions.env: ["*"]` daje im całe środowisko (audyt pokazuje to jako `env-all`). `ck info` ostrzega, gdy nie ma `module-gates` albo komend weryfikatorów.
+- **evals:** `scripts/live.py`: test na prawdziwym modelu (Claude Code z ck i bez), raporty w `docs/evals/live-2026-12-21*`. Na Sonnecie w zadaniach z błędem, którego nie widać w szybkich testach: z ck 6/6, bez ck 0/6.
+### Fixed
+- **gates:** komunikat czerwonej bramki mówi wprost, że oczekiwania testu dopasowuje się do zachowania, które zadanie każe zmienić (wcześniej słabszy model uznawał to za zakazane i eskalował).
+
 ## [0.5.0] — 2026-12-21
 Moduły mogą wymuszać kroki hookami, a `ck` pilnuje, żeby lista skilli mieściła się w tym, co model widzi.
 ### Added
