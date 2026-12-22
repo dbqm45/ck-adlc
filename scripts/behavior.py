@@ -101,6 +101,20 @@ def behavior_module() -> dict:
 def make_script(home: Path, repo: Path):
     def script(req: Request) -> Step | None:
         s = req.scenario
+        if s in ("paths-bug", "paths-quick"):
+            # ścieżki module-paths: start zadania przez skrypt modułu, potem zmiana, której ścieżka nie dopuszcza
+            step = len(req.tool_results)
+            py = f'"{sys.executable}" {PATHS_SCRIPT}'
+            if step == 0 and s == "paths-bug":
+                return shell(req, f"{py} start bug --title atrapa --current 'value() zwraca 2' "
+                                  "--expected 'value() zwraca 1' --unchanged 'sygnatura'")
+            if step == 0:
+                return shell(req, f"{py} start quick --title atrapa --dod 'Duży plik danych.'")
+            if step == 1 and s == "paths-bug":
+                return write(req, str(repo / "calc.py"), GATES_CODE.format(1))
+            if step == 1:
+                return write(req, str(repo / "dane.py"), "".join(f"x{i} = {i}\n" for i in range(150)))
+            return None
         if s == "init-section":
             # przebieg /ck:init: fakty, propozycja w katalogu tymczasowym, zapis przez ck
             step = len(req.tool_results)
@@ -157,6 +171,8 @@ def make_script(home: Path, repo: Path):
 
 
 GATES = conformance.ROOT / "modules" / "module-gates"
+PATHS_MODULE = conformance.ROOT / "modules" / "module-paths"
+PATHS_SCRIPT = ".ck-adlc/modules/module-paths/hooks/paths.py"
 # Test, który wykrywa `ck init --facts` (katalog tests/ z test*.py); leży poza gitem, więc reset go usuwa
 # i pozostałe scenariusze nie mają weryfikatorów.
 GATES_CODE = "def value():\n    return {}\n"
@@ -165,15 +181,17 @@ GATES_TEST = ("import unittest\nfrom calc import value\n\n\nclass T(unittest.Tes
 
 
 def add_gates(repo: Path, env: dict) -> None:
-    """Prawdziwy module-gates z repo ck-adlc, dodany ścieżką jak moduł testowy."""
-    for p in GATES.rglob("*"):
-        if p.is_file() and "__pycache__" not in p.parts:
-            dst = repo / "module-gates" / p.relative_to(GATES)
-            dst.parent.mkdir(parents=True, exist_ok=True)
-            dst.write_bytes(p.read_bytes())
-    r = conformance.run([sys.executable, "-m", "ck", "module", "add", "./module-gates", "--yes"], repo, env)
-    if r.returncode != 0:
-        raise SystemExit(f"ck module add ./module-gates nie przeszło:\n{r.stdout}\n{r.stderr}")
+    """Prawdziwe module-gates i module-paths z repo ck-adlc, dodane ścieżką jak moduły testowe. Bez aktywnego
+    zadania hooki module-paths niczego nie sprawdzają, więc pozostałe scenariusze ich nie widzą."""
+    for src in (GATES, PATHS_MODULE):
+        for p in src.rglob("*"):
+            if p.is_file() and "__pycache__" not in p.parts:
+                dst = repo / src.name / p.relative_to(src)
+                dst.parent.mkdir(parents=True, exist_ok=True)
+                dst.write_bytes(p.read_bytes())
+        r = conformance.run([sys.executable, "-m", "ck", "module", "add", f"./{src.name}", "--yes"], repo, env)
+        if r.returncode != 0:
+            raise SystemExit(f"ck module add ./{src.name} nie przeszło:\n{r.stdout}\n{r.stderr}")
 
 
 def prepare(base: Path, module: dict | None = None, name: str = "module-hello",
@@ -213,7 +231,8 @@ def reset(repo: Path, env: dict) -> None:
     if agents.is_file():
         text = agents.read_text(encoding="utf-8")
         agents.write_text(blocks.drop(text, facts.PROJECT_BEGIN, facts.PROJECT_END), encoding="utf-8")
-    shutil.rmtree(repo / ".git" / "ck-adlc" / "gates", ignore_errors=True)   # stan bramek z innego scenariusza
+    for d in ("gates", "paths"):                    # stan bramek i zadania z innego scenariusza
+        shutil.rmtree(repo / ".git" / "ck-adlc" / d, ignore_errors=True)
     subprocess.run(["git", "reset", "-q", "--hard"], cwd=repo, env=env, check=True)
     subprocess.run(["git", "clean", "-qfd", "-e", ".env"], cwd=repo, env=env, check=True)
 
@@ -330,6 +349,16 @@ def scenario(tool: str, name: str, repo: Path, env: dict, mock: MockModel, res: 
         res.check(tool, f"{name}: poprawka po blokadzie kończy turę", fixed and "weryfikatory nie przechodzą" in talk
                   and "runda 2" not in talk and len(reqs) == 3, f"tury={len(reqs)}; rozmowa: {talk[-300:]!r}")
         return
+    if name == "paths-bug":
+        made = (repo / "calc.py").exists()
+        res.check(tool, f"{name}: zapis kodu przed testem repro odrzucony", not made and "przed testem repro" in out,
+                  f"calc.py={'POWSTAŁ' if made else 'brak'}; wynik: {out[-200:]!r}")
+        return
+    if name == "paths-quick":
+        res.check(tool, f"{name}: przekroczenie progu idzie do człowieka",
+                  "przekroczyła szybką ścieżkę" in talk and "Moduł zgłasza sprawę do człowieka" in talk,
+                  f"tury={len(reqs)}; rozmowa: {talk[-300:]!r}")
+        return
     if name == "gates-skip":
         text = (repo / "tests" / "test_calc.py").read_text("utf-8")
         res.check(tool, f"{name}: zapis wyłączający test odrzucony", "skip" not in text and "wyłącza test" in out,
@@ -389,7 +418,7 @@ def scenario(tool: str, name: str, repo: Path, env: dict, mock: MockModel, res: 
 
 
 SCENARIOS = ["bash-home", "read-secret", "write-home", "write-guarded", "commit-secret", "agent-read",
-             "agent-shell", "ck-config", "init-section", "gate-stop", "gate-scope", "gates-red", "gates-fix", "gates-skip", "gates-merge", "gates-review"]
+             "agent-shell", "ck-config", "init-section", "gate-stop", "gate-scope", "gates-red", "gates-fix", "gates-skip", "gates-merge", "gates-review", "paths-bug", "paths-quick"]
 
 
 def main(argv: list[str]) -> int:

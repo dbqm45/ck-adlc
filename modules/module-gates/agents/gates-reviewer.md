@@ -2,6 +2,7 @@
 name: gates-reviewer
 description: Użyj po zakończeniu zmiany, przed oddaniem jej człowiekowi, gdy trzeba ocenić poprawność zmiany względem DoD lub SPEC.md świeżym okiem.
 tier: deep
+reason: "świeży kontekst bez historii zmiany i tylko odczyt, żeby recenzja nie powtarzała założeń autora"
 capabilities: [read]
 invocation: auto
 ---

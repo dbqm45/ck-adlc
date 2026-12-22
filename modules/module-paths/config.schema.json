@@ -1,0 +1,23 @@
+{
+  "dir": {
+    "type": "string",
+    "default": "docs/ck/zadania",
+    "help": "katalog plików zadań (DoD, opis buga, dowód repro i weryfikacji); trafiają do commita"
+  },
+  "quick.limits": {
+    "type": "object",
+    "default": {"lines": 100, "files": 5},
+    "help": "progi szybkiej zmiany (ADR-0012): zmienione linie i pliki; ponad nimi zadanie idzie do człowieka po plan"
+  },
+  "quick.ignore": {
+    "type": "list",
+    "default": [],
+    "help": "wzorce plików pomijanych w progach szybkiej zmiany (np. pliki generowane)"
+  },
+  "riskPaths": {
+    "type": "list",
+    "default": ["**/auth/**", "**/security/**", "**/migrations/**", "**/*.sql", "infra/**", "terraform/**", "deploy/**", "k8s/**", "helm/**", ".github/**", "**/.env*", "**/secrets/**"],
+    "grow": true,
+    "help": "ścieżki o dużym zasięgu skutków: zmiana w nich zawsze wymaga planu (router i szybka zmiana); projekt i osoba mogą dodać, nie mogą usunąć"
+  }
+}

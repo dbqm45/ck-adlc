@@ -1,0 +1,192 @@
+<!DOCTYPE html>
+<html lang="pl">
+<head>
+<meta charset="utf-8">
+<title>ck-adlc: architektura (stan docelowy)</title>
+<style>
+  body { margin: 0; background: #f7f7f5; font-family: system-ui, -apple-system, "Segoe UI", sans-serif; color: #1f2328; }
+  .wrap { max-width: 1240px; margin: 0 auto; padding: 24px; }
+  h1 { font-size: 20px; margin: 0 0 4px; }
+  p.sub { margin: 0 0 16px; color: #57606a; font-size: 13px; }
+  svg { width: 100%; height: auto; background: #fff; border: 1px solid #d8dee4; border-radius: 8px; }
+  text { font-family: inherit; }
+  .t { font-size: 13px; font-weight: 600; fill: #1f2328; }
+  .s { font-size: 11px; fill: #3d444d; }
+  .h { font-size: 11px; font-weight: 700; letter-spacing: .06em; fill: #57606a; }
+  .done { fill: #eef6ff; stroke: #4a7bbf; stroke-width: 1.4; }
+  .core { fill: #fff8e6; stroke: #b7862b; stroke-width: 1.4; }
+  .gate { fill: #eaf7ee; stroke: #3b8c57; stroke-width: 1.4; }
+  .plan { fill: #fafafa; stroke: #8c959f; stroke-width: 1.2; stroke-dasharray: 5 4; }
+  .human { fill: #f3effc; stroke: #7a5cc0; stroke-width: 1.4; }
+  .lane { fill: none; stroke: #d8dee4; stroke-width: 1; }
+  .ar { stroke: #57606a; stroke-width: 1.3; fill: none; marker-end: url(#a); }
+  .ard { stroke: #8c959f; stroke-width: 1.2; fill: none; stroke-dasharray: 4 3; marker-end: url(#a); }
+  .legend span { display: inline-block; margin-right: 18px; font-size: 12px; color: #3d444d; }
+  .sw { display: inline-block; width: 14px; height: 10px; border-radius: 2px; vertical-align: middle; margin-right: 6px; }
+</style>
+</head>
+<body>
+<div class="wrap">
+<h1>ck-adlc: architektura (stan docelowy)</h1>
+<p class="sub">Linia ciągła: gotowe w 0.6.2 albo w Etapie 3 (0.7.0). Linia przerywana: zaplanowane (Etapy 4–6).</p>
+<svg viewBox="0 0 1200 900" role="img" aria-label="Diagram architektury ck-adlc">
+  <defs>
+    <marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M0,0 L10,5 L0,10 z" fill="#57606a"/>
+    </marker>
+  </defs>
+
+  <!-- 1. Warstwy ustawień -->
+  <text x="24" y="30" class="h">1. WARSTWY USTAWIEŃ (NIŻSZA NIE OSŁABI WYŻSZEJ)</text>
+  <rect x="24" y="42" width="260" height="62" rx="6" class="done"/>
+  <text x="36" y="64" class="t">Organizacja</text>
+  <text x="36" y="82" class="s">polityka z repo org: enforced, locked,</text>
+  <text x="36" y="96" class="s">modules.required, katalog modułów</text>
+  <rect x="314" y="42" width="260" height="62" rx="6" class="done"/>
+  <text x="326" y="64" class="t">Projekt</text>
+  <text x="326" y="82" class="s">adlc.config.json + adlc.lock.json</text>
+  <text x="326" y="96" class="s">(w repo, przegląd w PR)</text>
+  <rect x="604" y="42" width="260" height="62" rx="6" class="done"/>
+  <text x="616" y="64" class="t">Osoba</text>
+  <text x="616" y="82" class="s">.ck-adlc/me.json (poza gitem):</text>
+  <text x="616" y="96" class="s">tylko zaostrza albo dodaje</text>
+  <rect x="894" y="42" width="282" height="62" rx="6" class="plan"/>
+  <text x="906" y="64" class="t">Tryb pracy osoby (docelowo)</text>
+  <text x="906" y="82" class="s">„za jednym zamachem” / bramki po kroku,</text>
+  <text x="906" y="96" class="s">w sufitach projektu; review zawsze</text>
+  <path d="M284 73 H310" class="ar"/><path d="M574 73 H600" class="ar"/><path d="M864 73 H890" class="ard"/>
+
+  <!-- 2. Rdzeń -->
+  <text x="24" y="138" class="h">2. RDZEŃ `ck` (PYTHON STDLIB, BEZ AI, BEZ SIECI W DZIAŁANIU)</text>
+  <rect x="24" y="150" width="560" height="196" rx="8" class="core"/>
+  <text x="40" y="174" class="t">Polecenia CLI</text>
+  <text x="40" y="192" class="s">install · update (kopia, rollback) · uninstall · info (dryf, diagnoza)</text>
+  <text x="40" y="207" class="s">config (warstwy) · module (add, check, audyt, przypięcie sumą) · init --facts</text>
+  <text x="40" y="232" class="t">Bezpieczeństwo (deterministyczne)</text>
+  <text x="40" y="250" class="s">ck guard bash: curl|sh, odczyt sekretów, chmod 777, hooksPath; pytanie: push, reset --hard</text>
+  <text x="40" y="265" class="s">ck guard paths: zapis poza repo, pliki harnessu, treść z sekretem</text>
+  <text x="40" y="280" class="s">pre-commit: skan sekretów w dodanych liniach (każdy commit, każde narzędzie)</text>
+  <text x="40" y="305" class="t">Dla modułów</text>
+  <text x="40" y="323" class="s">ck hook stop | pre-tool: uruchamia hooki modułów, limit rund, eskalacja, dziennik</text>
+  <text x="40" y="338" class="s">blok AGENTS.md (zasady) · budżet listy skilli · skille ścieżek (invocation: path)</text>
+
+  <!-- Adaptery -->
+  <text x="614" y="138" class="h">ADAPTERY: TE SAME PLIKI I HOOKI W 4 NARZĘDZIACH</text>
+  <rect x="614" y="150" width="134" height="56" rx="6" class="done"/>
+  <text x="626" y="174" class="t">Claude Code</text><text x="626" y="192" class="s">PreToolUse, Stop</text>
+  <rect x="758" y="150" width="134" height="56" rx="6" class="done"/>
+  <text x="770" y="174" class="t">Codex</text><text x="770" y="192" class="s">PreToolUse, Stop</text>
+  <rect x="902" y="150" width="134" height="56" rx="6" class="done"/>
+  <text x="914" y="174" class="t">Gemini CLI</text><text x="914" y="192" class="s">BeforeTool, AfterAgent</text>
+  <rect x="1046" y="150" width="130" height="56" rx="6" class="done"/>
+  <text x="1058" y="174" class="t">Copilot</text><text x="1058" y="192" class="s">preToolUse,</text><text x="1058" y="202" class="s">agentStop</text>
+  <rect x="614" y="218" width="562" height="128" rx="8" class="done"/>
+  <text x="630" y="242" class="t">Co generuje adapter w każdym narzędziu</text>
+  <text x="630" y="260" class="s">hook przed narzędziem → ck guard + ck hook pre-tool</text>
+  <text x="630" y="275" class="s">hook końca tury → ck hook stop</text>
+  <text x="630" y="290" class="s">komendy /ck:… (Codex $ck:…, Copilot /ck-…), skille .agents/skills/</text>
+  <text x="630" y="305" class="s">agenci modułów w formacie narzędzia (tier → model, capabilities → narzędzia)</text>
+  <text x="630" y="320" class="s">sekcja projektu i blok zasad w AGENTS.md / CLAUDE.md / GEMINI.md</text>
+  <path d="M584 248 H610" class="ar"/>
+
+  <!-- 3. Moduły -->
+  <text x="24" y="380" class="h">3. MODUŁY (module-*): PROCES PRACY; RDZEŃ NIE ZNA ICH NAZW</text>
+  <rect x="24" y="392" width="370" height="170" rx="8" class="gate"/>
+  <text x="40" y="416" class="t">module-gates (wspólny koniec, 0.6)</text>
+  <text x="40" y="434" class="s">stop: weryfikatory (lint, typy, testy, build), baza vs zmiana,</text>
+  <text x="40" y="449" class="s">niestabilne testy, ten sam błąd 2× → człowiek, pełny log</text>
+  <text x="40" y="464" class="s">stop: zakres, osłabione testy, konfiguracja weryfikatorów i CI,</text>
+  <text x="40" y="479" class="s">zależności → człowiek, sekrety w zmianie</text>
+  <text x="40" y="494" class="s">pre-tool: ścieżki chronione, wyłączanie testów, push na main</text>
+  <text x="40" y="509" class="s">/ck:review + agent ck-gates-reviewer (świeży kontekst, odczyt)</text>
+  <text x="40" y="534" class="s">module-paths wymaga module-gates (requires)</text>
+  <rect x="414" y="392" width="370" height="170" rx="8" class="done"/>
+  <text x="430" y="416" class="t">module-paths (router i ścieżki, 0.7)</text>
+  <text x="430" y="434" class="s">/ck:work → reguły: niejasność, wyrocznia, zasięg</text>
+  <text x="430" y="449" class="s">/ck:quick: DoD w zdaniu, progi 100 linii / 5 plików,</text>
+  <text x="430" y="464" class="s">ścieżki ryzyka i zależności → plan u człowieka</text>
+  <text x="430" y="479" class="s">/ck:bug: Current/Expected/Unchanged → test repro pada</text>
+  <text x="430" y="494" class="s">z właściwego powodu → poprawka → ten sam test zielony</text>
+  <text x="430" y="509" class="s">hooki: zapis kodu przed repro odrzucony, koniec bez verify</text>
+  <text x="430" y="524" class="s">zablokowany, plik zadania i test w commicie</text>
+  <path d="M394 477 H410" class="ar"/>
+  <rect x="804" y="392" width="372" height="78" rx="8" class="plan"/>
+  <text x="820" y="416" class="t">Etap 4: feature / SDD, fazy, effort</text>
+  <text x="820" y="434" class="s">intent → SPEC.md → bramka spec+plan (człowiek) → fale,</text>
+  <text x="820" y="449" class="s">świeża sesja na granicy faz, model i effort per faza, SAST</text>
+  <rect x="804" y="480" width="180" height="82" rx="8" class="plan"/>
+  <text x="816" y="504" class="t">Etap 5: telemetria</text>
+  <text x="816" y="522" class="s">ck info --stats: rundy,</text>
+  <text x="816" y="537" class="s">eskalacje, weta, czas</text>
+  <text x="816" y="552" class="s">→ korekta progów</text>
+  <rect x="994" y="480" width="182" height="82" rx="8" class="plan"/>
+  <text x="1006" y="504" class="t">1.x: refaktor, spike,</text>
+  <text x="1006" y="522" class="t">epik, moduły org</text>
+  <text x="1006" y="540" class="s">ck-adlc-modules,</text>
+  <text x="1006" y="555" class="s">dziennik prób (ledger)</text>
+
+  <!-- 4. Przepływ zadania -->
+  <text x="24" y="598" class="h">4. PRZEPŁYW ZADANIA (DOCELOWO)</text>
+  <rect x="16" y="608" width="1168" height="276" rx="10" class="lane"/>
+
+  <rect x="32" y="634" width="120" height="60" rx="6" class="human"/>
+  <text x="44" y="658" class="t">Człowiek</text>
+  <text x="44" y="676" class="s">zadanie, issue</text>
+  <rect x="180" y="634" width="150" height="60" rx="6" class="done"/>
+  <text x="192" y="658" class="t">/ck:work</text>
+  <text x="192" y="676" class="s">route: 3 sygnały</text>
+  <path d="M152 664 H176" class="ar"/>
+
+  <rect x="362" y="618" width="150" height="34" rx="6" class="done"/>
+  <text x="374" y="640" class="t">quick</text>
+  <rect x="362" y="658" width="150" height="34" rx="6" class="done"/>
+  <text x="374" y="680" class="t">bug</text>
+  <rect x="362" y="698" width="150" height="34" rx="6" class="plan"/>
+  <text x="374" y="720" class="t">feature / SDD</text>
+  <rect x="362" y="738" width="150" height="50" rx="6" class="human"/>
+  <text x="374" y="759" class="t">plan / ask / human</text>
+  <text x="374" y="777" class="s">zgoda albo pytanie</text>
+  <path d="M330 664 L358 635" class="ar"/><path d="M330 664 H358" class="ar"/>
+  <path d="M330 664 L358 715" class="ard"/><path d="M330 664 L358 760" class="ar"/>
+
+  <rect x="544" y="634" width="190" height="98" rx="6" class="core"/>
+  <text x="556" y="658" class="t">Praca agenta</text>
+  <text x="556" y="676" class="s">każde polecenie i zapis:</text>
+  <text x="556" y="691" class="s">ck guard + pre-tool modułów</text>
+  <text x="556" y="706" class="s">(odmowa = odpowiedź,</text>
+  <text x="556" y="721" class="s">nie zagadka)</text>
+  <path d="M512 635 L540 660" class="ar"/><path d="M512 675 H540" class="ar"/><path d="M512 715 L540 700" class="ard"/>
+
+  <rect x="766" y="634" width="200" height="98" rx="6" class="gate"/>
+  <text x="778" y="658" class="t">Koniec tury: bramki</text>
+  <text x="778" y="676" class="s">weryfikatory, zakres, testy,</text>
+  <text x="778" y="691" class="s">CI, zależności, sekrety,</text>
+  <text x="778" y="706" class="s">reguły ścieżki; max 2 rundy,</text>
+  <text x="778" y="721" class="s">potem raport dla człowieka</text>
+  <path d="M734 683 H762" class="ar"/>
+  <path d="M866 732 C866 790 640 790 640 736" class="ar"/>
+  <text x="700" y="800" class="s">czerwono: popraw (runda)</text>
+
+  <rect x="998" y="634" width="170" height="60" rx="6" class="gate"/>
+  <text x="1010" y="658" class="t">/ck:review</text>
+  <text x="1010" y="676" class="s">świeży recenzent, zawsze</text>
+  <rect x="998" y="722" width="170" height="66" rx="6" class="human"/>
+  <text x="1010" y="746" class="t">Człowiek: merge</text>
+  <text x="1010" y="764" class="s">agent nie scala i nie</text>
+  <text x="1010" y="779" class="s">zamyka zadania</text>
+  <path d="M966 664 H994" class="ar"/><path d="M1083 694 V718" class="ar"/>
+
+  <text x="32" y="828" class="s">Artefakty w repo: plik zadania (DoD albo Current/Expected/Unchanged), dowód repro przed i po, test repro, raport z wyjściem weryfikatorów.</text>
+  <text x="32" y="846" class="s">Lokalnie, poza gitem: stan zadania i bramek w .git/ck-adlc/ (pełne logi weryfikatorów, ack, dziennik hooków). Nic nie jest wysyłane.</text>
+  <text x="32" y="864" class="s">Czego rdzeń nie robi: nie izoluje procesu (sandbox daje narzędzie albo kontener), nie ocenia jakości kodu (to recenzent i człowiek).</text>
+</svg>
+<p class="legend" style="margin-top:12px">
+  <span><i class="sw" style="background:#fff8e6;border:1px solid #b7862b"></i>rdzeń</span>
+  <span><i class="sw" style="background:#eaf7ee;border:1px solid #3b8c57"></i>bramki (module-gates)</span>
+  <span><i class="sw" style="background:#eef6ff;border:1px solid #4a7bbf"></i>gotowe</span>
+  <span><i class="sw" style="background:#fafafa;border:1px dashed #8c959f"></i>zaplanowane</span>
+  <span><i class="sw" style="background:#f3effc;border:1px solid #7a5cc0"></i>człowiek</span>
+</p>
+</div>
+</body>
+</html>

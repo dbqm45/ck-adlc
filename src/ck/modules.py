@@ -345,7 +345,7 @@ def _text(files: dict[str, bytes], rel: str) -> str:
 TIERS = ("fast", "std", "deep")
 CAPABILITIES = ("read", "edit", "shell", "web")
 MCP_RE = re.compile(r"^mcp:[A-Za-z0-9_-]+$")
-AGENT_KEYS = {"name", "description", "tier", "skills", "capabilities", "invocation"}
+AGENT_KEYS = {"name", "description", "tier", "skills", "capabilities", "invocation", "reason"}
 
 
 @dataclass
@@ -399,6 +399,12 @@ def parse_agent(text: str, rel: str, module: str) -> tuple[Agent | None, list[st
         errors.append(f"{rel}: invocation {invocation!r}; auto albo explicit")
     if not body.strip():
         errors.append(f"{rel}: brak instrukcji agenta pod frontmatterem")
+    # Bez person (R6): subagent tylko z nazwanym powodem, np. świeży kontekst recenzenta albo eksplorator tylko
+    # do odczytu. Na razie uwaga, żeby nie zablokować modułów organizacji; od 0.8.0 błąd.
+    reason = meta.get("reason")
+    if not isinstance(reason, str) or not reason.strip():
+        notes.append(f"{module}: {rel}: brak pola reason (po co osobny agent: świeży kontekst, tylko odczyt, "
+                     "inny model); od 0.8.0 to będzie błąd")
     extra = sorted(set(meta) - AGENT_KEYS)
     if extra:
         notes.append(f"{module}: {rel}: pola {', '.join(extra)} są pomijane (format agenta: plan, sekcja 9a)")

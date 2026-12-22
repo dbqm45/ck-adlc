@@ -62,7 +62,8 @@ Flagi: `--project` (domyślnie: `adlc.config.json` i `adlc.lock.json`), `--me` (
    **Agenci** (format: [plan, sekcja 9a](plan.md); pliki narzędzi: [adapters.md](adapters.md#agenci-modułów)):
    `name` bez prefiksu i równe nazwie pliku (w narzędziu `ck-<name>`), `description` do 1024 znaków, `tier`
    (`fast`, `std`, `deep`), `skills` (`ck-…`), `capabilities` (`read`, `edit`, `shell`, `web`, `mcp:<serwer>`;
-   `read` jest zawsze), `invocation` (`auto`, `explicit`), niepusta instrukcja. Inne pola są pomijane z uwagą.
+   `read` jest zawsze), `invocation` (`auto`, `explicit`), `reason` (po co osobny agent: świeży kontekst, tylko odczyt, inny model; bez
+   niego uwaga, od 0.8.0 błąd), niepusta instrukcja. Inne pola są pomijane z uwagą.
 3. **Komendy**: `commands/<nazwa>.md` z `description`; nazwa nie może być komendą rdzenia (`ck`, `help`, `init`,
    `module`). W narzędziu: `/ck:<nazwa>` (Codex `$ck:<nazwa>`, Copilot `/ck-<nazwa>`).
 4. **Kolizje**: ten sam skill albo komenda w dwóch modułach, komenda `x` i skill `ck-x` (Codex i Copilot dostają

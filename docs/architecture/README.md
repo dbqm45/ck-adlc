@@ -12,6 +12,8 @@ Model źródłowy: [`workspace.dsl`](workspace.dsl) (Structurizr DSL). Obrazy w 
 | [6a-Instalacja-EVAPL](img/6a-Instalacja-EVAPL.png) | trzy warstwy: rdzeń, projekt, osoba (frontend, Claude Code, `sdd first`) |
 | [6b-Instalacja-Java-Gemini](img/6b-Instalacja-Java-Gemini.png) | ten sam rdzeń; projekt `sdd anchored`; osoba: Gemini, autonomia `auto` |
 
+Przegląd w jednym obrazie, zgodny z tym, co jest zbudowane (module-gates, module-paths) i co zaplanowane: [`diagram-ck-adlc.html`](diagram-ck-adlc.html). Model C4 powstał przed Etapami 2–3: tam przegląd nazywa się `module-review`, a w kodzie bramki i recenzent są w `module-gates`.
+
 Kolory: granatowy rdzeń, szary ustawienia, niebieski praca nad zadaniami, czerwony review, morski integracje, zielony stos, brązowy wiedza i projektowanie, szary przerywany moduł odłożony.
 
 ## Podgląd interaktywny

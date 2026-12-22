@@ -1,0 +1,43 @@
+{
+  "name": "module-paths",
+  "version": "0.1.0",
+  "type": "workflow",
+  "description": "Router /ck:work i ścieżki zadań: szybka zmiana (DoD w jednym zdaniu, progi) i bug (test repro przed poprawką, weryfikacja tym samym testem).",
+  "core": ">=0.6.2 <1.0",
+  "requires": ["module-gates"],
+  "provides": {
+    "config": {
+      "schema": "config.schema.json"
+    },
+    "skills": [
+      "skills/*"
+    ],
+    "commands": [
+      "work",
+      "quick",
+      "bug"
+    ],
+    "hooks": [
+      {
+        "event": "stop",
+        "run": "hooks/paths.py",
+        "timeoutSec": 60
+      },
+      {
+        "event": "pre-tool",
+        "tools": [
+          "write",
+          "shell"
+        ],
+        "run": "hooks/paths.py",
+        "timeoutSec": 10
+      }
+    ]
+  },
+  "permissions": {
+    "network": false,
+    "env": [
+      "*"
+    ]
+  }
+}

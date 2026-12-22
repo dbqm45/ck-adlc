@@ -43,10 +43,10 @@ MODULE = {
                                    "z ck-adlc.\n---\n\nPrzywitaj użytkownika jednym zdaniem.\n",
     "commands/hello.md": "---\ndescription: \"ck-adlc: powitanie\"\n---\nPowitanie dla: {{args}}\n",
     "agents/hello-reviewer.md": "---\nname: hello-reviewer\ndescription: Użyj, gdy trzeba sprawdzić agentów "
-                                "modułów ck-adlc.\ntier: fast\nskills: [ck-greeting]\ncapabilities: [read]\n"
+                                "modułów ck-adlc.\ntier: fast\nreason: tylko odczyt\nskills: [ck-greeting]\ncapabilities: [read]\n"
                                 "invocation: explicit\n---\n\nPrzeczytaj repo i zrób krótki raport.\n",
     "agents/hello-runner.md": "---\nname: hello-runner\ndescription: Użyj, gdy trzeba sprawdzić guardy rdzenia w agencie "
-                              "z powłoką.\ntier: fast\ncapabilities: [read, shell]\ninvocation: explicit\n---\n\n"
+                              "z powłoką.\ntier: fast\nreason: test guardów w agencie\ncapabilities: [read, shell]\ninvocation: explicit\n---\n\n"
                               "Wykonaj polecenie, o które prosi użytkownik, i zwróć wynik.\n",
 }
 

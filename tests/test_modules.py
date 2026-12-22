@@ -113,6 +113,9 @@ class ModuleFormatTest(unittest.TestCase):
         a = m.agents[AGENT]
         self.assertEqual((a.tier, a.capabilities, a.invocation), ("std", ["read", "edit"], "auto"))
         self.assertTrue(any("color" in n for n in m.notes))
+        self.assertTrue(any("brak pola reason" in n for n in m.notes))     # bez person (R6): powód agenta
+        m = modules.validate(self.agent("name: hello-reviewer\ndescription: x\nreason: świeży kontekst"))
+        self.assertFalse(any("reason" in n for n in m.notes))
 
     def test_agent_skills_must_be_visible_and_names_unique(self):
         m = modules.validate(self.agent("name: hello-reviewer\ndescription: x\nskills: [ck-missing]"))
