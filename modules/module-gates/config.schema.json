@@ -74,6 +74,16 @@
     "grow": true,
     "help": "gałęzie, na które agent nie wypycha i na których nie scala (obok gałęzi domyślnej origin)"
   },
+  "merge.agent": {
+    "type": "string",
+    "choices": [
+      "ff-only",
+      "deny"
+    ],
+    "default": "deny",
+    "tighten": true,
+    "help": "deny: agent nie scala i nie wypycha na gałąź główną; ff-only: wolno mu git merge --ff-only i push bez wymuszenia (gh pr merge, zwykły merge i nadpisanie historii dalej nie). Organizacja może wymusić deny"
+  },
   "sast.paths": {
     "type": "list",
     "default": [

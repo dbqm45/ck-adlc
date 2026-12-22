@@ -159,7 +159,13 @@ def _git_args(words: list[str]) -> list[str] | None:
     return rest
 
 
+FORCE = {"-f", "--force", "--force-with-lease", "--force-if-includes", "--mirror", "--all", "--delete", "-d"}
+
+
 def merge_problem(command: str, root: Path, settings: dict) -> str | None:
+    """deny (domyślnie): agent nie scala i nie wypycha na gałąź główną. ff-only (wyjątek projektu): tylko
+    `git merge --ff-only` i push bez wymuszenia; `gh pr merge`, zwykły merge i nadpisanie historii dalej nie."""
+    ff_only = settings.get("merge.agent") == "ff-only"
     branches = main_branches(root, settings)
     current = (git(root, "rev-parse", "--abbrev-ref", "HEAD") or "").strip()
     for segment in SEGMENT.split(command or ""):
@@ -172,7 +178,8 @@ def merge_problem(command: str, root: Path, settings: dict) -> str | None:
         args = _git_args(words)
         if not args:
             continue
-        if args[0] == "merge" and current in branches and not {"--abort", "--quit"} & set(args):
+        if args[0] == "merge" and current in branches and not {"--abort", "--quit"} & set(args) \
+                and not (ff_only and "--ff-only" in args):
             return f"git merge na gałęzi {current}"
         if args[0] != "push":
             continue
@@ -181,6 +188,9 @@ def merge_problem(command: str, root: Path, settings: dict) -> str | None:
             return "git push --all/--mirror wypycha też gałąź główną"
         pos = [a for a in args[1:] if not a.startswith("-")]
         specs = pos[1:]
+        if ff_only and not (FORCE & set(opts)) and not any(s.startswith("+") or s.startswith(":") for s in specs) \
+                and not any(o.startswith("--force") for o in opts):
+            continue
         if not specs and current in branches:
             return f"git push z gałęzi {current}"
         for spec in specs:

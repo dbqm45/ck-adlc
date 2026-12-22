@@ -153,6 +153,11 @@ Hook `pre-tool` odrzuca polecenia, które zamykają zadanie za człowieka:
 - `git merge` na gałęzi głównej;
 - `gh pr merge` i `gh api … /merge` z metodą `PUT` albo `POST`.
 
+Wyjątek projektu: `gates.merge.agent = "ff-only"` pozwala agentowi scalić fast-forwardem
+(`git merge --ff-only`) i wypchnąć gałąź główną bez wymuszenia. Nadal odrzucane są `gh pr merge`, zwykły
+`git merge`, `+refspec`, `--force*`, `--all`, `--mirror` i usuwanie gałęzi. Domyślnie `deny`; organizacja może
+wymusić `deny` (`tighten`).
+
 Guard rdzenia pyta o każde `git push`. Moduł blokuje push na gałąź główną także wtedy, gdy guard na push
 pozwala albo człowiek zatwierdza odruchowo.
 
@@ -170,6 +175,7 @@ pozwala albo człowiek zatwierdza odruchowo.
 | `gates.sast.paths` | auth, login, session, security, crypto, password, token, api, routes, controllers, handlers, logging, logger | Ścieżki, których zmiana uruchamia SAST. Lista `grow`. |
 | `gates.sast.missing` | `ask` | `ask`: zmiana w tych ścieżkach bez komendy `sast` idzie raz do człowieka; `off`: bez zgłaszania. `tighten`. |
 | `gates.tests.markers` | `[]` | Dodatkowe znaczniki wyłączenia testu (wyrażenia regularne). Lista `grow`. |
+| `gates.merge.agent` | `"deny"` | `ff-only`: agent scala tylko fast-forwardem i wypycha bez wymuszenia; `deny`: wcale. `tighten`. |
 | `gates.merge.branches` | `["main", "master"]` | Gałęzie, na które agent nie wypycha i na których nie scala (obok gałęzi domyślnej `origin`). Lista `grow`. |
 
 Żeby projekt nie mógł usunąć modułu ani weryfikatora, organizacja ustawia w `enforced`

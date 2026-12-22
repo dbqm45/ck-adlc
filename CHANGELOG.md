@@ -3,6 +3,8 @@
 All notable changes to ck-adlc. Format: Keep a Changelog; versions: SemVer.
 
 ## [Unreleased]
+### Added
+- **gates:** wyjątek `gates.merge.agent = "ff-only"`: agent może scalić na gałąź główną fast-forwardem i wypchnąć ją bez wymuszenia; `gh pr merge`, zwykły merge i nadpisanie historii dalej są blokowane. Domyślnie `deny`.
 ### Fixed
 - **paths:** (`module-paths` 0.3.1) błąd w samym teście (zgłoszenie `bug`, same pliki testów) router kieruje do szybkiej zmiany zamiast do ścieżki bug, która wymaga poprawki kodu; szybka zmiana ma `finish`; `clear` i `start --replace` zapisują porzucenie niezakończonego zadania; polskie „ł” zostaje w nazwie pliku zadania.
 - **core:** `ck info --stats` liczy porzucone zadania osobno i pomija je w parze głównej.

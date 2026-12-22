@@ -609,6 +609,20 @@ class MergeTest(GatesBase):
             with self.subTest(cmd):
                 self.assertEqual(self.pre("Bash", {"command": cmd})[0], 0)
 
+    def test_ff_only_exception(self):
+        branch = git(self.root, "rev-parse", "--abbrev-ref", "HEAD").stdout.strip()
+        self.ok("config", "set", "gates.merge.branches", json.dumps(["main", "master", branch]), "--project")
+        self.ok("config", "set", "gates.merge.agent", "ff-only", "--project")
+        for cmd in ("git merge --ff-only origin/feature", "git push origin main", "git push",
+                    "git merge --ff-only origin/feature && git push origin main"):
+            with self.subTest(cmd):
+                self.assertEqual(self.pre("Bash", {"command": cmd})[0], 0)
+        for cmd in ("git merge origin/feature", "git push --force origin main", "git push -f",
+                    "git push origin +feature:main", "git push --force-with-lease origin main", "git push --all",
+                    "git push origin :main", "gh pr merge 7 --squash"):
+            with self.subTest(cmd):
+                self.assertEqual(self.pre("Bash", {"command": cmd})[0], 2)
+
     def test_on_main_plain_push_and_merge_are_blocked(self):
         branch = git(self.root, "rev-parse", "--abbrev-ref", "HEAD").stdout.strip()
         self.ok("config", "set", "gates.merge.branches", json.dumps(["main", "master", branch]), "--project")
