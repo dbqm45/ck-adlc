@@ -114,12 +114,12 @@ class StatsTest(unittest.TestCase):
     def test_cli_empty_and_json(self):
         env = {**os.environ, "PYTHONPATH": str(ROOT / "src")}
         r = subprocess.run([sys.executable, "-m", "ck", "info", "--stats"], cwd=self.root, capture_output=True,
-                           text=True, env=env, stdin=subprocess.DEVNULL)
+                           text=True, encoding="utf-8", env=env, stdin=subprocess.DEVNULL)
         self.assertEqual(r.returncode, 0, r.stderr)
         self.assertIn("dziennik hooków jest pusty", r.stdout)
         self.write({"t": int(time.time()), "event": "stop", "result": "pass", "ms": 5})
         r = subprocess.run([sys.executable, "-m", "ck", "info", "--stats", "--json", "--days", "1"], cwd=self.root,
-                           capture_output=True, text=True, env=env, stdin=subprocess.DEVNULL)
+                           capture_output=True, text=True, encoding="utf-8", env=env, stdin=subprocess.DEVNULL)
         data = json.loads(r.stdout)
         self.assertEqual(data["paths"][stats.NONE]["pass"], 1)
 
