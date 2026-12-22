@@ -29,6 +29,13 @@ class ScanTest(unittest.TestCase):
         self.assertNotIn(AWS, " ".join(f.text() for f in found))          # wynik nie ujawnia sekretu
         self.assertEqual(found[0].fingerprint, secrets.fingerprint(AWS))
 
+    def test_mask_hides_secrets_and_keeps_placeholders(self):
+        key = "AKIA" + "QWERTYUIOPASDFGH"
+        out = secrets.mask(f"użyto {key}; api_key = 'your-key-here'; ok")
+        self.assertNotIn(key, out)
+        self.assertIn("<ukryty sekret: klucz AWS>", out)
+        self.assertIn("your-key-here", out)                   # wzór z dokumentacji to nie sekret
+
     def test_password_literal(self):
         self.assertTrue(secrets.scan_text("c.py", 'password = "Zx81-kq0pPmw!"'))
         self.assertFalse(secrets.scan_text("c.py", 'password = os.environ["PW"]'))

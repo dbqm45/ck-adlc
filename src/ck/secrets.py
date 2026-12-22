@@ -96,6 +96,20 @@ def scan_text(path: str, text: str, allow: list[str] | None = None) -> list[Find
     return scan_lines(path, enumerate(text.splitlines(), 1), allow)
 
 
+def mask(text: str) -> str:
+    """Tekst z sekretami zastąpionymi znacznikiem (np. wyjście testów przed pokazaniem go modelowi)."""
+    def repl(label: str):
+        def sub(m: re.Match) -> str:
+            value = m.group(0)
+            if PLACEHOLDER.search(value) or (label == GENERIC and NOT_SECRET_KEY.search(value)):
+                return value
+            return f"<ukryty sekret: {label}>"
+        return sub
+    for label, rx in _RULES:
+        text = rx.sub(repl(label), text)
+    return text
+
+
 def _path_allowed(path: str, allow: list[str]) -> bool:
     p = path.replace("\\", "/")
     return any(not a.startswith("sha256:") and (fnmatch.fnmatchcase(p, a) or fnmatch.fnmatchcase(p, a.rstrip("/") + "/*"))

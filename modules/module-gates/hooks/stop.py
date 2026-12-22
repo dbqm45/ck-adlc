@@ -14,7 +14,11 @@ Kolejne blokady i eskalację po limicie rund liczy `ck hook` (`hooks.maxAttempts
   Inny wynik albo brak porównania blokuje.
 - Problem środowiska (brak narzędzia, brak modułu uruchamiającego, przekroczony czas) idzie od razu do
   człowieka: kolejne rundy poprawek go nie rozwiążą.
+- Ten sam błąd po rundzie poprawek (identyczny wynik po pominięciu liczb i ścieżek) idzie do człowieka od razu,
+  bez wykorzystywania kolejnych rund.
 - Sprawa przekazana człowiekowi nie wraca, dopóki się nie zmieni (`.git/ck-adlc/gates/ack.json`).
+- Model dostaje wyciąg wyniku: początek i koniec, powtórzenia zwinięte do jednej linii z licznikiem. Pełny wynik
+  leży w `.git/ck-adlc/gates/runs/` (ostatnie 20). Sekrety w obu są zamaskowane (skaner `ck`).
 """
 
 from __future__ import annotations
@@ -33,7 +37,10 @@ from pathlib import Path
 
 ORDER = ("lint", "typecheck", "test", "build")
 BUDGET = 530                 # sekundy na weryfikatory i porównanie z bazą; hook ma 560 s
-TAIL_LINES, TAIL_CHARS = 40, 2500
+TAIL_LINES, TAIL_CHARS = 40, 2500        # koniec wyniku pokazywany modelowi
+HEAD_LINES, HEAD_CHARS = 10, 800         # początek (np. błąd kolekcji albo kompilacji przed tysiącem linii)
+REPEAT_MIN = 3                           # linia powtórzona tyle razy (po pominięciu liczb) zwija się do jednej
+KEEP_LOGS = 20
 NOT_FOUND = {127, 9009}      # powłoka POSIX i cmd.exe: komenda nie istnieje
 SHELL_MISSING = re.compile(r"command not found|is not recognized as an internal or external command"
                            r"|^(/bin/)?(ba|z|da)?sh(: line \d+)?: (\d+: )?\S+: not found", re.M | re.I)
@@ -139,9 +146,56 @@ def escalate_once(root: Path, kind: str, key_parts: list[str], reason: str) -> d
 # ---------------------------------------------------------------- uruchamianie
 
 
-def tail(text: str) -> str:
-    lines = text.strip().splitlines()[-TAIL_LINES:]
-    return "\n".join(lines)[-TAIL_CHARS:]
+def mask(text: str) -> str:
+    """Sekrety zastąpione znacznikiem; skaner z rdzenia `ck` (ten sam interpreter), bez niego tekst bez zmian."""
+    try:
+        from ck import secrets
+    except ImportError:
+        return text
+    return secrets.mask(text)
+
+
+def _norm(line: str) -> str:
+    return re.sub(r"0x[0-9a-fA-F]+|\d+(\.\d+)?", "N", line.strip())
+
+
+def excerpt(text: str) -> str:
+    """Wyciąg wyniku dla modelu: powtórzenia zwinięte, a z długiego wyniku początek i koniec."""
+    lines = [ln.rstrip() for ln in text.strip().splitlines()]
+    counts: dict[str, int] = {}
+    for ln in lines:
+        if ln.strip():
+            counts[_norm(ln)] = counts.get(_norm(ln), 0) + 1
+    out, shown = [], set()
+    for ln in lines:
+        key = _norm(ln)
+        n = counts.get(key, 0)
+        if n >= REPEAT_MIN:
+            if key in shown:
+                continue
+            shown.add(key)
+            ln = f"{ln}  [×{n}]"
+        out.append(ln)
+    if len(out) <= HEAD_LINES + TAIL_LINES:
+        return "\n".join(out)[-(HEAD_CHARS + TAIL_CHARS):]
+    head = "\n".join(out[:HEAD_LINES])[:HEAD_CHARS]
+    rest = "\n".join(out[-TAIL_LINES:])[-TAIL_CHARS:]
+    return f"{head}\n… (pominięto {len(out) - HEAD_LINES - TAIL_LINES} linii) …\n{rest}"
+
+
+def save_log(root: Path, kind: str, cmd: str, full: str) -> str | None:
+    """Pełny wynik w `.git/ck-adlc/gates/runs/`; zwraca ścieżkę względem repo. Zostaje KEEP_LOGS ostatnich."""
+    p = state_path(root, f"runs/{time.strftime('%Y%m%d-%H%M%S')}-{kind}.log")
+    if not p:
+        return None
+    try:
+        p.parent.mkdir(parents=True, exist_ok=True)
+        p.write_text(f"$ {cmd}\n{full}", encoding="utf-8")
+        for old in sorted(p.parent.glob("*.log"))[:-KEEP_LOGS]:
+            old.unlink()
+        return os.path.relpath(p, root).replace(os.sep, "/")
+    except (OSError, ValueError):
+        return None
 
 
 def runner(cmd: str) -> str | None:
@@ -172,8 +226,11 @@ def env_problem(cmd: str, code: int, out: str) -> bool:
                           rf"|ModuleNotFoundError: No module named ['\"]{t}['\"]", out))
 
 
+LAST_FULL: dict[str, str] = {}           # pełny wynik ostatniego uruchomienia komendy (do zapisu w runs/)
+
+
 def run(cmd: str, cwd: Path, timeout: float) -> tuple[str, str]:
-    """("ok" | "red" | "env" | "timeout", wyjście)."""
+    """("ok" | "red" | "env" | "timeout", wyciąg wyniku)."""
     if timeout < 5:
         return "timeout", ""
     try:
@@ -182,10 +239,12 @@ def run(cmd: str, cwd: Path, timeout: float) -> tuple[str, str]:
         return "timeout", ""
     except OSError as e:
         return "env", str(e)
-    out = tail((r.stdout + b"\n" + r.stderr).decode("utf-8", "replace"))
+    full = mask((r.stdout + b"\n" + r.stderr).decode("utf-8", "replace"))
+    LAST_FULL[cmd] = full
+    out = excerpt(full)
     if r.returncode == 0:
         return "ok", out
-    return ("env" if env_problem(cmd, r.returncode, out) else "red"), f"kodem {r.returncode}\n{out}"
+    return ("env" if env_problem(cmd, r.returncode, full) else "red"), f"kodem {r.returncode}\n{out}"
 
 
 def signature(out: str, root: Path) -> str:
@@ -193,6 +252,16 @@ def signature(out: str, root: Path) -> str:
     text = out.replace(str(root), "<repo>")
     text = re.sub(r"\S*ck-gates-base-\w+/wt", "<repo>", text)
     text = re.sub(r"0x[0-9a-fA-F]+|\d+(\.\d+)?", "N", text)
+    return "\n".join(line.strip() for line in text.splitlines() if line.strip())
+
+
+def repeat_signature(out: str, root: Path) -> str:
+    """Do wykrycia tego samego błędu w kolejnej rundzie: bez czasów, dat, adresów i ścieżki repo, ale z innymi
+    liczbami (`2 != 1` i `3 != 1` to różne wyniki)."""
+    text = out.replace(str(root), "<repo>")
+    text = re.sub(r"\d{4}-\d\d-\d\d[T ]\d\d:\d\d:\d\d(\.\d+)?Z?|\d\d:\d\d:\d\d(\.\d+)?", "<czas>", text)
+    text = re.sub(r"\b\d+(\.\d+)?\s*(ms|s|sec|seconds|sekund\w*)\b", "<czas>", text)
+    text = re.sub(r"0x[0-9a-fA-F]+|/tmp/\S+|\.git/ck-adlc/gates/runs/\S+", "<x>", text)
     return "\n".join(line.strip() for line in text.splitlines() if line.strip())
 
 
@@ -282,12 +351,14 @@ def turn_list(root: Path, todo: list[tuple[str, str]], settings: dict, base: str
 # ---------------------------------------------------------------- decyzja
 
 
-def decide(root: Path, todo: list[tuple[str, str]], base: tuple[str, str]) -> tuple[dict, bool]:
+def decide(root: Path, todo: list[tuple[str, str]], base: tuple[str, str], attempt: int = 1) -> tuple[dict, bool]:
     """(odpowiedź, czy zielono)."""
     deadline = time.monotonic() + BUDGET
     red, env, flaky = [], [], []
+    fulls: dict[str, str] = {}               # pełny wynik w tym stanie (porównanie z bazą uruchamia komendę ponownie)
     for kind, cmd in todo:
         state, out = run(cmd, root, deadline - time.monotonic())
+        fulls[cmd] = LAST_FULL.get(cmd, out)
         if state == "red" and kind == "test":
             # drugie uruchomienie: zielone oznacza test niestabilny, a nie błąd zmiany
             again, _ = run(cmd, root, deadline - time.monotonic())
@@ -322,8 +393,20 @@ def decide(root: Path, todo: list[tuple[str, str]], base: tuple[str, str]) -> tu
         notes.append("Niestabilne (czerwone, a przy drugim uruchomieniu zielone): "
                      + "; ".join(f"{k} `{c}`: {first_failure(o)}" for k, c, o in flaky) + ".")
     if new:
-        body = "\n\n".join(f"{k}: `{c}` zakończył się {o}" for k, c, o in new)
-        return {"block": True, "reason": "weryfikatory nie przechodzą.\n" + body + "\n\n"
+        parts = []
+        for k, c, o in new:
+            log = save_log(root, k, c, fulls.get(c, o))
+            parts.append(f"{k}: `{c}` zakończył się {o}" + (f"\n(pełny wynik: {log})" if log else ""))
+        sig = hashlib.sha256("\n".join(f"{c}|{repeat_signature(o, root)}" for _, c, o in new).encode()).hexdigest()
+        last = load(root, "red.json").get("sig")
+        save(root, "red.json", {"sig": sig})
+        if attempt > 1 and last == sig:
+            res = escalate_once(root, "repeat", [sig],
+                                "ten sam błąd co przed poprawką, więc kolejne rundy raczej nie pomogą. Opisz w raporcie, "
+                                "co próbowałeś i jakie masz hipotezy.\n" + "\n\n".join(parts))
+            if res:
+                return res, False
+        return {"block": True, "reason": "weryfikatory nie przechodzą.\n" + "\n\n".join(parts) + "\n\n"
                 + "".join(n + "\n" for n in notes) + EXIT}, False
     if env:
         return escalate_once(root, "env", [e.split("`")[1] for e in env] + [base[0]],
@@ -385,9 +468,11 @@ def main() -> int:
     fp = fingerprint(root, todo, base)
     if fp is None and not pending or fp is not None and load(root, "green.json").get("fingerprint") == fp:
         return 0
-    res, green = decide(root, todo, base)
+    res, green = decide(root, todo, base, int(data.get("attempt") or 1))
     if res:
         print(json.dumps(res, ensure_ascii=False))
+    if green:
+        save(root, "red.json", {})
     if green or not res.get("block"):
         # zielono albo sprawa u człowieka: ten stan nie wymaga kolejnego uruchomienia; stan po weryfikatorach,
         # bo same testy mogą zostawić pliki (np. __pycache__ bez .gitignore)

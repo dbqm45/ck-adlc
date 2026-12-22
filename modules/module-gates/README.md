@@ -27,11 +27,18 @@ Komendy pochodzą z `ck init --facts` (np. `npm test`, `python -m pytest`, `go t
 - **Niestabilny test.** Czerwony test uruchamia się drugi raz. Zielony za drugim razem nie blokuje: sprawa
   idzie raz do człowieka, a wpis trafia do `.git/ck-adlc/gates/flaky.jsonl`. Czerwony dwa razy idzie dalej
   jak zwykły czerwony wynik.
-- **Czerwony wynik blokuje zakończenie.** Powód zawiera komendę, kod wyjścia i koniec wyjścia (40 linii), a
-  do tego drogę wyjścia: napraw; oczekiwania testu dopasuj tylko do zachowania, które zadanie każe zmienić;
+- **Czerwony wynik blokuje zakończenie.** Powód zawiera komendę, kod wyjścia, wyciąg wyniku i ścieżkę do
+  pełnego wyniku, a do tego drogę wyjścia: napraw; oczekiwania testu dopasuj tylko do zachowania, które zadanie każe zmienić;
   nie usuwaj i nie wyłączaj testów; a gdy błąd nie wynika ze zmiany, zakończ raportem.
   Po `hooks.maxAttempts` blokadach z rzędu (domyślnie 2) `ck hook` każe zakończyć turę raportem dla
   człowieka, a następne zakończenie przechodzi.
+- **Wyciąg i pełny wynik.** Model dostaje wyciąg: powtórzone linie (po pominięciu liczb) zwinięte do jednej
+  z licznikiem `[×N]`, a z długiego wyniku 10 pierwszych i 40 ostatnich linii. Pełny wynik leży w
+  `.git/ck-adlc/gates/runs/` (20 ostatnich, poza drzewem gita); agent może go przeczytać, zamiast uruchamiać
+  zestaw jeszcze raz. Sekrety w wyciągu i w pliku są zamaskowane skanerem `ck` (`<ukryty sekret: …>`).
+- **Ten sam błąd po poprawce.** Gdy w kolejnej rundzie wynik jest identyczny (po pominięciu czasów, dat,
+  adresów i ścieżek), sprawa idzie do człowieka od razu, bez wykorzystywania pozostałych rund: agent ma
+  opisać, co próbował i jakie ma hipotezy.
 - **Błąd zastany.** Przy czerwonym wyniku ta sama komenda uruchamia się na commicie bazy w tymczasowym
   `git worktree` (dostaje dowiązania do `node_modules`, `.venv` i `venv`). Ten sam wynik na bazie, po
   pominięciu liczb, czasów i ścieżek, to błąd zastany: idzie raz do człowieka i nie blokuje kolejnych tur.
@@ -81,6 +88,16 @@ Agent nie rozszerza zakresu zadania sam.
   wyjaśnić w raporcie, dlaczego jest potrzebna.
 - Ta sama sprawa nie wraca przy kolejnych turach. Wraca, gdy zmieni się lista plików poza zakresem
   (`.git/ck-adlc/gates/ack.json`).
+- **Zależności** (`gates.scope.dependencies: ask`, domyślnie): zmiana lockfile'a albo pliku zależności
+  (npm, yarn, pnpm, bun, Poetry, uv, Pipenv, PDM, `requirements*.txt`, Go, Cargo, Bundler, Composer, Maven,
+  Gradle, NuGet, SwiftPM, pub, Mix, Conan, vcpkg) oraz sekcji zależności w `package.json` i `pyproject.toml`
+  idzie raz do człowieka. Agent nie cofa jej sam, tylko opisuje w raporcie, po co jest. `off` wyłącza
+  zgłaszanie; organizacja może wymusić `ask`.
+- **CI** (`.github/workflows/`, `.gitlab-ci.yml`, CircleCI, Jenkins, Azure Pipelines, Buildkite, Bitbucket,
+  Travis, Drone) liczy się jak konfiguracja weryfikatorów: zmiana idzie raz do człowieka.
+- **Sekrety w zmianie.** Przy zakończeniu tury skaner `ck` sprawdza wszystko, co może trafić do commita
+  (indeks, zmiany, nowe pliki). Prawdopodobny sekret blokuje: powód podaje plik, linię, rodzaj i odcisk, bez
+  samego sekretu. Fałszywe trafienie zgłasza się człowiekowi, który dodaje wyjątek w `safety.secretAllow`.
 - Porównanie z planem zadania dojdzie z `module-paths` (Etap 3).
 
 ## Ochrona testów
@@ -130,6 +147,7 @@ pozwala albo człowiek zatwierdza odruchowo.
 | `gates.verify.when` | `turn` | `turn`: weryfikatory na koniec każdej tury ze zmianą; `commit`: tylko przy nowym commicie. `tighten`: organizacja może wymusić `turn`. |
 | `gates.verify.quick` | `{}` | Szybsze komendy na koniec tury bez nowego commita `{rodzaj: komenda}`. Pełne komendy działają przy commicie. |
 | `gates.scope.protectedPaths` | `[]` | Ścieżki (glob, np. `.github/workflows/**`), których agent nie zmienia. Lista `grow`. |
+| `gates.scope.dependencies` | `ask` | `ask`: zmiana zależności idzie raz do człowieka; `off`: bez zgłaszania. `tighten`: organizacja może wymusić `ask`. |
 | `gates.scope.allowedPaths` | `["**"]` | Ścieżki, w których agent może zmieniać pliki. Lista `narrow`: można ją tylko zawężać. |
 | `gates.tests.markers` | `[]` | Dodatkowe znaczniki wyłączenia testu (wyrażenia regularne). Lista `grow`. |
 | `gates.merge.branches` | `["main", "master"]` | Gałęzie, na które agent nie wypycha i na których nie scala (obok gałęzi domyślnej `origin`). Lista `grow`. |

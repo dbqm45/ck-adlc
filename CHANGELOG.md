@@ -2,6 +2,13 @@
 
 All notable changes to ck-adlc. Format: Keep a Changelog; versions: SemVer.
 
+## [Unreleased]
+### Added
+- **gates:** pełny wynik weryfikatora w `.git/ck-adlc/gates/runs/` (20 ostatnich); model dostaje wyciąg z powtórzeniami zwiniętymi do `[×N]`, początkiem i końcem oraz ścieżką do pełnego wyniku.
+- **gates:** ten sam błąd po rundzie poprawek idzie od razu do człowieka, bez wykorzystywania kolejnych rund.
+- **gates:** skan sekretów w niezacommitowanej zmianie przy zakończeniu tury; sekrety w wyniku weryfikatorów są maskowane (`secrets.mask` w rdzeniu).
+- **gates:** zmiany CI (`.github/workflows/`, GitLab, CircleCI, Jenkins i inne) zgłaszane jak konfiguracja weryfikatorów; zmiany zależności (lockfile, manifesty, sekcje zależności `package.json` i `pyproject.toml`) idą raz do człowieka (`gates.scope.dependencies`: `ask`/`off`).
+
 ## [0.6.0] — 2026-12-22
 Wspólny koniec zadania: moduł `module-gates` nie pozwala agentowi skończyć tury, gdy testy albo lint nie przechodzą, pilnuje zakresu i testów oraz zostawia merge człowiekowi.
 ### Added

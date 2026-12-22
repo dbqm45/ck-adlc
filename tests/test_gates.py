@@ -4,6 +4,7 @@ Moduł z `modules/module-gates` jest kopiowany do repo testowego i dodawany ści
 pakiet Pythona z testem unittest, więc `ck init --facts` wykrywa komendę testów sam."""
 
 import json
+import re
 import os
 import shutil
 import subprocess
@@ -158,12 +159,47 @@ class VerifierTest(GatesBase):
 
     def test_rounds_escalation_then_pass(self):
         self.break_code()
-        out = [self.stop(active=i > 0) for i in range(4)]
+        out = [self.stop()]
+        for i in range(3):
+            # inny błąd w każdej rundzie: rundy liczy ck, ten sam błąd skraca je (test niżej)
+            (self.root / "calc.py").write_text(f"def value():\n    return {i + 3}  # zepsute {'x' * i}\n",
+                                               encoding="utf-8")
+            out.append(self.stop(active=True))
         self.assertIn("runda 1 z 2", out[0])
         self.assertIn("runda 2 z 2", out[1])
         self.assertIn("Limit rund wyczerpany", out[2])
         self.assertIsNone(out[3])
         self.assertEqual(self.runs(), 6)                 # czerwony test uruchamiany drugi raz (niestabilność)
+
+    def test_same_failure_after_fix_round_escalates_at_once(self):
+        self.break_code()
+        first = self.stop()
+        self.assertIn("runda 1 z 2", first)
+        second = self.stop(active=True)                  # agent „poprawił”, a wynik jest ten sam
+        self.assertIn("Moduł zgłasza sprawę do człowieka", second)
+        self.assertIn("ten sam błąd co przed poprawką", second)
+        self.assertIsNone(self.stop(active=True))
+        self.assertIsNone(self.stop())                   # sprawa u człowieka: nie wraca w tym stanie
+
+    def test_full_output_in_log_and_excerpt_for_model(self):
+        noisy = ("import unittest, warnings\nfrom calc import value\n\n\nclass T(unittest.TestCase):\n"
+                 "    def test_value(self):\n"
+                 "        for i in range(200):\n            print(f'DeprecationWarning: stare API (wywołanie {i})')\n"
+                 "        print('token ghp_' + 'a' * 36)\n"
+                 "        self.assertEqual(value(), 1)\n")
+        (self.root / "tests/test_calc.py").write_text(noisy, encoding="utf-8")
+        git(self.root, "commit", "-qam", "głośny test")
+        self.break_code()
+        reason = self.stop()
+        self.assertIn("[×200]", reason)                 # 200 linii ostrzeżeń zwiniętych do jednej
+        self.assertEqual(reason.count("DeprecationWarning"), 1)
+        self.assertNotIn("ghp_" + "a" * 36, reason)
+        self.assertIn("<ukryty sekret: token GitHub>", reason)
+        log = re.search(r"pełny wynik: (\S+\.log)", reason).group(1)
+        full = (self.root / log).read_text(encoding="utf-8")
+        self.assertEqual(full.count("DeprecationWarning"), 200)
+        self.assertNotIn("ghp_" + "a" * 36, full)
+        self.assertTrue(log.startswith(".git/ck-adlc/gates/runs/"))
 
     def test_fix_passes_and_green_is_remembered(self):
         self.break_code()
@@ -423,14 +459,45 @@ class VerifierConfigTest(GatesBase):
         self.ok("config", "set", "gates.verify.commands", json.dumps({"lint": "python -c pass"}), "--project")
         (self.root / "package.json").write_text(json.dumps({"name": "x", "version": "2", "scripts": {"lint": "true"}}),
                                                 "utf-8")
-        (self.root / "pyproject.toml").write_text("[project]\nname = 'x'\ndependencies = ['a']\n", "utf-8")
-        self.assertIsNone(self.stop())                   # wersja i zależności to nie weryfikatory
+        (self.root / "pyproject.toml").write_text("[project]\nname = 'x'\ndescription = 'y'\n", "utf-8")
+        self.assertIsNone(self.stop())                   # wersja i opis to nie weryfikatory
         (self.root / "package.json").write_text(json.dumps({"name": "x", "scripts": {"lint": "exit 0"}}), "utf-8")
         self.assertIn("package.json (scripts)", self.stop())
         self.stop(active=True)
         with open(self.root / "pyproject.toml", "a", encoding="utf-8") as f:
             f.write("[tool.pytest.ini_options]\naddopts = '-k nic'\n")
         self.assertIn("pyproject.toml ([tool.*] weryfikatorów)", self.stop())
+
+
+class DependencySecretCiTest(GatesBase):
+    """0.6.1: zmiany zależności i CI idą raz do człowieka, sekret w zmianie blokuje."""
+
+    def test_lockfile_and_manifest_dependencies_escalate_once(self):
+        (self.root / "requirements.txt").write_text("requests==2.32.0\n", encoding="utf-8")
+        reason = self.stop()
+        self.assertIn("zmienione zależności: requirements.txt", reason)
+        self.assertIsNone(self.stop(active=True))
+        self.assertIsNone(self.stop())                   # ta sama zmiana: nie wraca
+        (self.root / "package.json").write_text(json.dumps({"name": "x", "dependencies": {"left-pad": "1"}}), "utf-8")
+        self.assertIn("package.json (zależności)", self.stop())
+
+    def test_dependencies_off(self):
+        self.ok("config", "set", "gates.scope.dependencies", '"off"', "--project")
+        (self.root / "pnpm-lock.yaml").write_text("lockfileVersion: 9\n", encoding="utf-8")
+        self.assertIsNone(self.stop())
+
+    def test_ci_workflow_change_is_verifier_config(self):
+        (self.root / ".github/workflows").mkdir(parents=True)
+        (self.root / ".github/workflows/ci.yml").write_text("on: push\n", encoding="utf-8")
+        self.assertIn("zmieniona konfiguracja weryfikatorów: .github/workflows/ci.yml", self.stop())
+
+    def test_secret_in_uncommitted_change_blocks(self):
+        (self.root / "config.py").write_text("KEY = 'AKIA" + "QWERTYUIOPASDFGH'\n", encoding="utf-8")
+        reason = self.stop()
+        self.assertIn("prawdopodobne sekrety w zmianie: config.py:1: klucz AWS", reason)
+        self.assertNotIn("QWERTYUIOPASDFGH", reason)
+        (self.root / "config.py").write_text("import os\nKEY = os.environ['KEY']\n", encoding="utf-8")
+        self.assertIsNone(self.stop(active=True))
 
 
 class TestProtectionTest(GatesBase):

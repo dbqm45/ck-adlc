@@ -49,6 +49,16 @@
     "narrow": true,
     "help": "ścieżki (glob), w których agent może zmieniać pliki; reszta idzie do człowieka"
   },
+  "scope.dependencies": {
+    "type": "string",
+    "choices": [
+      "off",
+      "ask"
+    ],
+    "default": "ask",
+    "tighten": true,
+    "help": "ask: zmiana zależności (lockfile, manifest) idzie raz do człowieka; off: bez zgłaszania. Organizacja może wymusić ask"
+  },
   "tests.markers": {
     "type": "list",
     "default": [],

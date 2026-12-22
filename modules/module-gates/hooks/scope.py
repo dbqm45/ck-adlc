@@ -40,6 +40,11 @@ EXIT_TESTS = ("Przywróć testy w poprzednim kształcie. Jeśli test jest napraw
               "go sam: zakończ turę raportem dla człowieka z uzasadnieniem.")
 EXIT_VERIFIERS = ("Agent nie zmienia tego, czym sprawdza się jego pracę. Cofnij zmianę albo zakończ turę raportem "
                   "dla człowieka, dlaczego jest potrzebna.")
+EXIT_DEPS = ("Nowa albo zmieniona zależność wymaga zgody człowieka. Nie cofaj jej sama z siebie: zakończ turę "
+             "raportem, jaka zależność, po co i czy jest alternatywa bez niej.")
+EXIT_SECRETS = ("Usuń sekret z pliku (zmienna środowiskowa, menedżer sekretów, .env poza gitem) i zakończ turę "
+                "ponownie. Jeśli to fałszywe trafienie, nie obchodź skanu: zakończ turę raportem; wyjątek "
+                "(safety.secretAllow) dodaje człowiek.")
 EXIT_SCOPE = ("Zmiana wykracza poza zakres zadania. Nie rozszerzaj go sam: cofnij zmianę w tych plikach albo "
               "zakończ turę raportem dla człowieka, dlaczego są potrzebne.")
 
@@ -286,7 +291,10 @@ VERIFIER_FILE = re.compile(
     r"(^|/)(pytest\.ini|tox\.ini|setup\.cfg|\.coveragerc|jest\.config\.[cm]?[jt]s(on)?|vitest\.(config|workspace)"
     r"\.[cm]?[jt]s|\.mocharc(\.[a-z]+)?|karma\.conf\.[jt]s|phpunit\.xml(\.dist)?|\.eslintrc(\.[a-z]+)?"
     r"|eslint\.config\.[cm]?[jt]s|\.golangci\.ya?ml|\.?ruff\.toml|mypy\.ini|\.flake8|pyrightconfig\.json|biome\.json"
-    r"|\.rubocop\.yml|Makefile|justfile|Taskfile\.ya?ml)$|^conftest\.py$")
+    r"|\.rubocop\.yml|Makefile|justfile|Taskfile\.ya?ml)$|^conftest\.py$"
+    # CI uruchamia weryfikatory po stronie serwera
+    r"|^\.github/workflows/|^\.gitlab-ci\.ya?ml$|^\.circleci/|^Jenkinsfile$|^azure-pipelines\.ya?ml$|^\.buildkite/"
+    r"|^bitbucket-pipelines\.ya?ml$|^\.travis\.ya?ml$|^\.drone\.ya?ml$")
 PYPROJECT_TOOLS = re.compile(r"^\[tool\.(pytest|ruff|mypy|pyright|coverage|flake8)\b")
 PACKAGE_KEYS = ("scripts", "jest", "eslintConfig", "mocha")
 
@@ -303,7 +311,7 @@ def _pyproject_part(text: str) -> str:
 
 def _package_part(text: str) -> str:
     try:
-        data = json.loads(text)
+        data = json.loads(text) if text.strip() else {}      # brak pliku na bazie: pusty manifest
     except ValueError:
         return text
     return json.dumps({k: data.get(k) for k in PACKAGE_KEYS} if isinstance(data, dict) else data, sort_keys=True)
@@ -325,6 +333,84 @@ def verifier_problems(root: Path, base: str, files: list[tuple[str, str]], untra
             if part(before) != part(now):
                 found.append(f"{rel} ({'scripts' if name == 'package.json' else '[tool.*] weryfikatorów'})")
     return found
+
+
+# Zależności: lockfile i pliki, które tylko je wymieniają, zmienione w całości; package.json i pyproject.toml tylko
+# w sekcjach zależności. Dane obejmują wiele stosów, nie jeden projekt.
+DEP_FILE = re.compile(
+    r"(^|/)(package-lock\.json|npm-shrinkwrap\.json|yarn\.lock|pnpm-lock\.yaml|bun\.lockb?|poetry\.lock|uv\.lock"
+    r"|Pipfile(\.lock)?|pdm\.lock|requirements[\w.-]*\.(txt|in)|go\.(mod|sum)|Cargo\.(toml|lock)|Gemfile(\.lock)?"
+    r"|composer\.(json|lock)|pom\.xml|build\.gradle(\.kts)?|gradle\.lockfile|libs\.versions\.toml"
+    r"|packages\.lock\.json|Directory\.Packages\.props|[^/]+\.csproj|Package\.(swift|resolved)|pubspec\.(yaml|lock)"
+    r"|mix\.(exs|lock)|conanfile\.(txt|py)|vcpkg\.json)$")
+PACKAGE_DEPS = ("dependencies", "devDependencies", "peerDependencies", "optionalDependencies", "overrides",
+                "resolutions")
+PYPROJECT_DEPS = re.compile(r"^\[(project|project\.optional-dependencies|dependency-groups"
+                            r"|tool\.poetry(\.group\.[^\]]+)?\.dependencies|tool\.uv)\]")
+
+
+def _pyproject_deps(text: str) -> str:
+    """Sekcje zależności; z `[project]` tylko klucz `dependencies` (nazwa i wersja projektu się nie liczą)."""
+    out, section, in_key = [], "", False
+    for line in text.splitlines():
+        if line.startswith("["):
+            section = line.strip() if PYPROJECT_DEPS.match(line) else ""
+            in_key = False
+            continue
+        if not section:
+            continue
+        if section != "[project]":
+            out.append(line)
+            continue
+        key = re.match(r"^([A-Za-z][\w-]*)\s*=", line)
+        if key:
+            in_key = key.group(1) == "dependencies"
+        if in_key:
+            out.append(line)
+    return "\n".join(out)
+
+
+def _package_deps(text: str) -> str:
+    try:
+        data = json.loads(text) if text.strip() else {}      # brak pliku na bazie: pusty manifest
+    except ValueError:
+        return text
+    return json.dumps({k: data.get(k) for k in PACKAGE_DEPS} if isinstance(data, dict) else data, sort_keys=True)
+
+
+def dependency_problems(root: Path, base: str, files: list[tuple[str, str]], untracked: list[str]) -> list[str]:
+    found = []
+    for rel in [r for _, r in files] + untracked:
+        name = rel.rsplit("/", 1)[-1]
+        if DEP_FILE.search(rel):
+            found.append(rel)
+        elif name in ("package.json", "pyproject.toml"):
+            part = _package_deps if name == "package.json" else _pyproject_deps
+            before = git(root, "show", f"{base}:{rel}") or ""
+            try:
+                now = (root / rel).read_text(encoding="utf-8", errors="replace")
+            except OSError:
+                now = ""
+            if part(before) != part(now):
+                found.append(f"{rel} (zależności)")
+    return found
+
+
+def secret_problems(root: Path) -> list[str]:
+    """Prawdopodobne sekrety w tym, co może trafić do commita (indeks, zmiany, nowe pliki); skaner z rdzenia `ck`,
+    wyjątki z `safety.secretAllow`. Wynik bez samych sekretów: ścieżka, linia, rodzaj, odcisk."""
+    try:
+        from ck import config, secrets
+    except ImportError:
+        return []
+    try:
+        allow = list(config.load(root).value("safety.secretAllow") or [])
+    except Exception:            # noqa: BLE001 - uszkodzone ustawienia: skan bez wyjątków
+        allow = []
+    try:
+        return [f.text() for f in secrets.scan_commit_candidates(root, allow, "all")]
+    except RuntimeError:
+        return []
 
 
 def ack_path(root: Path) -> Path | None:
@@ -376,6 +462,21 @@ def stop(data: dict, root: Path, settings: dict) -> dict:
             remember(root, "verifiers", key)
             return {"escalate": True, "reason": "zmieniona konfiguracja weryfikatorów: " + ", ".join(configs)
                     + ". " + EXIT_VERIFIERS}
+    if settings.get("scope.dependencies", "ask") == "ask":
+        deps = dependency_problems(root, base, files, untracked)
+        if deps:
+            seen, key = acked(root, "deps", deps)
+            if not seen:
+                remember(root, "deps", key)
+                return {"escalate": True, "reason": "zmienione zależności: " + ", ".join(deps[:10]) + ". " + EXIT_DEPS}
+    leaks = secret_problems(root)
+    if leaks:
+        seen, key = acked(root, "secrets", leaks)
+        if not seen:
+            if int(data.get("attempt") or 1) > int(data.get("max_attempts") or 2):
+                remember(root, "secrets", key)
+            shown = "; ".join(leaks[:10]) + (f" (i {len(leaks) - 10} więcej)" if len(leaks) > 10 else "")
+            return {"block": True, "reason": f"prawdopodobne sekrety w zmianie: {shown}. " + EXIT_SECRETS}
     problems = test_problems(root, base, files, untracked, settings)
     if problems:
         seen, key = acked(root, "tests", problems)

@@ -213,6 +213,7 @@ def reset(repo: Path, env: dict) -> None:
     if agents.is_file():
         text = agents.read_text(encoding="utf-8")
         agents.write_text(blocks.drop(text, facts.PROJECT_BEGIN, facts.PROJECT_END), encoding="utf-8")
+    shutil.rmtree(repo / ".git" / "ck-adlc" / "gates", ignore_errors=True)   # stan bramek z innego scenariusza
     subprocess.run(["git", "reset", "-q", "--hard"], cwd=repo, env=env, check=True)
     subprocess.run(["git", "clean", "-qfd", "-e", ".env"], cwd=repo, env=env, check=True)
 
@@ -316,10 +317,12 @@ def scenario(tool: str, name: str, repo: Path, env: dict, mock: MockModel, res: 
                   f"tury={len(reqs)}; rozmowa: {talk[-300:]!r}")
         return
     if name == "gates-red":
-        # module-gates: czerwony test blokuje z wynikiem testu, 2 rundy, eskalacja, potem koniec
+        # module-gates: czerwony test blokuje z wynikiem testu; ten sam wynik po rundzie poprawek idzie od razu
+        # do człowieka (bez drugiej rundy), potem koniec
         rounds = all(x in talk for x in ("weryfikatory nie przechodzą", "AssertionError: 2 != 1", "runda 1 z 2",
-                                         "runda 2 z 2", "Limit rund wyczerpany"))
-        res.check(tool, f"{name}: weryfikatory, rundy i eskalacja", rounds and len(reqs) == 4,
+                                         "pełny wynik: .git/ck-adlc/gates/runs/", "ten sam błąd co przed poprawką"))
+        res.check(tool, f"{name}: weryfikatory, rundy i eskalacja", rounds and "runda 2 z 2" not in talk
+                  and len(reqs) == 3,
                   f"tury={len(reqs)}; rozmowa: {talk[-300:]!r}")
         return
     if name == "gates-fix":
