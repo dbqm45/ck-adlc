@@ -32,8 +32,9 @@ telemetria w `ck info --stats`.
 - Testy zachowania na atrapie modelu (bez kosztu): `python scripts/behavior.py --only claude,codex,gemini`.
   Płatne pomiary (`scripts/evals.py --model`, `scripts/live.py`) tylko za zgodą człowieka na dany etap.
 - Commity: Conventional Commits, temat do 72 znaków (sprawdza `.githooks/commit-msg`). Dokumentacja po polsku.
-- Merge do `main` i wydania robi człowiek (`scripts/release.py`, tag z workflow wydania); bramka odrzuca push i
-  merge agenta na `main`.
+- Merge do `main`: agent scala tylko fast-forwardem (`git merge --ff-only`, push bez wymuszenia) po zielonym CI
+  gałęzi (wyjątek `gates.merge.agent = "ff-only"`); `gh pr merge`, zwykły merge i nadpisanie historii bramka
+  odrzuca. Wydanie: `scripts/release.py` na gałęzi, tag i GitHub Release robi workflow wydania po merge'u.
 - Zmiana zachowania: wpis w `CHANGELOG.md` (Unreleased), dokumentacja w `docs/` i ADR przy decyzji architektury.
 - Po świeżym klonie: `PYTHONPATH=src python -m ck install --shared --adapter claude,codex --yes` odtwarza
   lokalne pliki narzędzi (hooki, komendy) z `adlc.config.json` i `adlc.lock.json`.

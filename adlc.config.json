@@ -25,6 +25,9 @@
       "protectedPaths": [
         ".github/workflows/**"
       ]
+    },
+    "merge": {
+      "agent": "ff-only"
     }
   },
   "paths": {
