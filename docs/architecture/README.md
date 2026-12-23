@@ -30,5 +30,8 @@ Requires Java, Graphviz, [Structurizr CLI](https://github.com/structurizr/cli) a
 
 ```bash
 structurizr.sh export -w docs/architecture/workspace.dsl -f plantuml/structurizr -o /tmp/c4
+sed -i.bak 's#~/#~~/#g' /tmp/c4/*.puml    # PlantUML reads a single ~ as an escape character
 java -DPLANTUML_LIMIT_SIZE=16384 -jar plantuml.jar -charset UTF-8 -tpng /tmp/c4/*.puml
 ```
+
+The current images: `structurizr-dsl` and `structurizr-export` 6.2.4 (the libraries, from Maven Central) and PlantUML 1.2026.10. Older PlantUML versions do not know the `<style>` syntax of the export.
