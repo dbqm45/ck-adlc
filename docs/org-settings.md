@@ -237,7 +237,7 @@ Git credentials in CI must have access to the policy repo if it is private. In C
 | Key | Type | Default | Rule | Who sets it | What for | Works since |
 | --- | --- | --- | --- | --- | --- | --- |
 | `adapters` | list: `claude`, `codex`, `gemini`, `copilot` | `["claude"]` | | everyone | agent tools for which `ck` generates files | `ck install` without `--adapter` takes the list from the settings (project, organization, person), then the detected tools; shared mode writes the choice to `adlc.config.json`, so a clone of the repo gets the same tools |
-| `language` | text | `"en"` | | everyone | language of the replies in `/ck*` commands | Phase 4 |
+| `language` | text | `"auto"` | | everyone | language of the replies; `auto`: the language the human writes in | `auto` works (a rule in the `AGENTS.md` block); another value is stored, but not applied yet |
 | `modules.enabled` | list of module names | `[]` | | everyone | enabled modules (`ck module add` appends) | works ([modules.md](modules.md)) |
 | `modules.required` | list of module names | `[]` | `projectOnly`, `grow` | organization, project | modules the person cannot disable; `ck info` reports missing ones | works |
 | `modules.catalog` | list of `github:<owner>/<repo>` | `[]` | `grow` | everyone | repos with modules that `ck module available` and `/ck:module` show for enabling (usually the organization's shared module repo); it does not grant the right to install, `modules.sources` does | works ([modules.md](modules.md#module-catalog)) |

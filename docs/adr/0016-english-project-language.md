@@ -12,8 +12,9 @@ team, and the tools it works with (Claude Code, Codex, Gemini CLI, Copilot) are 
 
 1. **Everything in the repo is in English**: code, messages, skills, commands, agents, file and folder names, docs,
    commits. There is one version of each text; no translation layer in `ck`.
-2. **The language of the agent's answers is a setting**: `language`, default `en` (was `pl`). A project or a person sets
-   it with `ck config set language <code>`.
+2. **The agent answers in the language the human writes in.** English is the language of the files, not of the
+   conversation. The rule is in the `AGENTS.md` block; `language` defaults to `auto` (was `pl`). Another value is only
+   stored: nothing applies it yet.
 3. **Polish stays only where it is data**: patterns that detect Polish text (injection, secret names, domain documents),
    test data, quoted model answers in old measurements, and what an older `ck` wrote (block markers, changelog headings).
    Temporary working plans may be in Polish and are removed when the work is done.

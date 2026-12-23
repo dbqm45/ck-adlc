@@ -5,7 +5,7 @@ All notable changes to ck-adlc. Format: Keep a Changelog; versions: SemVer.
 ## [0.11.0] — 2026-12-23
 English everywhere (ADR-0016), required gates and a question before every command that cannot be undone.
 ### Breaking
-- **core, modules:** the whole harness is in English: `ck` messages, commands, skills, agents, the `AGENTS.md` block and the default `language` (`en`, was `pl`). A project that wants answers in Polish sets `ck config set language pl`. Run `ck update` to replace the installed texts.
+- **core, modules:** the texts of the harness are in English: `ck` messages, commands, skills, agents and the `AGENTS.md` block. The agent still answers in the language the human writes in: the block has a rule for it and `language` defaults to `auto` (was `pl`, which nothing applied). Run `ck update` to replace the installed texts.
 - **paths:** (`module-paths` 0.4.0) the default task folder is `docs/ck/tasks` (was `docs/ck/zadania`) and the headings of task and spec files are in English. Finish features in progress before the update: a spec with Polish headings does not pass `spec-check` and its approval is no longer valid. To keep the old folder: `ck config set paths.dir docs/ck/zadania`.
 - **evals:** files and keys renamed: `evals/p0/set`, `human-ratings.json`, `ratings` (was `oceny`), judge answers with `rating` and `reason`, `scripts/p0_set.py`.
 ### Added

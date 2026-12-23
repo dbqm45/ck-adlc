@@ -3,7 +3,7 @@
     "type": "list", "items": ["claude", "codex", "gemini", "copilot"], "default": ["claude"],
     "help": "adapters to generate"
   },
-  "language": {"type": "string", "default": "en", "help": "language of the replies in /ck* commands"},
+  "language": {"type": "string", "default": "auto", "help": "language of the replies; auto: the language the human writes in (another value is not applied yet)"},
   "modules.enabled": {"type": "list", "default": [], "help": "enabled modules"},
   "modules.required": {
     "type": "list", "default": [], "projectOnly": true, "grow": true,

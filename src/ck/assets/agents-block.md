@@ -14,5 +14,6 @@ This block is added and updated by `ck` (ck-adlc). Do not edit it by hand: `ck u
 
 ### Working with the harness
 
+- Answer the human in the language they write in, also when these instructions, the commands and the code are in English.
 - The harness does not commit or push by itself; the human does, or the agent on the human's explicit request.
 - Harness skills have the `ck-` prefix and are in `.agents/skills/`. Installation state: `ck info`.

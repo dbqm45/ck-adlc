@@ -1,5 +1,6 @@
 """The language of the repo is English (AGENTS.md): code, messages, file names and docs. The exceptions are listed here
 with a reason; a new Polish text outside the list fails the test."""
+import json
 import re
 import subprocess
 import unittest
@@ -47,6 +48,11 @@ def tracked() -> list[str]:
 
 
 class LanguageTest(unittest.TestCase):
+    def test_answers_follow_the_human_not_the_files(self):
+        assets = ROOT / "src" / "ck"
+        self.assertIn("in the language they write in", (assets / "assets" / "agents-block.md").read_text("utf-8"))
+        self.assertEqual(json.loads((assets / "schema.json").read_text("utf-8"))["language"]["default"], "auto")
+
     def test_repo_is_in_english(self):
         found = []
         for f in tracked():
