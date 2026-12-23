@@ -362,12 +362,12 @@ def git_out(root: Path, *args: str, unset: tuple[int, ...] = ()) -> str:
     return r.stdout.decode("utf-8", "replace") if r.returncode == 0 else ""
 
 
-def remote_names(url: str) -> tuple[str, list[str]]:
-    """(host, owner and repo) of a remote; of a local path only the repo."""
+def remote_names(url: str) -> tuple[str, list[str], list[str]]:
+    """(host, owner and repo, []) of a remote; of a local path ("", repo, the folders above it)."""
     m = re.match(r"[a-z][a-z0-9+.-]+://(?:[^/]*@)?([^/:]*)(?::\d+)?/(.*)", url, re.I) or \
         re.match(r"(?:[^/\\@]*@)?([^/\\:]{2,}):(.*)", url)
     parts = [p for p in re.split(r"[/\\]+", re.sub(r"\.git/*$", "", (m.group(2) if m else url).strip())) if p]
-    return (m.group(1), parts) if m else ("", parts[-1:])
+    return (m.group(1), parts, []) if m else ("", parts[-1:], parts[:-1])
 
 
 def project_names(root: Path, subject: str, org: dict) -> tuple[dict[str, str], dict[str, str], set[str]]:
@@ -380,14 +380,17 @@ def project_names(root: Path, subject: str, org: dict) -> tuple[dict[str, str], 
     words: set[str] = set()
 
     def pieces(text: str) -> list[str]:
-        return [w for w in re.split(r"[-_.\s]+", text) if len(w) > 2]
+        return [w for w in re.split(r"[\W_]+", text) if len(w) > 2]
+
+    def ask(text: str) -> None:
+        words.update(w.lower() for w in pieces(text) if PLAIN.fullmatch(w))
 
     def add_name(name: str, what: str) -> None:
         name = " ".join(name.split())
         for n in {name, " ".join(re.split(r"[-_.\s]+", name)).strip()}:
             if len(n) > 1:
                 (names if PLAIN.fullmatch(n) else sure).setdefault(n.lower(), what)
-        words.update(w.lower() for w in pieces(name) if PLAIN.fullmatch(w))
+        ask(name)
 
     def add_part(part: str, what: str) -> None:
         if part.lower() not in SKIPPED:
@@ -417,16 +420,17 @@ def project_names(root: Path, subject: str, org: dict) -> tuple[dict[str, str], 
         add_path(path, "a path in this repo")
     add_name(root.resolve().name, "the folder of the repo")
     for line in git_out(root, "remote", "-v").splitlines():
-        host, owner_repo = remote_names(line.partition("\t")[2].rpartition(" (")[0])
+        host, owner_repo, folders = remote_names(line.partition("\t")[2].rpartition(" (")[0])
         add_host(host, "a remote")
         for name in owner_repo:
             add_name(name, "a remote")
+        ask(" ".join(folders))
     source = org.get("extends")
     source = orgsource.parse(source) if orgsource.is_remote(source) else None
     for name in (org.get("name"), source and source.owner, source and source.repo):
         add_name(name if isinstance(name, str) else "", "the organization's policy")
     user = git_out(root, "config", "user.name", unset=(1,))
-    for name in (user, *user.split()):
+    for name in (user, *re.split(r"[\s,;(){}\[\]<>\"']+", user)):
         add_name(name, "the git user name")
     mail, _, domain = git_out(root, "config", "user.email", unset=(1,)).strip().rpartition("@")
     add_name(mail, "the git e-mail")

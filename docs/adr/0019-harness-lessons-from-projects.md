@@ -17,7 +17,8 @@ ck-adlc repo is public, and the key and the texts of a lesson can name paths and
    `module-paths` can be named, because the name of another module is a detail too.
 2. **The human decides, the check helps.** What surely tells about the project is refused: addresses, paths and names from
    the repo, the remotes, the organization's policy and the git settings. Where the program is not sure, because the name is
-   also an ordinary word, it lists the word and asks the human. It cannot know the rest, so the human reads the exact text
+   also an ordinary word, it lists the word and asks the human. Names are divided at every character other than a letter or
+   a digit, which is stricter than the separators in the specification. It cannot know the rest, so the human reads the exact text
    and says yes to it and to the target repo each time. `ck guard` asks once more before a `gh` command with the path of the
    lesson, whatever `safety.guards.bash` says.
 3. **ck sends nothing.** The agent opens the pull request with the tools and rights of the session, with exactly the printed

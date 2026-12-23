@@ -905,6 +905,14 @@ class LessonMergeTest(GatesBase):
                      why="gh api merges")
         self.refused("r=$(git push origin other:main)", 'bash -c "git push --all"', why="")
 
+    def test_what_hides_the_next_line_from_the_reader(self):
+        merge = "gh pr merge 5"
+        self.refused(f"let a=1<<2\n{merge}", f"echo ${{x:-<<y}}\n{merge}", f"cat <<EOF\nx\n{merge}",       # not a heredoc
+                     f"cat <<<EOF\n{merge}\nEOF", f"echo x # it's\n{merge} # it's",
+                     f"echo $'a\\'b' && {merge} && echo 'x'", f"bash -c $'cd x\\n{merge}'", f"$'gh' {merge[3:]}",
+                     why="gh pr merge merges")
+        self.passes("echo $'it\\'s; gh pr merge 5'", "cat <<<'gh pr merge 5'", f"cat > x <<EOF\n{merge}\nEOF")
+
     def test_lesson_branch_is_one_that_the_feature_creates(self):
         write = "gh api -X PUT repos/o/r/contents/docs/ck/lessons/received/x.md -f message=m"
         self.refused(*(f"{write} -f branch={b}" for b in ("heads/main", "refs/heads/main", "develop", "' main'",
@@ -913,6 +921,8 @@ class LessonMergeTest(GatesBase):
                      f"{write} -f branch=lesson/x --input body.json", why="gh api writes a lesson file")
         self.passes(f"{write} -f branch=ck/lesson-x", f"r=$({write} -f branch=lesson/module-gates-scope-1a2b3c4d)",
                     f"{write} -f content=$(base64 x | tr -d y) -f branch=lesson/x")
+        self.ok("config", "set", "gates.merge.branches", '["main", "lesson/x"]', "--project")     # a main branch
+        self.refused(f"{write} -f branch=lesson/x", why="gh api writes a lesson file")
 
     def test_text_about_gh_is_not_a_command(self):
         write = "gh api -X PUT repos/o/r/contents/docs/ck/lessons/received/x.md"

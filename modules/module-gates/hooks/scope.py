@@ -264,6 +264,7 @@ KEYWORDS = {"if", "then", "elif", "else", "while", "until", "do", "!", "{", "cop
 WRAPPERS = {"sudo", "doas", "command", "builtin", "exec", "env", "nohup", "nice", "ionice", "time", "timeout", "gtimeout",
             "stdbuf", "setsid", "xargs", "parallel", "find", "watch", "winpty", "wsl"}
 SHELLS = {"sh", "bash", "zsh", "dash", "ksh", "fish", "eval", "pwsh", "powershell", "cmd"}
+ANSI_QUOTE = re.compile(r"\$'((?:[^'\\]|\\.)*)'", re.S)                          # $'it\'s'
 HEREDOC = re.compile(r"<<-?[ \t]*(['\"\\]?)([\w.-]+)['\"]?")
 
 
@@ -274,7 +275,7 @@ def _name(word: str) -> str:
 class _Reader:
     """The simple commands of a shell command as lists of words, also those in `$(…)`, backticks, `(…)`, `<(…)`, a heredoc
     and `bash -c "…"`. Quoted text and comments are not commands. It is a reader for a gate, not a shell: on
-    an open quote the caller adds the parts split at every separator."""
+    an open quote or heredoc the caller adds the parts split at every separator."""
 
     def __init__(self, text: str, depth: int = 0):
         self.text, self.depth, self.found = text, depth, []
@@ -327,6 +328,8 @@ class _Reader:
                 if row.strip() == end:
                     break
                 body.append(row)
+            else:                                    # not a heredoc, as in `let a=1<<2`
+                raise ValueError("open heredoc")
             text = "\n".join(body)
             if any(_name(w) in SHELLS for w in line):
                 self.nested(text)
@@ -355,6 +358,9 @@ class _Reader:
             after = self.substitution(i) if c in "$`<>" else None
             if after:
                 word, i = (word or "") + text[i:after], after
+            elif m := ANSI_QUOTE.match(text, i):
+                word = (word or "") + re.sub(r"\\(.)", lambda e: {"n": "\n", "t": "\t"}.get(e[1], e[1]), m[1], flags=re.S)
+                i = m.end()
             elif c == "'":
                 end = text.find("'", i + 1)
                 if end < 0:

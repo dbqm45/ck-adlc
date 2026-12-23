@@ -505,6 +505,14 @@ class PullRequestTest(LessonBase):
                 self.assertIn("- `.github/workflows/ci.yml`\n", body)
                 self.assertNotIn("src/app.py", body)
 
+    def test_ignored_file_does_not_count(self):
+        slug = self.propose()
+        self.write("src/ck/guard.py")
+        self.assertIn(self.WARNING, self.body(slug)[1])
+        with (self.root / ".git/info/exclude").open("a", encoding="utf-8") as f:
+            f.write("\n/src/ck/\n")
+        self.assertNotIn(self.WARNING, self.body(slug)[1])
+
     def test_committed_pushed_and_deleted_files_count(self):
         self.write("src/ck/guard.py")
         self.commit("guard", 900)
@@ -840,14 +848,43 @@ class SendTest(HarnessBase):
 
     def test_kinds_of_remotes(self):
         mod = load()
-        for url, host, names in (("ssh://git@git.acme.example:22/a/b/shop.git", "git.acme.example", ["a", "b", "shop"]),
-                                 ("https://u:p@code.example/umbrella/shop/", "code.example", ["umbrella", "shop"]),
-                                 ("code.example:shop.git", "code.example", ["shop"]), ("/srv/acme/shop.git", "", ["shop"]),
-                                 ("C:\\acme\\shop", "", ["shop"]), ("../shop", "", ["shop"])):
+        for url, *names in (("ssh://git@git.acme.example:22/a/b/shop.git", "git.acme.example", ["a", "b", "shop"], []),
+                            ("https://u:p@code.example/umbrella/shop/", "code.example", ["umbrella", "shop"], []),
+                            ("code.example:shop.git", "code.example", ["shop"], []),
+                            ("/srv/acme/shop.git", "", ["shop"], ["srv", "acme"]),
+                            ("C:\\acme\\shop", "", ["shop"], ["C:", "acme"]), ("../shop", "", ["shop"], [".."])):
             with self.subTest(url):
-                self.assertEqual(mod.remote_names(url), (host, names))
+                self.assertEqual(mod.remote_names(url), tuple(names))
         git(self.root, "remote", "add", "origin", "git@10.20.30.40:umbrella/shop-api.git")
-        self.assertEqual(self.asks(self.harness(), "After 20 seconds and 30 tasks"), "")     # not labels of a host
+        slug = self.harness()
+        self.assertEqual(self.asks(slug, "After 20 seconds and 30 tasks"), "")               # not labels of a host
+        for url in ("/srv/git/umbrella/shop.git", "\\\\fileserver\\umbrella\\shop.git", "../umbrella/shop"):
+            with self.subTest(url):
+                git(self.root, "remote", "set-url", "origin", url)
+                self.assertEqual(self.asks(slug, "The Umbrella has a shop"), "shop, umbrella")
+                self.stops("'Shop'", slug, "The Shop")
+
+    def test_punctuation_in_names(self):
+        self.files("packages/@heineken/x.ts", "app/(carlsberg)/x.ts", "Marks&Spencer/x.md")
+        slug = self.harness()
+        for word in ("heineken", "Heineken", "carlsberg", "Marks", "spencer"):
+            with self.subTest(word):
+                self.assertEqual(self.asks(slug, f"The gate stops {word}, always"), word.lower())
+        for name in ("Kowalski, Jan", "Jan Kowalski (Umbrella)", "Jan [Kowalski]", 'Jan "Kowalski" X', "Jan;Kowalski"):
+            with self.subTest(name):
+                git(self.root, "config", "user.name", name)
+                self.stops("'Kowalski' (the git user name)", slug, "The gate stops Kowalski")
+                self.assertEqual(self.asks(slug, "The gate stops kowalski"), "kowalski")
+        git(self.root, "config", "user.name", "Test")
+        for mail in ("jan.kowalski+work@example.com", "1234+kowalski@users.noreply.github.com"):
+            with self.subTest(mail):
+                git(self.root, "config", "user.email", mail)
+                self.assertEqual(self.asks(slug, "The gate stops Kowalski"), "kowalski")
+
+    def test_subject_whose_file_is_gone(self):
+        slug = self.harness(subject="clients/a-long-folder-name/and-another-one/tuborg.yml")     # cut in the file name
+        self.assertEqual(self.asks(slug, "The gate stops Tuborg"), "tuborg")
+        self.stops("'clients/a-long-folder-name'", slug, "The gate stops clients/a-long-folder-name")
 
     def test_short_subject_and_a_new_file(self):
         self.files("ledgerSync.go")
