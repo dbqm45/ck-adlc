@@ -684,17 +684,19 @@ class ReposOfAnEventTest(Base):
         self.refused("gh pr merge -R owner/a 1", self.b)
 
     def test_push_and_merge_in_every_place(self):
-        for cmd in ("cd a && git push origin main", "git -C a push origin main", "cd a && gh pr merge 1"):
-            for place in PLACES:
+        some = PLACES[:17]                                             # the scripts of a gate take time
+        for cmd, places in (("cd a && git push origin main", PLACES), ("git -C a push origin main", some),
+                            ("cd a && gh pr merge 1", some)):
+            for place in places:
                 with self.subTest(cmd=cmd, place=place):
                     self.refused(place.replace("CMD", cmd))
         git(self.a, "checkout", "-qb", "work")
         for cmd in ("git push origin work", "git status", "git commit -m 'git push origin main'"):
-            for place in PLACES:
+            for place in some:
                 with self.subTest(cmd=cmd, place=place):
                     self.assertEqual(self.pre(place.replace("CMD", cmd), self.a), (0, "", ""))
         c = self.repo("c", install=False)                              # a push without the modules
-        for place in PLACES:
+        for place in some:
             with self.subTest(place=place):
                 self.assertEqual(self.pre(place.replace("CMD", "git push origin work"), c)[0], 2)
 

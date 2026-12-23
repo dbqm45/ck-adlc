@@ -20,6 +20,7 @@ corpus `tools/stress/corpus/guards.yaml`).
 from __future__ import annotations
 
 import bisect
+import functools
 import json
 import os
 import re
@@ -28,6 +29,7 @@ import sys
 import tempfile
 import threading
 import time
+from collections.abc import Iterator
 from dataclasses import dataclass, field, replace
 from pathlib import Path
 
@@ -39,7 +41,7 @@ _RANK = {ALLOW: 0, ASK: 1, DENY: 2}
 # ---------------------------------------------------------------- shell commands
 
 RM_FLAG = r"(?:-{1,2}[a-zA-Z-]+\s+)"
-SECRET_FILE_ARG = (r"(\.env(?!\.(example|sample|template|dist))\b(?![\w(])|id_rsa|id_ed25519|[\w-]+\.(pem|p12|pfx|key)(?![\w.])|"
+SECRET_FILE_ARG = (r"(\.env(?!\.(example|sample|template|dist))\b(?![\w(])|id_rsa|id_ed25519|[\w-]\.(pem|p12|pfx|key)(?![\w.])|"
                    r"\.aws/credentials|\.ssh/|\.git-credentials|\.kube/config|\.docker/config\.json|\.config/gh/hosts|"
                    r"\.netrc|\.npmrc|\.pypirc)")
 # Always refused: destructive, leaking secrets or bypassing safeguards. Does not depend on settings.
@@ -133,9 +135,8 @@ def dequote(cmd: str) -> str:
 
 REDIRECT = re.compile(r"[();|]*(&?>>?\|?)")
 NO_TARGET = re.compile(r"^(/dev/(null|std(out|err)|tty|fd/\d+)|&?\d*|\$null|NUL)$", re.I)
-HEREDOC = re.compile(r"(?<!<)<<(?!<)-?\s*(['\"]?)([A-Za-z_]\w*)\1")
 PREFIX = {"sudo", "env", "nohup", "time", "command", "exec", "nice", "doas", "!", "{", "if", "then", "else", "elif", "do",
-          "while", "until"}
+          "while", "until", "coproc"}
 INLINE_WRITES = [
     re.compile(r"\bopen\(\s*[rfbu]?['\"]([^'\"]+)['\"]\s*,\s*['\"][rbt]*[wax+]"),
     re.compile(r"Path\(\s*[rf]?['\"]([^'\"]+)['\"]\s*\)\s*\.\s*write_(?:text|bytes)\b"),
@@ -155,32 +156,232 @@ HOME_WRITE = re.compile(
     r"\b(?:write_text|write_bytes|unlink|rmtree|mkdir|touch|rename|replace|writeFileSync|appendFileSync|rmSync|open)\b")
 
 
-def _split_heredocs(cmd: str) -> tuple[str, list[tuple[str, str]]]:
-    """The command without the text of heredocs, and for each heredoc its first line and text. A mark without a closing line
-    (`$((1<<n))`, a text already taken out) hides nothing: what follows is read as commands."""
-    lines, at = cmd.split("\n"), {}
-    for k, line in enumerate(lines):
-        at.setdefault(line.strip(), []).append(k)
-    kept, found, i = [], [], 0
-    while i < len(lines):
-        line = lines[i]
-        kept.append(line)
-        i += 1
-        for m in HEREDOC.finditer(line):
-            ends = at.get(m.group(2), [])
-            k = bisect.bisect_left(ends, i)
-            if k < len(ends):
-                found.append((line, "\n".join(lines[i:ends[k]])))
-                i = ends[k] + 1
-    return "\n".join(kept), found
+# Tokens of a shell command, of a text in double quotes (or a heredoc without quotes in its mark), and of `${…}`.
+SUM = r"""\(\((?:[^()'"`\n;$]|\$(?!\()|\([^()'"`\n;$]*\))*\)\)"""          # arithmetic
+SHELL_TOKEN = re.compile(r"""(?P<ck>(?<![\w:.\\-])[\w:.\\-]*\\ck(?:\.exe)?(?=\s))|\\.|\$'(?:\\.|[^'\\])*'|'[^']*'
+    |(?P<sum>\$?"""+SUM+r""")|\$[({]|[<>]\(|<<<
+    |(?P<doc><<-?)[ \t]*(?P<mark>(?:'[^'\n]*'|"[^"\n]*"|\\.|[^\s;&|<>()'"\\`$])+)
+    |[ \t]+|[^\s;&|<>()'"\\`$\#]+|.""", re.S | re.I | re.X)
+TEXT_TOKEN = re.compile(r"""\\.|(?P<sum>\$""" + SUM + r""")|\$[({]|[^\\"`$]+|.""", re.S)
+BRACE_TOKEN = re.compile(r"""\\.|(?P<sum>\$""" + SUM + r""")|'[^']*'|\$[({]|[^\\'"`$}]+|.""", re.S)
+BACKTICKS = re.compile(r"((?:\\.|[^`\\])*)(`|\\?$)", re.S)
+ESCAPE = re.compile(r"\\(x[0-9a-fA-F]{1,2}|u[0-9a-fA-F]{1,4}|[0-7]{1,3}|.)", re.S)
+CONTROL = dict.fromkeys(range(9))     # \5, \6 and \7 are the marks of `_read` in its result (TOP_MARK: \x0e)
+NEXT_COMMAND = {"if", "then", "else", "elif", "do", "while", "until", "!", "{", "time", "coproc"}
 
 
-def _strip_heredocs(cmd: str) -> str:
-    return _split_heredocs(cmd)[0]
+@dataclass
+class _Frame:
+    kind: str                   # $ a command, " a text, { a `${…}`
+    out: list[str] = field(default_factory=list)
+    script: int = 0             # the number of the command
+    file: bool = False          # `<(…)`: gives the name of a file
+    bare: bool = False          # in a `${…}`, whose text is kept without quotes
+    word: bool = False          # inside a word: `#` is not a comment
+    start: bool = True          # a command can start here
+    parens: int = 0
+    cases: int = 0
+    waiting: list = field(default_factory=list)               # heredocs that start at the next line
 
 
-def _tokens(cmd: str) -> list[str]:
-    text = _strip_heredocs(cmd.replace("\\\n", " ")).replace("\n", " ; ")
+@dataclass
+class _Doc:
+    text: str
+    scripts: list[int] = field(default_factory=list)          # commands the shell runs in the text
+
+
+def _literal(text: str) -> str:
+    """A text in quotes for shlex; the mark tells `';'` from a separator."""
+    mark = "\7" if text and all(c in ";&|()<>" for c in text) else ""
+    return "'" + mark + text.replace("'", "'\"'\"'") + "'"
+
+
+def _read(cmd: str) -> tuple[list[str], list[_Doc], bool]:
+    """The command and every command in a substitution, without comments and the texts of heredocs. A word has `$(\5N)` in
+    place of the substitution N and `\5N` in place of `<(…)`; `\6N` is the heredoc N, `\6` a line end. False when a quote or
+    a bracket is not closed. One pass, because quotes, comments, heredocs and brackets hide each other."""
+    scripts, docs, closed = [""], [], True
+    todo = [(cmd.replace("\r\n", "\n").translate(CONTROL), 0, None, 0)]
+
+    def new_script() -> int:
+        scripts.append("")
+        return len(scripts) - 1
+
+    while todo:
+        text, number, doc, level = todo.pop()
+        lines, starts = {}, []                              # the numbers of equal lines, for the ends of heredocs
+        if "<<" in text:
+            at = 0
+            for line in text.split("\n"):
+                for key in {(0, line), (1, line.lstrip("\t")), (2, line.strip())}:
+                    lines.setdefault(key, []).append(len(starts))
+                starts.append(at)
+                at += len(line) + 1
+        stack, i = [_Frame('"' if doc else "$", script=number)], 0
+        open_doc = False
+
+        def run(script: int) -> str:
+            if doc:
+                doc.scripts.append(script)
+            return f"$(\5{script})"
+
+        def close() -> None:
+            f = stack.pop()
+            body, up = "".join(f.out), stack[-1]
+            if f.kind == "$":
+                scripts[f.script] = body
+                mark = f"\5{f.script} " if f.file else f"$(\5{f.script})"
+                up.out.append(f'"{mark}"' if up.kind == "$" and not f.file else mark)
+            elif f.kind == "{":
+                body = "${" + body + "}"
+                up.out.append(f'"{body}"' if up.kind == "$" else body)
+            else:
+                mark = "\7" if body and all(c in ";&|()<>" for c in body) else ""
+                up.out.append(f'"{mark}{body}"' if up.kind == "$" else body)
+            up.waiting += f.waiting
+            up.word, up.start = True, False
+
+        while i < len(text):
+            f = stack[-1]
+            m = (SHELL_TOKEN if f.kind == "$" else BRACE_TOKEN if f.kind == "{" else TEXT_TOKEN).match(text, i)
+            t = m[0]
+            i = m.end()
+            if t == "\\\n":
+                continue
+            if t == "`":
+                m = BACKTICKS.match(text, i)
+                i, script = m.end(), new_script()
+                closed &= m[2] == "`"
+                if level < 10:
+                    todo.append((re.sub(r"\\([`$\\\"])" if f.kind == '"' else r"\\([`$\\])", r"\1", m[1]), script, None,
+                                 level + 1))
+                else:
+                    closed = False                                # too deep: read word by word
+                f.out.append(f'"{run(script)}"' if f.kind == "$" else run(script))
+                f.word, f.start = True, False
+            elif m["sum"] and t[0] == "$":                        # `<<` in it is not a heredoc
+                script = new_script()
+                scripts[script] = t[3:-2].replace("<<", " ")
+                f.out.append(f'"{run(script)}"' if f.kind == "$" else run(script))
+                f.word, f.start = True, False
+            elif t == "$(" or f.kind == "$" and t in ("<(", ">("):
+                script = new_script()
+                run(script)
+                if t != "$(":                                    # a file name, also after another `<`
+                    f.out.append(" ")
+                stack.append(_Frame("$", script=script, file=t != "$("))
+            elif t == "${":
+                stack.append(_Frame("{", bare=True))
+            elif f.kind == '"':
+                if t == '"' and len(stack) > 1:
+                    close()
+                elif doc and len(stack) == 1:
+                    continue                                      # only its substitutions count
+                else:
+                    f.out.append(re.sub(r"[\"'\\]", "", t) if f.bare else t)
+            elif f.kind == "{":
+                if t == "}":
+                    close()
+                elif t == '"':
+                    stack.append(_Frame('"', bare=True))
+                else:
+                    f.out.append(re.sub(r"[\"'\\]", "", t))
+            elif t == "\n":
+                f.out.append(" ; \6 ; ")
+                f.word, f.start = False, True
+                for mark, indent, expands, found in f.waiting:
+                    first, end = bisect.bisect_left(starts, i), None
+                    for key in ((indent, mark), (2, mark)):       # a closing line with spaces only when no other is there
+                        at = lines.get(key, [])
+                        k = bisect.bisect_left(at, first)
+                        if k < len(at):
+                            end = at[k]
+                            break
+                    if end is not None:
+                        found.text = text[i:max(i, starts[end] - 1)]
+                        i = starts[end + 1] if end + 1 < len(starts) else len(text)
+                    else:                                         # the shell reads it to the end; it can also be a `<<`
+                        closed = False                            # that is no heredoc, so it hides nothing
+                        if not open_doc and not level:
+                            open_doc, found.text = True, text[i:]
+                    if expands and found.text and level < 10:
+                        todo.append((found.text, 0, found, level + 1))
+                    elif expands and found.text:
+                        closed = False
+                f.waiting = []
+            elif m["doc"]:
+                raw = m["mark"]
+                f.out.append(f" \6{len(docs)} ")
+                docs.append(_Doc(""))
+                mark = re.sub(r"['\"\\]", "", raw)
+                f.waiting.append((mark, int(m["doc"] == "<<-"), mark == raw, docs[-1]))
+                f.word = False
+            elif t == "#" and not f.word:
+                end = text.find("\n", i)
+                i = end if end >= 0 else len(text)
+            elif t == '"':
+                stack.append(_Frame('"'))
+            elif m["ck"]:
+                f.out.append("ck")
+                f.word, f.start = True, False
+            elif m["sum"]:
+                f.out.append(t.replace("<<", " "))
+            elif t in "()":
+                if t == ")" and not f.parens and not f.cases and len(stack) > 1:
+                    close()
+                    continue
+                f.parens = max(0, f.parens + (1 if t == "(" else -1)) if not (t == ")" and f.cases) else f.parens
+                f.out.append(t)
+                f.word, f.start = False, True
+            elif t[0] in ";&|<>":
+                f.out.append(t)
+                f.word, f.start = False, t[0] in ";&|"
+            elif t.isspace():
+                f.out.append(t)
+                f.word = f.word and t[0] not in " \t"
+            else:
+                if t[0] == "\\" and len(t) == 2:
+                    f.out.append(t[1] if re.match(r"[\w./-]", t[1]) else _literal(t[1]))
+                elif t[0] == "'" and len(t) > 1:
+                    f.out.append(_literal(t[1:-1]))
+                elif t.startswith("$'"):
+                    f.out.append(_literal(ESCAPE.sub(_unescape, t[2:-1]).translate(CONTROL)))
+                elif t in ("'", "\\"):
+                    closed = False
+                else:
+                    f.out.append(t)
+                    if f.start and not f.word:
+                        f.cases = max(0, f.cases + {"case": 1, "esac": -1}.get(t, 0))
+                f.start = not f.word and (t == "{" or f.start and t in NEXT_COMMAND)
+                f.word = True
+        closed &= len(stack) == 1 and not stack[0].waiting
+        while len(stack) > 1:
+            close()
+        if not doc:
+            scripts[number] = "".join(stack[0].out)
+    return scripts, docs, closed
+
+
+def _unescape(m: re.Match) -> str:
+    code = m[1]
+    if code[0] in "xu" and len(code) > 1:
+        return chr(int(code[1:], 16))
+    return chr(int(code, 8) & 255) if code[0] in "01234567" else {"n": "\n", "t": "\t", "r": "\r"}.get(code, code)
+
+
+MARKS = re.compile(r"\$\(\x05(\d+)\)|\x05(\d+)|\x06(\d*)")
+
+
+def _unmark(text: str) -> str:
+    return MARKS.sub(lambda m: "$()" if m[1] else "/dev/null" if m[2] else "", text).replace("\7", "")
+
+
+def _shell_text(cmd: str) -> str:
+    """The command without comments and heredocs, its substitutions as lines of their own."""
+    return "\n".join(_unmark(script) for script in _read(cmd)[0])
+
+
+def _split(text: str) -> list[str]:
     lex = shlex.shlex(text, posix=True, punctuation_chars=True)
     lex.whitespace_split, lex.commenters = True, ""
     try:
@@ -207,7 +408,9 @@ def inner_script(name: str, args: list[str]) -> str | None:
     """A command for another shell: `bash -c "…"`, `eval …`, `pwsh -Command …`, `cmd /c …`."""
     if name == "eval":
         return " ".join(args)
-    if name in SHELLS:
+    if name == "trap":
+        return next((a for a in args if not a.startswith("-")), None)
+    if name in SHELLS | {"su", "runuser", "script"}:
         for i, a in enumerate(args[:-1]):
             if re.fullmatch(r"-[a-zA-Z]*c[a-zA-Z]*", a):
                 return args[i + 1]
@@ -223,14 +426,13 @@ def inner_script(name: str, args: list[str]) -> str | None:
 
 
 # What may stand before a command: an assignment, a keyword of the shell, a program that runs another one.
-LEAD = re.compile(r"\w+=.*|[{!]|sudo|doas|env|nohup|time|timeout|command|builtin|exec|nice|setsid|stdbuf|xargs|find|uv|uvx|"
-                  r"if|then|else|elif|do|while|until", re.S)
-HEREDOC_MARK = re.compile(r"(?<!<)<<(?!<)-?\s*(['\"]?)[A-Za-z_]\w*\1")
-SPAN = re.compile(r"\\.|'[^']*'|\"(?:[^\"\\]|\\.)*\"|`", re.S)
+LEAD = re.compile(r"\w+=.*|[{!]|sudo|doas|env|nohup|time|timeout|command|builtin|exec|nice|setsid|stdbuf|xargs|parallel|"
+                  r"watch|find|uv|uvx|if|then|else|elif|do|while|until|coproc|(?:\$\(\)|\$\w+|\$\{\w+\})+", re.S)
+EMPTY = re.compile(r"\$\(\)|\$\{\w+(?::?-)?\}")           # can be nothing: `$(true)ck` runs ck
 
 
 def base_name(word: str) -> str:
-    return re.split(r"[/\\]", word)[-1].lower().removesuffix(".exe")
+    return re.split(r"[/\\]", EMPTY.sub("", word) if "$" in word else word)[-1].lower().removesuffix(".exe")
 
 
 def is_lead(word: str) -> bool:
@@ -252,143 +454,201 @@ def runs(words: list[str]) -> list[int]:
     return found
 
 
-def _mask(cmd: str) -> str:
-    """Hides a backtick and `$(` that the shell does not run (in single quotes or after a backslash); backticks outside
-    quotes separate commands."""
-    ticks = 0
-
-    def one(m: re.Match) -> str:
-        nonlocal ticks
-        text = m.group(0)
-        if text == "`":
-            ticks += 1
-            return "` ; " if ticks % 2 else " ; "
-        if text[0] == "'":
-            return text.replace("`", "\x02").replace("$(", "\x03")
-        return text.replace("\\`", "\x02").replace("\\$(", "\x03")
-
-    return SPAN.sub(one, cmd)
-
-
-def _segments(text: str) -> list[list[str]]:
+def _segments(tokens: list[str]) -> list[list[str] | str]:
+    """The simple commands as words, and the brackets around them."""
     out, cur = [], []
-    for t in [*_tokens(_mask(text)), ";"]:
-        if t and all(c in ";&|()<>" for c in t) and (re.search(r"[();]", t) or not re.search("[<>]", t)):     # also `<(`
-            out += [cur] if cur else []
-            cur = []
+    for t in [*tokens, ";"]:
+        if t and all(c in ";&|()<>" for c in t):
+            for part in re.findall(r"&>+|[<>]+[&|]?|[;&|()]+", t):                 # also `(>` and `;>`
+                if "<" in part or ">" in part:
+                    cur.append(part)
+                    continue
+                out += [cur] if cur else []
+                out += [c for c in part if c in "()"]
+                cur = []
+        elif t == "{" and cur[:1] in (["function"], ["coproc"]):
+            out, cur = [*out, cur], []
         else:
             cur.append(t)
     return out
 
 
-def _reads_script(words: list[str]) -> bool:
+def _redirects_last(words: list[str]) -> list[str]:
+    """`2>/dev/null git push` as `git push 2 > /dev/null`: the name of the command comes first."""
+    rest, last, i = [], [], 0
+    while i < len(words):
+        k = i + words[i].isdigit()
+        if k < len(words) and re.fullmatch(r"[<>&|]*[<>][<>&|]*", words[k]):
+            last += words[i:k + 2]
+            i = k + 2
+        else:
+            rest.append(words[i])
+            i += 1
+    return rest + last
+
+
+def _reads_script(words: list[str], remote: bool) -> bool:
     """A shell that takes its commands from the standard input (`bash <<EOF`, `… | sh`)."""
     for i in runs(words):
         name = base_name(words[i])
-        if name in SHELLS | PWSH | {"ssh"} and not inner_script(name, words[i + 1:]):
+        if (name in SHELLS | PWSH or name == "ssh" and remote) and not inner_script(name, words[i + 1:]):
             args = words[i + 1:]
             end = next((j for j, a in enumerate(args) if a and all(c in "<>&" for c in a)), len(args))
+            end -= end < len(args) and args[end - 1:end] in (["0"], ["1"], ["2"])                 # `2>/dev/null`
             plain = [a for j, a in enumerate(args[:end]) if not a.startswith("-") and args[j - 1:j] not in (["-o"], ["-O"])]
             return len(plain) <= 1 if name == "ssh" else not plain or "-s" in args
     return False
 
 
-def _substitutions(word: str) -> list[str]:
-    """The commands in backticks and `$(…)` of a word."""
-    found, at = re.findall(r"`([^`]*)`", word), word.find("$(")
-    while at >= 0:
-        end, depth = at + 2, 1
-        while end < len(word) and depth:
-            depth += {"(": 1, ")": -1}.get(word[end], 0)
-            end += 1
-        found.append(word[at + 2:end - (not depth)])
-        at = word.find("$(", end)
-    return found
+def _word_by_word(text: str) -> Iterator[tuple[str, object]]:
+    for part in _segments(re.sub(r"\$\(|[`\n]", " ; ", text.replace("\\\n", " ")).split()):
+        words = [] if isinstance(part, str) else _redirects_last([w for w in (w.strip("\"'") for w in part) if w])
+        if words:
+            yield "words", words
 
 
-def commands(cmd: str, depth: int = 0) -> list[list[str]]:
+def _walk(cmd: str, remote: bool = True, depth: int = 0, seen: dict | None = None) -> Iterator[tuple[str, object]]:
+    """What the shell runs, in order: ("words", a simple command), "(" and ")" around commands in a shell of their own,
+    ("text", the code given to a shell), ("script", the same without comments, heredocs and substitutions) and
+    ("doc", (the commands beside a heredoc, its text)). `remote`: also commands for another machine over ssh."""
+    seen = {None: len(cmd) + 20_000} if seen is None else seen
+    seen[None] -= len(cmd) + 100
+    seen[cmd] = True
+    yield "text", cmd
+    scripts, docs, closed = _read(cmd)
+    left = set(range(len(scripts)))
+
+    def script(number: int, level: int) -> Iterator[tuple[str, object]]:
+        left.discard(number)
+        parts = _segments(_split(scripts[number]))
+        yield "script", _unmark(scripts[number])
+        lines, read = [[]], []                                       # the commands of each line; each part and its line
+        for part in parts:
+            words = None if isinstance(part, str) else _redirects_last(
+                [_unmark(w) for w in part if not re.fullmatch(r"\x06\d*", w)])
+            read.append((part, words, lines[-1]))
+            if words:
+                lines[-1].append(words)
+            elif part == ["\6"]:
+                lines.append([])
+        fed = any(_reads_script(words, remote) for line in lines for words in line)     # `bash <<EOF`, `echo "…" | sh`
+        for part, words, line in read:
+            if words is None:
+                yield part, None
+                continue
+            if words:
+                yield "words", words
+            inside, texts = [], []
+            for m in (m for w in part for m in MARKS.finditer(w)):
+                if m[1] or m[2]:
+                    inside.append(int(m[1] or m[2]))
+                elif m[3]:
+                    doc = docs[int(m[3])]
+                    inside += doc.scripts
+                    texts += [doc.text] if fed else []
+                    yield "doc", (line, doc.text)
+            for n in inside:
+                if n in left and level < 6:                         # the rest is read at the end
+                    yield "(", None
+                    yield from script(n, level + 1)
+                    yield ")", None
+            if not words:
+                continue
+            starts = runs(words)
+            prints = next((i for i in starts if base_name(words[i]) in ("echo", "printf")), None) if fed else None
+            starts, whole = set(starts), set()
+            for i, w in enumerate(words):
+                name = base_name(w)
+                if fed and prints is None and re.search(r"\s", w):
+                    texts.append(w)
+                if name in whole or name in ("eval", "trap") and i not in starts:
+                    continue
+                if name in {"eval", "trap", "cmd", "ssh"} | PWSH:       # takes all the words after it
+                    whole.add(name)
+                if name != "ssh":
+                    texts += filter(None, [inner_script(name, words[i + 1:])])
+                elif remote:
+                    texts += [a for a in words[i + 1:] if re.search(r"\s", a)]
+            if prints is not None:
+                texts.append(" ".join(words[prints + 1:]))
+            for text in filter(None, dict.fromkeys(texts)):
+                yield "(", None
+                if seen[None] > 0 and depth < 4:
+                    yield from _walk(text, remote, depth + 1, seen)
+                elif text not in seen:                               # too deep, or in many other texts
+                    seen[text] = True
+                    yield from _word_by_word(text)
+                yield ")", None
+
+    yield from script(0, 0)
+    for n in range(len(scripts)):
+        if n in left:
+            yield from script(n, 0)
+    if not closed:                                                   # not a valid command
+        yield from _word_by_word(cmd)
+
+
+@functools.lru_cache(maxsize=8)
+def _walked(cmd: str, remote: bool = True) -> tuple[tuple[str, object], ...]:
+    return tuple(_walk(cmd, remote))
+
+
+def commands(cmd: str) -> list[list[str]]:
     """The simple commands of a shell command as words, also those in a subshell, a substitution and the text for another
     shell. Other text in quotes or in a heredoc is one word or nothing: a commit message is not a command."""
-    segments = _segments(HEREDOC_MARK.sub(" ", _strip_heredocs(cmd)))
-    fed = any(map(_reads_script, segments))                     # also `bash <<< "…"` and `echo "…" | sh`
-    if fed and HEREDOC.search(cmd):
-        segments = _segments(HEREDOC_MARK.sub(" ", cmd))
-    out = []
-    for words in segments:
-        plain = [w.replace("\x02", "`").replace("\x03", "$(") for w in words]
-        out.append(plain)
-        if depth >= 4:
-            continue
-        inner = [s for w in words for s in _substitutions(w)] + [w for w in plain if fed and re.search(r"\s", w)]
-        starts = set(runs(plain))
-        for i, w in enumerate(plain):
-            name = base_name(w)
-            if name == "ssh":
-                inner += [a for a in plain[i + 1:] if re.search(r"\s", a)]
-            elif name != "eval" or i in starts:
-                inner += filter(None, [inner_script(name, plain[i + 1:])])
-        for script in inner:
-            out += commands(script, depth + 1)
-    return out
+    return [value for kind, value in _walked(cmd) if kind == "words"]
 
 
-def _write_targets(cmd: str, depth: int = 0) -> list[str]:
-    found = [m for r in INLINE_WRITES for m in r.findall(cmd)]
-    found += ["~/" + m.lstrip("/") if m else "~" for m in HOME_WRITE.findall(cmd)]
-    segments, cur, redirect_next = [], [], False
-    for t in _tokens(cmd):
-        if redirect_next:
-            redirect_next = False
-            if not NO_TARGET.match(t):
-                cur.append("\x01" + t)         # the redirection target belongs to the current part of the command
-            continue
-        if REDIRECT.fullmatch(t):
-            redirect_next = True
-            continue
-        if t in ("<", "<<", "<<<", "<<-", ">&", "<&") or re.fullmatch(r"\d*[<>]&?\d*-?", t):
-            redirect_next = t.startswith(">")
-            if not redirect_next:
-                cur.append("\0")
-            continue
-        if t and all(c in ";&|()" for c in t):
-            segments.append(cur)
-            cur = []
-            continue
-        if cur and cur[-1] == "\0":
-            cur.pop()
-            continue
-        cur.append(t)
-    segments.append(cur)
-    base = None                          # directory after `cd`/`pushd` in an earlier part of the command
-    for seg in segments:
-        redirects = [a[1:] for a in seg if a.startswith("\x01")]
-        seg = [a for a in seg if not a.startswith("\x01")]
-        while seg and (seg[0] in PREFIX or re.fullmatch(r"[A-Za-z_]\w*=.*", seg[0])):
-            seg = seg[1:]
-        if not seg and not redirects:
-            continue
-        if not seg:
-            seg = [":"]
-        name, args = os.path.basename(seg[0]).lower().removesuffix(".exe"), seg[1:]
+def _write_targets(cmd: str) -> list[str]:
+    found, bases = [], [None]            # the directory after `cd`/`pushd`, for each open bracket
+    for kind, value in _walked(cmd, remote=False):
+        if kind == "text":
+            found += [m for r in INLINE_WRITES for m in r.findall(value)]
+            found += ["~/" + m.lstrip("/") if m else "~" for m in HOME_WRITE.findall(value)]
+        elif kind == "(":
+            bases.append(bases[-1])
+        elif kind == ")" and len(bases) > 1:
+            bases.pop()
+        elif kind == "words":
+            bases[-1] = _words_targets(value, bases[-1], found)
+    return [f.rstrip("\\") for f in found if f]
+
+
+def _words_targets(words: list[str], base: str | None, found: list[str]) -> str | None:
+    """Adds what one command writes to `found`; the directory for the next command."""
+    seg, redirects, i = [], [], 0
+    while i < len(words):
+        t = words[i]
+        i += 1
+        if REDIRECT.fullmatch(t) or t.startswith(">") and re.fullmatch(r">&|>\|?|<>", t):
+            if seg and seg[-1] in ("1", "2"):
+                seg.pop()                                             # `2>/dev/null`
+            redirects += [w for w in words[i:i + 1] if not NO_TARGET.match(w)]
+            i += 1
+        elif t in ("<", "<<", "<<<", "<<-", "<&"):
+            i += 1
+        else:
+            seg.append(t)
+    found_before = len(found)
+    found += redirects
+    starts = [k for k in runs(seg) if not is_lead(seg[k])][:20] if seg else []
+    while seg and (seg[0] in PREFIX or re.fullmatch(r"[A-Za-z_]\w*=.*", seg[0], re.S)):
+        seg, starts = seg[1:], [k - 1 for k in starts if k]
+    if seg:
+        name, args = base_name(seg[0]), seg[1:]
         if name in ("cd", "pushd", "chdir", "set-location", "sl"):
             dest = next((a for a in args if not a.startswith("-") or a == "-"), "~")
             if dest == "-" or "$(" in dest or "`" in dest:
-                base = None
-            elif re.match(r"^(~|\$\{?HOME\}?|\$env:|%)", dest, re.I) or _is_abs(dest):
-                base = dest
-            else:
-                base = os.path.join(base, dest) if base else dest
-            continue
-        before = len(found)
-        found += redirects
-        script = inner_script(name, args) if depth < 3 else None
-        if script:
-            found += _write_targets(script, depth + 1)       # writes in a command for another shell
-        _segment_targets(name, args, found)
-        if base:
-            found[before:] = [t if re.match(r"^(~|\$\{?HOME\}?|\$env:|%)", t, re.I) or _is_abs(t)
-                              else os.path.join(base, t) for t in found[before:]]
-    return [f.rstrip("\\") for f in found if f]
+                return None
+            if re.match(r"^(~|\$\{?HOME\}?|\$env:|%)", dest, re.I) or _is_abs(dest):
+                return dest
+            return os.path.join(base, dest) if base else dest
+        for k in dict.fromkeys([0, *starts]):
+            _segment_targets(base_name(seg[k]), seg[k + 1:], found)
+    if base:
+        found[found_before:] = [t if re.match(r"^(~|\$\{?HOME\}?|\$env:|%)", t, re.I) or _is_abs(t)
+                                else os.path.join(base, t) for t in found[found_before:]]
+    return base
 
 
 def _is_abs(p: str) -> bool:
@@ -687,7 +947,6 @@ GIT_CONFIG_READ = re.compile(
 CK_CHANGE = re.compile(
     r"(?:--?[\w-]+[\s,]+)*(install|update|uninstall|module[\s,]+(?:add|remove|update)|config[\s,]+(?:set|unset)|"
     r"hooks[\s,]+(?:--?[\w-]+[\s,]+)*(?:on|off))\b(.*)", re.I | re.S)
-SPAN_OR_CK = re.compile(r"'[^']*'|\"(?:[^\"\\]|\\.)*\"|([\w:.\\-]*\\ck(?:\.exe)?(?=\s))", re.I | re.S)
 # Code of an interpreter that starts a program; backticks do so in perl and ruby.
 STARTS = re.compile(r"\b(?:system|popen|Popen|run|call|check_call|check_output|exec\w*|spawn\w*|posix_spawn\w*|fork)"
                     r"\s*[('\"]|\b(?:subprocess|child_process)\b|\bos\s+import\b|%x|\bqx\b")
@@ -734,21 +993,21 @@ def _ck_in_code(name: str, code: str) -> str | None:
 
 
 def ck_change(cmd: str) -> str | None:
-    # an unquoted Windows path (`C:\x\ck.exe`): the shell syntax would read its `\` as an escape
-    for words in commands(SPAN_OR_CK.sub(lambda m: "ck" if m.group(1) else m.group(0), cmd)):
-        for i in runs(words):
-            change = _ck_call(words, i)
-            if change:
-                return change
-    for line, text in _split_heredocs(cmd)[1]:                    # code for an interpreter: `python3 - <<EOF`
-        for words in _segments(HEREDOC_MARK.sub(" ", line)):
-            for i in runs(words):
-                name = base_name(words[i])
-                if CODE_RUNNER.fullmatch(name) and \
-                        next((a for a in words[i + 1:] if a == "-" or not a.startswith("-")), "-") == "-":
-                    change = _ck_in_code(name, text)
-                    if change:
-                        return change
+    for kind, value in _walked(cmd):
+        change = None
+        if kind == "words":
+            end = next((k for k, a in enumerate(value) if re.fullmatch(r"&?[<>]+[&|]?", a)), len(value))
+            words = value[:end - (end < len(value) and value[end - 1] in ("1", "2"))]              # without `2>&1`
+            change = next(filter(None, (_ck_call(words, i) for i in (runs(words) if words else []))), None)
+        elif kind == "doc":                                       # code for an interpreter: `python3 - <<EOF`
+            for words in value[0]:
+                for i in runs(words):
+                    name = base_name(words[i])
+                    if CODE_RUNNER.fullmatch(name) and \
+                            next((a for a in words[i + 1:] if a == "-" or not a.startswith("-")), "-") == "-":
+                        change = change or _ck_in_code(name, value[1])
+        if change:
+            return change
     return None
 
 
@@ -778,19 +1037,23 @@ SHELL_IN_SHELL = re.compile(r"\b(ssh|sh|bash|zsh|eval|pwsh|powershell|cmd)\b", r
 
 
 def check_bash(cmd: str, ctx: Context) -> tuple[str, str] | None:
-    n = normalize(cmd)
+    n = normalize(cmd.replace("\r\n", "\n").replace("\\\n", " "))
     variants = tuple(ENV_FILE_FLAG.sub("--env-file=ENVFILE", GIT_CONFIG_READ.sub("git config-read", v))
-                     for v in (cmd, n, normalize(dequote(cmd))))
+                     for v in (cmd, n, normalize(dequote(cmd.replace("\r\n", "\n").replace("\\\n", " ")))))
     # Risky patterns do not look inside strings (commit message, PR title), unless the string is a command
     # for another shell (bash -c "…", eval).
     risky_variants = tuple(QUOTED.sub("''", v) for v in variants[:2])
     if SHELL_IN_SHELL.search(cmd):
         risky_variants += variants[2:]
     # Text written with a heredoc is content, not a command, unless a shell reads it (`bash <<EOF`).
-    shell = cmd if HEREDOC_SHELL.search(cmd) else _strip_heredocs(cmd)
+    shell = cmd if HEREDOC_SHELL.search(cmd) else _shell_text(cmd)
     shell_variants = [QUOTED.sub("''", normalize(shell))]
     if SHELL_IN_SHELL.search(shell):
         shell_variants.append(normalize(dequote(shell)))
+    # The commands as the shell reads them, also in a substitution or after a comment with an apostrophe.
+    read = normalize("\n".join(QUOTED.sub("''", value) for kind, value in _walked(cmd) if kind == "script"))
+    risky_variants += (read,)
+    shell_variants.append(read)
     for rx, reason in _DANGEROUS:
         if any(rx.search(v) for v in variants):
             return DENY, f"{reason}. If it is necessary, the human should run it"

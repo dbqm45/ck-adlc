@@ -175,7 +175,35 @@ PLACES = ("CMD", "cat > notes.md <<'EOF'\nhello\nEOF\nCMD", "cat > notes.md <<EO
           "cat > notes.md <<-EOF\n\thello\n\tEOF\nCMD", "cat > a.md <<'A'\nx\nA\ncat > b.md <<'B'\ny\nB\nCMD",
           "cat <<A - <<B\nx\nA\ny\nB\nCMD", "cat <<EOF\nx\nEOF\nCMD\nEOF", "echo $((1<<n))\nCMD", "cat <<< EOF\nCMD",
           "cat > notes.md <<'EOF' && CMD\nhello\nEOF", "(CMD)", "ls && CMD", "ls; CMD", "ls\nCMD", "ls || (cd . && CMD)",
-          "if true; then CMD; fi", "{ CMD; }")
+          "if true; then CMD; fi", "{ CMD; }",
+          # comments, with quotes and heredoc marks in them
+          "# don't wait\nCMD", "# don't wait\nCMD\n# it's done", "ls # it's\nCMD # that's all",
+          "# say \"hi\nCMD\n# bye\"",
+          "(ls # don't\nCMD)", "ls; # it's\nCMD", "# see <<EOF\nCMD\nEOF",
+          "echo $# ${#x} a#b 'c # d' https://e.example/#e; CMD",
+          # quotes
+          "echo \\' ; CMD ; echo \\'", "echo $'it\\'s' ; CMD ; echo 'x'", "echo \"it's\"; CMD; echo \"it's\"",
+          "echo '<<EOF'\nCMD\nEOF", "echo \"a <<EOF\"\nCMD\nEOF", "echo $\"it's\"; CMD; echo $\"it's\"",
+          # a substitution in every place where the shell runs it
+          "echo \"$(CMD)\"", "echo $(CMD)", "x=$(CMD)", "echo \"$(echo \"a b\"; CMD)\"", "echo \"$(ls # it's\nCMD)\"",
+          "echo \"${x:-$(CMD)}\"", "echo ${x:-$(CMD)}", "cat <<EOF\n$(CMD)\nEOF", "cat > b.md <<EOF\nit's $(CMD)\nEOF\nls",
+          "echo \"$(case x in x) CMD;; esac)\"", "echo \"$(cat <<'EOF'\nit's )\nEOF\n)\"; CMD",
+          "echo $(echo $(echo $(echo $(echo $(echo $(echo $(CMD)))))))", "cat < <(CMD)", "ls > >(CMD)",
+          # shell grammar
+          "case x in x) CMD;; esac", "case x in (x) CMD;; esac", "f() { CMD; }; f", "f() (CMD); f", "function f { CMD; }; f",
+          "while true; do CMD; done", "for i in 1 2; do CMD; done", "until CMD; do ls; done", "sleep 1 & CMD", "ls |& CMD",
+          "ls &&\\\nCMD", "ls\r\nCMD\r\nls\r\n", "2>/dev/null CMD", "> out.txt CMD",
+          "! CMD", "coproc CMD", "if CMD; then ls; fi",
+          "if ls; then ls; else CMD; fi", "time -p CMD", "[[ -f x ]] && CMD", "((i<<2)); CMD", "((1<<n))\nCMD\nn",
+          "if true; then echo CMD | bash; fi", "f() (> x.txt CMD); f",
+          "cat > n.md <<'EOF' && echo \"$(ls\nCMD)\"\nhello\nEOF", "echo $(( 1 + $(CMD) ))", "$x CMD",
+          "bash 2>/dev/null <<E\nCMD\nE",
+          "echo $(f() { case x in x) CMD;; esac; }; f)", "echo > x.txt; ls 2>&1; CMD 2>&1",
+          "x=$(cd /tmp && pwd); CMD", "echo a\\ #; CMD",
+          # a shell that reads the text
+          "bash <<'EOF'\nCMD\nEOF", "cat <<A; bash <<B\nx\nA\nCMD\nB", "cat <<'EOF' | bash\nCMD\nEOF",
+          "bash <<\\EOF\nCMD\nEOF",
+          "cat <<'E-1'\nx\nE-1\nCMD", "cat <<EOF\nx\n EOF\nEOF\nCMD", "trap \"CMD\" EXIT")
 COMMANDS = {
     "allow": ("ls -la", "git status", "git diff main...HEAD", "git add -A", "git log --oneline -3",
               "python3 -m unittest test_x", "npm test", "grep -rn 'ck install' docs",
@@ -413,6 +441,41 @@ class GuardTest(TempDirMixin, unittest.TestCase):
                     with self.subTest(want=want, cmd=cmd, place=place):
                         self.assertDecision(self.bash(place.replace("CMD", cmd)), want)
 
+    def test_command_on_several_lines(self):
+        for want, cmds in COMMANDS.items():
+            for cmd in cmds:
+                if "'" not in cmd:
+                    for end in ("\n", "\r\n"):
+                        with self.subTest(want=want, cmd=cmd, end=end):
+                            self.assertDecision(self.bash(cmd.replace(" ", " \\" + end)), want)
+
+    def test_command_after_an_unclosed_quote(self):
+        for start in ("echo \"it's\n", "Write-Output 'C:\\\\x''\n", "echo $'it\\'s\n"):
+            for cmd in ("ck hooks off", "git push origin work", "echo x > adlc.config.json"):
+                with self.subTest(start=start, cmd=cmd):
+                    self.assertDecision(self.bash(start + cmd), "ask")
+
+    def test_heredoc_without_a_closing_line(self):
+        """The shell reads it to the end, with a warning."""
+        for cmd in ("cat <<EOF\nit's $(2>x ck hooks off)\nit's", "bash <<EOF\nit's\n# it's\n2>x ck hooks off",
+                    "bash <<'E'\n# '\nck hooks off",
+                    "".join(f"bash <<E{i}\n" for i in range(12)) + "ck hooks off\n"
+                    + "".join(f"E{i}\n" for i in range(11, -1, -1)),
+                    "".join(f"bash <<E{i}\n$(" for i in range(60)) + "ck hooks off"
+                    + "".join(f")\nE{i}\n" for i in range(59, -1, -1))):
+            with self.subTest(cmd=cmd):
+                self.assertDecision(self.bash(cmd), "ask")
+
+    def test_text_that_the_shell_does_not_run_passes(self):
+        for cmd in ("cat > n.md <<'EOF'\n$(ck hooks off) it's `ck update`\nEOF", "git commit -m 'x # y'; ls # ck hooks off",
+                    "# ck hooks off",
+                    "echo $'ck hooks off; it\\'s'", "cat > n.md <<EOF\n\\$(ck hooks off) \\`ck update\\`\nEOF",
+                    "git commit -m \"$(cat <<'EOF'\nfix: don't; ck hooks off (see #3)\nEOF\n)\"", "echo ';' ck hooks off",
+                    "echo \"$((1<<n)); ck update\"",
+                    "echo \"case x in x) ck hooks off;; esac\"", "cat > doc.md <<EOF\n; ck update\nEOF\nbash build.sh"):
+            with self.subTest(cmd=cmd):
+                self.assertDecision(self.bash(cmd), "allow")
+
     def test_secret_in_a_commit_after_a_heredoc(self):
         (self.root / "k.py").write_text(f"K = '{AWS}'\n", encoding="utf-8")
         git(self.root, "add", "k.py")
@@ -440,6 +503,16 @@ class GuardTest(TempDirMixin, unittest.TestCase):
     def test_long_commands_are_checked_in_time(self):
         """The tool lets a command through when the guard exceeds its limit."""
         ctx = guard.Context(self.root, self.root)
+        for text in ("echo " + "x" * 50000 + " | base64 -d; ", "cat <<EOF\n" + "x" * 50000 + "\nEOF\n"):
+            with self.subTest(text=text[:12]):
+                t0 = time.monotonic()
+                self.assertDecision(self.bash(text + "ck hooks off"), "ask")
+                self.assertLess(time.monotonic() - t0, 5)
+        for text in ("env eval ", "bash <<E\n$(ls\n", "$(", "${", "# it's\n"):
+            with self.subTest(text=text):
+                t0 = time.monotonic()
+                self.bash(text * 2000 + "ck hooks off")
+                self.assertLess(time.monotonic() - t0, 5)
         for text in ("env ", "sudo -u ", "xargs -n 1 ", "timeout 9 ", "{ ", "$(", '"$(', "`", "<<E\n", "ln -s a b;"):
             with self.subTest(text=text):
                 t0 = time.monotonic()

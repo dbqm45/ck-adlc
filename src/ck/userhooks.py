@@ -162,10 +162,10 @@ def active(cwd: Path, deadline: float | None = None, session: str = "") -> tuple
 # ---------------------------------------------------------------- repos an event concerns
 
 CD = {"cd", "pushd", "chdir", "set-location", "push-location", "sl"}
-UNKNOWN = re.compile(r"[$`*?\[{\x05]")
+UNKNOWN = re.compile(r"[$`*?\[{\x0e]")
 GIT_ELSEWHERE = re.compile(r"\bGIT_(?:DIR|WORK_TREE|COMMON_DIR)=|\benv\b[^;&|\n]*\s(?:-C|--chdir)\b|\bcore\.worktree=")
 TOP = re.compile(r"\$\(\s*git\s+rev-parse\s+--show-toplevel\s*\)|`\s*git\s+rev-parse\s+--show-toplevel\s*`")
-TOP_MARK = "\x05"                                  # stands for the root of the current repo in a command
+TOP_MARK = "\x0e"                                  # stands for the root of the current repo in a command
 
 
 class _Folders:

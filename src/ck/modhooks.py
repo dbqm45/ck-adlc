@@ -462,7 +462,7 @@ def closes(command: str, root: Path, deadline: float | None = None) -> bool:
     from ck import guard
 
     lines = [" ".join("''" if re.search(r"\s", w) else w for w in words) for words in
-             guard.commands(command.replace("\\\n", " ")) if words[0] not in ("echo", "printf")]
+             guard.commands(command) if words[0] not in ("echo", "printf")]
     text = guard.normalize("\n".join(lines))
     if PUSH.search(text) or GH_MERGE.search(text):
         return True

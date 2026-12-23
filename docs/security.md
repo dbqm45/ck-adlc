@@ -134,9 +134,12 @@ adds the same hooks to the settings of the person ([ADR-0020](adr/0020-hooks-in-
   because of the wrong one. A session started in one repo to which others are added has only the hooks of that repo. After
   a `git init` in the start folder the hooks keep working in this session, but the next one starts in a repo and has none;
   the warning says so.
-- **Commands that are not read:** a git alias, a shell function, a script file, a `ck` or a folder in a variable (`X=ck;
-  $X hooks off`), a branch name from `xargs`, a substitution in the text of a heredoc. A folder in a variable means every
-  repo, but the name of the command has to be visible.
+- **Commands that are not read:** a git or shell alias, a script file, a `ck` or a folder in a variable (`X=ck;
+  $X hooks off`), a name or a command that another command prints (`$(echo ck) update`, `eval "$(printf …)"`,
+  `bash <(echo …)`, `echo … | bash | bash`) or that brace expansion makes, a text for `source /dev/stdin`, code for an
+  interpreter in `<<<`, a branch name from `xargs`, or a link made after `cd ~`. A folder in a variable means every repo, but
+  the name of the command has to be visible. Bash syntax is read; in PowerShell and `cmd` a quote or an escape can be read
+  differently.
 
 - **A script run from a file** (`./deploy.sh`, `npm run x`) is not checked before execution: the guard sees only the command. The tool's sandbox protects against this. The same goes for a delete inside a program or a migration that the project runs. The real protection for a database is an account without the right to delete, a separate development database and a backup: do not give the agent production credentials.
 - **A developer's machine is not a trust boundary**: a human can change files and skip the hook. The repo gives the guarantee: review, CODEOWNERS and the scan in CI (`--since`).
