@@ -2,8 +2,8 @@
 
 All notable changes to ck-adlc. Format: Keep a Changelog; versions: SemVer.
 
-## [Unreleased]
-English everywhere: messages, commands, skills, docs and file names (ADR-0016).
+## [0.11.0] — 2026-12-23
+English everywhere (ADR-0016), required gates and a question before every command that cannot be undone.
 ### Breaking
 - **core, modules:** the whole harness is in English: `ck` messages, commands, skills, agents, the `AGENTS.md` block and the default `language` (`en`, was `pl`). A project that wants answers in Polish sets `ck config set language pl`. Run `ck update` to replace the installed texts.
 - **paths:** (`module-paths` 0.4.0) the default task folder is `docs/ck/tasks` (was `docs/ck/zadania`) and the headings of task and spec files are in English. Finish features in progress before the update: a spec with Polish headings does not pass `spec-check` and its approval is no longer valid. To keep the old folder: `ck config set paths.dir docs/ck/zadania`.
@@ -18,6 +18,7 @@ English everywhere: messages, commands, skills, docs and file names (ADR-0016).
 - **paths:** references in Unchanged to files in folders that start with a dot (`.github/…`) are found.
 - **release:** `scripts/release.py` ignores ck task files when it checks for a clean tree; other uncommitted changes still stop the release.
 ### Changed
+- **docs:** files and folders in the repo have English names; links to the old names (e.g. in `docs/adr/`) need an update.
 - **core:** the block marker in `.git/info/exclude` and the `pre-commit` hook is in English; blocks written by an older `ck` are recognised, replaced on update and removed on uninstall.
 - **tests:** `tests/test_language.py` rejects Polish text outside a list of exceptions.
 - **verify:** `scripts/verify.py test` and `quick` run test classes in parallel (one process per core, at most 8) and check that as many tests ran as were found.
