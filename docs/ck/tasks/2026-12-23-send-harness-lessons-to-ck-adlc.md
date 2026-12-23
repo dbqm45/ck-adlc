@@ -48,11 +48,11 @@ harness is then made in ck-adlc, where its tests are, and a human merges that to
 
 1. **What leaves the project.** `lessons.py send <slug> --what "…" --change "…"` works for a proposed lesson of kind
    `harness` outside ck-adlc and prints, without writing or sending: the target repo, the branch, the path and content
-   of one file, the commit message, and the title and body of the pull request; before them, marked as not sent, the listed
-   words from requirement 3. The file has only: Gate (`module:kind`),
+   of one file, the commit message, and the title and body of the pull request; before them, marked as not sent, the words
+   from requirement 3 that the human is asked about. The file has only: Gate (`module:kind`),
    Source (gate or review), Tasks (the count), Versions (ck and the module), What, Change, `Status: open`. The two texts
    are written for this purpose; nothing is copied from the local lesson. Criterion: the file, the branch, the commit message, the title and the body have neither the subject
-   of the key (except the fixed list from requirement 3), nor the dates, the slug or the texts of the local lesson when
+   of the key (except the skipped words from requirement 3), nor the dates, the slug or the texts of the local lesson when
    `--what` and `--change` are different; the listed words are in none of them unless the text has them; the repo has no new or changed
    file.
 2. **Name of the file and the branch.** `docs/ck/lessons/received/<module>-<kind>-<hash>.md` and the branch
@@ -60,56 +60,47 @@ harness is then made in ck-adlc, where its tests are, and a human merges that to
    guess a path from it. When the branch or the file already exists in the target repo, the agent stops and tells the
    human; it never changes someone else's branch. Criterion: two projects with different subjects and the same texts
    give the same name.
-3. **Check for project details.** The words of the two texts (`--what`, `--change`) are compared, as whole words without letter case, with what the
-   repo says about itself. `send` **refuses**, naming the words, or only **lists** them for the human.
+3. **Check for project details.** The rule: what surely tells about the project is refused; where the program is not sure, it
+   asks the human. The words of the two texts (`--what`, `--change`) are compared, as whole words without letter case, with
+   what the repo says about itself. A **plain word** is one word of the letters a-z, all lower case, all upper case or with
+   only the first letter upper (`scope`, `ACME`, `Wallet`; not `ledgerSync`, `shop-api`, `v2`). When a word fits several points,
+   skipped wins, then refused, then asked.
 
-   Refused:
-   - the whole subject of the key, from 2 characters, also when it is a plain word (the subject `.`, the repo root, is
-     skipped); a whole path of this repo (tracked, or new and not ignored) with at least two parts; a part of a path and a file
-     name without its extension, from 4;
-   - whole names, from 2 characters: the repo folder, the owner, repo and host of a remote, the organization's policy (of a
-     `github:` source its owner and repo; a local file is a path), the git user name; the whole branch, from 4;
-   - pieces, from 3 characters: the labels of the host, the words of the user name, the user part of the git e-mail and its
-     parts between `.`, `+`, `-` and `_`, the labels of its domain; a ticket number in the branch such as `ABC-123`, and the parts of the
-     branch between `/`, `-`, `_` and `.`, from 4 characters and not only digits. A branch `ck/lesson-…` is skipped: the harness named
-     it, and the subject is checked on its own. A name with `-`, `_` or `.` also counts when written with spaces;
-   - an absolute path, a URL, an e-mail address or an IPv4 address.
+   `send` **refuses**, naming the words:
+   - an absolute path, a URL, an IPv4 address, an e-mail address (refused without printing it);
+   - the subject of the key (not `.`) and a path of this repo with two or more parts, tracked or new and not ignored;
+   - a name: the repo folder, the owner and repo of a remote, the name of the organization's policy and, for a `github:`
+     source, its owner and repo, the git user name and its words, the host of a remote and the domain of the git e-mail, whole
+     and their labels (without a last label of two letters), the user part of that e-mail, the current branch, a ticket number in
+     it (`ABC-123`). A name with `-`, `_` or `.` also counts when written with spaces;
+   - a part of a path, a file name without its extension or a part of the branch that is not a plain word.
 
-   Listed, not refused, when this is the only reason:
-   - a **plain word** from a path: one word of the letters a-z in lower case or with the first letter upper (`scope`, `user`; not
-     `ledgerSync`, `shop-api`, `v2`). When the text writes it with an upper-case first letter elsewhere than at the start of a
-     sentence, it is used as a name and is refused;
-   - a word of the user name or a part of the user part of the git e-mail that the text writes in lower case (`will`, `mark`) or
-     at the start of a sentence, also when it is the whole user name; a user name of two or more words is refused in any case;
-   - parts of the names of the owner, repo, folder and policy, and of the labels of the host and the e-mail domain, between
-     `-`, `_` and `.`; the rule about an upper-case first letter holds for them too;
-   - a name or piece that is one of: `app`, `api`, `web`, `code`, `dev`, `project`, `service`, `server`, `client`, `backend`, `frontend`, `platform`,
-     `tool`, `tools`, `team`, `user`, `admin`, `info`, `mail`, `corp`, `work`, `workspace`, `repo`.
+   `send` **asks**, listing the words before the text ("also names in this project: does any of them name a product, a
+   customer or the project?"):
+   - a name from the third point that is a plain word and that the text writes in lower case (`will`, `app`, `acme`);
+   - a plain word that is a part of a path, of the subject, of a file name, of the branch or of one of the names; parts are also
+     what stands between `-`, `_` and `.`.
 
-   Neither refused nor listed, whatever the rules above say, one constant in the code: the subjects of the harness itself (`secret`, `main-branch`, the
-   verifier kinds); the gate kinds and review categories of the two modules, whole and in parts; the files and folders of
-   tools and harness (`AGENTS.md`, `CLAUDE.md`, `README.md`, `CHANGELOG.md`, `adlc.config.json`, `adlc.lock.json`, `.ck-adlc`, `docs/ck`, `tasks`,
-   `lessons`, `lesson`, `received`, `.github`, `.github/workflows`, `.claude`, `.codex`, `.gemini`, `settings.json`, `package.json`,
-   `package-lock.json`, `pyproject.toml`, `requirements.txt`, `Makefile`, `Dockerfile`, `LICENSE`, `SKILL.md`); ordinary words of a repo
-   (common names of technologies such as `docker`, `python`, `json`, and `src`, `test`, `tests`, `docs`, `main`, `build`, `lib`, `module`, `modules`, `hooks`, `scripts`, `config`, `commands`, `agents`); as pieces, and as the whole user name, also
-   `github`, `gitlab`, `bitbucket`, `gmail`, `outlook`, `users`, `noreply`, `git`, `scm`, `www`, the last labels `com`, `org`, `net`, `io`, `dev`, `app`, `co`,
-   `example` and those of two letters, and the branch prefixes `feature`, `feat`, `fix`, `bugfix`, `hotfix`, `chore`, `release`, `develop`,
-   `master`, `claude`.
+   The subject and names count from 2 characters, parts from 3. **Skipped**, one constant in the code: the subjects of the harness itself (`secret`, `main-branch`, the verifier kinds), the gate kinds and
+   review categories of the two modules, whole and in parts; the files and folders of the harness and its tools (`AGENTS.md`,
+   `CLAUDE.md`, `adlc.config.json`, `adlc.lock.json`, `.ck-adlc`, `docs/ck` and its folders `tasks` and `lessons`, `.claude`, `.codex`,
+   `.gemini`, `.github`, `README.md`, `CHANGELOG.md`, `package.json`, `settings.json`); `src`, `test`, `tests`, `docs`, `main`, `build`,
+   `module`, `modules`, `hooks`, `config`, `commands`; `claude`, `git`, `github`, `gitlab`, `bitbucket`, `gmail`, `com`, `org`, `net`, `users`, `noreply`,
+   and the branch `ck/lesson-…`, which the harness names itself.
 
    The texts are ASCII (the ck-adlc repo is in English), up to 500 characters, and pass the existing check for secrets,
    line breaks and markers. A value that is not set (no remote, no git user, no e-mail) is skipped; a git command that fails
-   refuses. An e-mail from the git settings is never printed: the refusal says "an e-mail address" without it. The check only
-   helps: the reading by the human decides, and the output says so.
+   refuses. The check only helps: the reading by the human decides, and
+   the output says so.
 
-   Criterion: a test for each item; the lists and texts are constants in the test.
+   Criterion: a test for each item; the texts and files are constants in the test.
    - With the remote `git@git.acme.example:umbrella/shop-api.git`, the user `Jan Kowalski`, `jan@acme-corp.example` and the branch
-     `feature/ACME-123-wallet` refused are: `acme`, `Kowalski`, `acme-corp`, `ACME-123`, `shop api`, `wallet`.
-   - `wallet` only as a folder is listed, `Wallet` inside a sentence is refused, and on the branch `feature/wallet` both are refused.
-   - The user `Will Smith` with `will.smith@acme-corp.example`, and the user `Will`, do not refuse "the gate will stop"; the user
-     `Claude` does not refuse "Claude Code"; with that e-mail and no remote `acme` is listed and `Acme` inside a sentence refused; a word in two
-     groups follows the order: skipped, refused, listed; the subject `hr` is refused; `ledgerSync` of a new file is refused.
+     `feature/ACME-123-wallet` refused are `Acme`, `Kowalski`, `acme-corp`, `ACME-123`, `shop api`; asked about are `acme` and `wallet`.
+   - The users `Will Smith` (`will.smith@acme-corp.example`) and `Will` do not refuse "the gate will stop"; the user `Claude` does not
+     refuse "Claude Code"; the subject `hr` and `ledgerSync` of a new file are refused.
    - A project with nine ordinary web files, a committed local lesson and a committed spec, on `main` and on `ck/lesson-<slug>`:
      none of 12 realistic texts is refused, and their plain words are listed.
+   - `bmw` from the folder `clients/bmw/` and `acme` from `acme-billing/` are asked about; `git.acme.example` is refused.
    - A lesson about the `secret` gate on the branch `main`; a repo without a remote and a git user.
 4. **Only the harness's own modules.** The module of the key must be `module-gates` or `module-paths`: the name of a
    private module is a project detail too. Criterion: `module-acme:scope:x` is refused.
@@ -189,8 +180,8 @@ harness is then made in ck-adlc, where its tests are, and a human merges that to
    `tests/test_security.py`. (7, 9, 10, 11)
 5. `commands/lessons.md`: sending in a project, received lessons in ck-adlc. Tests: `tests/test_lessons.py`. (7, 10)
 6. `docs/adr/0019-harness-lessons-from-projects.md` (what may leave a project, why no fork, trust in received text, the
-   refined point 5 of ADR-0017, what is refused and what is only listed for the human, the limits: a product or customer
-   name that is an ordinary lower-case word in a path is only listed, MCP writes and `gh` commands without the path in the text are not seen, a
+   refined point 5 of ADR-0017, what is refused and what the human is asked about, the limits: names that are only in
+   ignored files, in other branches or in the history are not known, MCP writes and `gh` commands without the path in the text are not seen, a
    fix only in the core waits for the next module version), `docs/telemetry.md`, `modules/module-gates/README.md`,
    `CHANGELOG.md`, stage 2 of item 6.3 in `docs/plan-dzialania.md`, module version 0.7.0 in
    `modules/module-gates/ck-module.json`. Tests: `tests/test_docs.py`, `tests/test_language.py`.
@@ -200,9 +191,9 @@ harness is then made in ck-adlc, where its tests are, and a human merges that to
 
 ## Spec review
 
-2026-12-23T16:45:20+00:00, verdict **ok**, hash `bf7caf9738ec6614`
+2026-12-23T17:09:55+00:00, verdict **ok**, hash `329795f37f7bbcf3`
 
-Change of requirement 3 (and 1, 7) decided by the owner after the code review. Three passes of the reviewer: conflict, conflict, conflict only over wording, with ok announced for the exact wording given. That wording and the six details for the code were put into the spec; the reviewer did not see the final text again. The code of the spec approved before (c71b3219161546ec) already exists and stays.
+The owner chose a simpler rule in requirement 3: sure things refused, unsure ones asked about. The reviewer found a conflict in the first wording and announced ok for the exact wording given; that wording is in the spec. The reviewer did not see the final text again. Code for the rest of the spec exists (3409187).
 
 ## Approval
 
