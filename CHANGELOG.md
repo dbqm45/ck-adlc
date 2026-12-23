@@ -2,12 +2,18 @@
 
 All notable changes to ck-adlc. Format: Keep a Changelog; versions: SemVer.
 
+## [Unreleased]
+### Fixed
+- **release:** `scripts/release.py` ignores ck task files when it checks for a clean tree; other uncommitted changes still stop the release.
+### Changed
+- **verify:** `scripts/verify.py test` and `quick` run test classes in parallel (one process per core, at most 8) and check that as many tests ran as were found.
+
 ## [0.10.0] — 2026-12-23
 Ścieżki i telemetria po pierwszym dogfoodingu, wyjątek ff-only dla merge'a agenta.
 ### Added
 - **gates:** (`module-gates` 0.4.0) wyjątek `gates.merge.agent = "ff-only"`: agent może scalić na gałąź główną fast-forwardem i wypchnąć ją bez wymuszenia; `gh pr merge`, zwykły merge i nadpisanie historii dalej są blokowane. Domyślnie `deny`.
 ### Fixed
-- **paths:** (`module-paths` 0.3.1) błąd w samym teście (zgłoszenie `bug`, same pliki testów) router kieruje do szybkiej zmiany zamiast do ścieżki bug, która wymaga poprawki kodu; szybka zmiana ma `finish`; `clear` i `start --replace` zapisują porzucenie niezakończonego zadania; polskie „ł” zostaje w nazwie pliku zadania.
+- **paths:** (`module-paths` 0.3.1) błąd w samym teście (zgłoszenie `bug`, same pliki testów) router kieruje do szybkiej zmiany zamiast do ścieżki bug, która wymaga poprawki kodu; szybka zmiana ma `finish`; `clear` i `start --replace` zapisują porzucenie niezakończonego zadania; polskie „ł” w nazwie pliku zadania zamienia się na „l” zamiast znikać.
 - **core:** `ck info --stats` liczy porzucone zadania osobno i pomija je w parze głównej.
 - **tests:** testy na Windows: ścieżka z literą dysku w teście zapisów i dekodowanie wyjścia `ck` jako UTF-8.
 

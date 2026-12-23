@@ -25,6 +25,7 @@ import conventional as cc  # noqa: E402
 
 VERSION_FILE = Path("src/ck/__init__.py")
 CHANGELOG = Path("CHANGELOG.md")
+TASKS_DIR = "docs/ck/zadania"
 VERSION_RE = re.compile(r'^__version__ = "([^"]+)"$', re.M)
 CHANGELOG_HEADER = "# Changelog\n\nAll notable changes to ck-adlc. Format: Keep a Changelog; versions: SemVer.\n"
 
@@ -58,7 +59,8 @@ def main(argv: list[str]) -> int:
     dry_run, ci = "--dry-run" in argv, "--ci" in argv
     wanted = next((a for a in argv if not a.startswith("--")), None)
 
-    if not dry_run and git("status", "--porcelain"):
+    # ck task files (the quick path creates one before the release) are not release content: they do not block it.
+    if not dry_run and git("status", "--porcelain", "--untracked-files=all", "--", ":/", f":(top,exclude){TASKS_DIR}"):
         return fail("the working tree has uncommitted changes — commit them or set them aside (git stash)")
     current = read_version()
     tags = sorted((t[1:] for t in git("tag", "--list", "v*").split() if cc.is_release(t[1:])),

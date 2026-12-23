@@ -125,6 +125,9 @@ class ReleaseScriptTest(unittest.TestCase):
         self.assertIn("uncommitted", r.stderr)
         (self.repo / "brudny.txt").unlink()
 
+        task = self.repo / "docs/ck/zadania/release.md"            # a ck task file does not block the release
+        task.parent.mkdir(parents=True)
+        task.write_text("x", encoding="utf-8")
         r = run(self.repo, "release.py", "--ci")
         self.assertEqual(r.returncode, 0, r.stderr)
         self.assertEqual(self.version(), "0.1.1")
