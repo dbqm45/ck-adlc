@@ -1,7 +1,7 @@
 # Feature: Hooks in cloud sessions
 
 Path: feature
-Status: reviewed
+Status: approved
 Base: 83d235cd0bfe5ba2b023832f540b42fd4e6b86ba
 Start: 2026-12-23T15:51:50+00:00
 
@@ -174,4 +174,7 @@ Three passes of the fresh reviewer: conflict, conflict, ok. The findings of the 
 
 ## Approval
 
-(given by the human: the message `approve <hash>` in the conversation, or `paths.py approve` in their terminal)
+2026-12-23T16:01:25+00:00, by the human in the conversation (session b15733bc-e56c-5bee-9213-20a35508bf8d), hash `94787d2f468c1fbf`
+
+Changing the spec after approval requires a new review and approval.
+
