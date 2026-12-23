@@ -47,7 +47,8 @@ start one.
 - `resume` sets the comparison point of the gate again, so code committed before a repeated `resume` is only on the list
   of changed files, not blocked.
 - The format of the session record belongs to Claude Code. If it changes, the message is refused and the terminal remains.
-- An interruption or another message waiting in the queue after the approval message means that the human sends it again.
+- An interruption or another message sent after the approval message means that the human sends it again. So does an
+  approval sent while the agent is working: Claude Code then gives it to the agent within the turn, not as a new message.
   Notifications of background work and the summary of a shortened conversation do not count as a newer message.
 - `ck guard` knows only the default folders of the session records, not the ones set with `CLAUDE_CONFIG_DIR` or
   `CODEX_HOME`, and it protects them from the first core release after 0.11.0; an older core works without this question.

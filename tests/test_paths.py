@@ -707,6 +707,21 @@ class ChatApprovalTest(ChatBase):
                        "message": {"role": "user", "content": "This session is being continued. approve"}}):
             with self.subTest(later=later):
                 self.allowed(human(line), later)
+        for name in ("message from another session", "scheduled message",
+                     "notice about a scheduled message or one from another session"):
+            with self.subTest(name):
+                self.allowed(human(line), with_text(NOT_HUMAN[name], "approve"))
+
+        def queue(operation, text):
+            return {"type": "queue-operation", "operation": operation, "content": text}
+
+        # messages sent while the agent works wait in the queue; the first one starts the next turn
+        self.allowed(queue("enqueue", line), human(line))
+        self.allowed(queue("enqueue", "Older."), queue("remove", "Older."), queue("enqueue", line), human(line))
+        self.refused("waiting in the queue", queue("enqueue", line), queue("enqueue", "Wait, not yet."), human(line))
+        self.refused("waiting in the queue", human(line), queue("enqueue", "Wait."), queue("remove", "Wait."))
+        self.refused("while the agent was working", human(line), {"type": "attachment", "attachment": {
+            "type": "queued_command", "commandMode": "prompt", "origin": {"kind": "human"}, "prompt": "Wait."}})
         summary = {"type": "user", "isCompactSummary": True, "message": {"role": "user", "content": line}}
         self.refused("not exactly", human("Something else."), summary)
         for bad in (b'{"type": "user", "mess', b"[]", b"\xff\xfe"):
@@ -736,14 +751,19 @@ class ChatApprovalTest(ChatBase):
                         "python .ck-adlc/modules/module-paths/hooks/pat*.py approve", f"python {SCRIPT} -- approve",
                         f"python {SCRIPT} 2>&1 approve", f"X=1 {self.APPROVE}", "python other/paths.py approve",
                         f"env -u CLAUDECODE {self.APPROVE}", f"x >/dev/null;{SCRIPT} approve", f"S={SCRIPT}; $S approve",
-                        f"S={SCRIPT};$S approve", f"python -u $(ls {SCRIPT}) approve", f"$(python {SCRIPT} approve)"):
+                        f"S={SCRIPT};$S approve", f"python -u $(ls {SCRIPT}) approve", f"$(python {SCRIPT} approve)",
+                        f"bash <<EOF\nS={SCRIPT}; $S approve\nEOF", f"python - < {SCRIPT} approve",
+                        f"cat <<EOF\nx\nEOF\nS={SCRIPT}; $S approve"):
             with self.subTest(command=command):
                 self.refused("not a chain or another form", ok, command=command)
         self.refused("the command is", ok, command=f"{self.APPROVE} --despite-conflict")
         for command in (f"python3 {SCRIPT} status", f"grep approve {SCRIPT}", "gh pr review --approve",
                         "git commit -m 'docs: how to approve'", "git commit -m 'feat(paths): approve in chat'",
                         "git commit -F - <<'EOF'\nfeat(paths)!: approve in chat\nEOF", "gh pr comment $PR approve",
-                        "grep 'f()' approve.md", "ls *.md approve.md"):
+                        "grep 'f()' approve.md", "ls *.md approve.md", "git commit -m 'x\n\n- **paths:** approve here'",
+                        "git commit -m 'x\n\n* approve in chat\n- [x] approve the spec\n- `resume`: approve again'",
+                        "git commit -F - <<EOF\nx\n\n`resume` approve again\nEOF",
+                        'git add paths.py $F && git commit -m "docs: how to approve"'):
             with self.subTest(command=command):
                 self.assertEqual(self.ask(ok, command=command), (0, ""))
         self.assertFalse(self.approvals().exists())

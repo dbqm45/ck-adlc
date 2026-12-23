@@ -35,7 +35,9 @@ PLACEHOLDER = "(fill in"
 REF = re.compile(r"`([^`\s]+?)(?::\d+(?:-\d+)?|#[\w.-]+)?`")
 ITEM = re.compile(r"^\s*(?:\d+[.)]|[-*])\s+\S", re.M)
 OPEN_Q = re.compile(r"^\s*[-*]\s+\[ \]\s+(.+)$", re.M)
-FILLED = re.compile(r"[$%*?\[{]")                # a word the shell fills in: variable, substitution, pattern
+FILLED = re.compile(r"[$%]|(?=.*[*?\[{]).*(?:/|\.py)")     # a word the shell fills in: variable, substitution, path pattern
+APPROVE_CALL = re.compile(r"paths\.py['\"]?\s+approve\b")
+HEREDOC = re.compile(r"(<<-?\s*(['\"]?)(\w+)\2[^\n]*\n)(?:.*?\n)??[ \t]*\3[ \t]*(?=\n|$)", re.S)
 REDIRECTION = re.compile(r"\d?&?[<>]{1,3}&?\s*[^\s;&|]+")
 SEPARATOR = re.compile(r"(\|\||&&|[;|&\n])")
 LAUNCHER = re.compile(r"[;|&\n]+|\w+=.*|then|do|else|if|while|!|\{|\(|env|sudo|exec|command|nohup|time|timeout|xargs|run|uv|"
@@ -337,7 +339,7 @@ def latest_message(transcript: str) -> tuple[dict, str]:
         raw = b""
     if not raw.strip():
         return {}, "there is no session record to read"
-    found, unsure = {}, ""
+    found, unsure, queue = {}, "", []                  # queue: [text, whether the agent got it during its turn]
     for line in raw.split(b"\n"):
         if not line.strip():
             continue
@@ -347,19 +349,37 @@ def latest_message(transcript: str) -> tuple[dict, str]:
             rec = None
         if not isinstance(rec, dict):
             return {}, "the session record is damaged"
-        queued = rec.get("content") if rec.get("type") == "queue-operation" and rec.get("operation") != "remove" else ""
-        if queued and not str(queued).lstrip().startswith(BACKGROUND):
-            unsure = "a newer message is waiting in the queue"
+        queued = str(rec.get("content") or "").strip() if rec.get("type") == "queue-operation" else ""
+        if queued and rec.get("operation") == "remove":
+            for q in [q for q in queue if q[0] == queued][:1]:
+                q[1] = True
+        elif queued and not queued.startswith(BACKGROUND):
+            queue.append([queued, False])
+        if rec.get("type") == "attachment" and isinstance(rec.get("attachment"), dict) \
+                and rec["attachment"].get("type") == "queued_command" and author(rec["attachment"]) == "human":
+            unsure = "a newer message of the human came while the agent was working"
         if rec.get("type") != "user" or rec.get("isMeta") or rec.get("isSidechain") or rec.get("isCompactSummary"):
             continue                                 # the summary of a shortened conversation is not a new message
-        kind = rec["origin"].get("kind") if isinstance(rec.get("origin"), dict) else None
+        kind = author(rec)
         if kind == "human":
             found, unsure = rec, ""
+            own = [i for i, q in enumerate(queue) if not q[1] and q[0] in texts(rec)]
+            queue = [q for q in queue[own[0] + 1:] if not q[1]] if own else []     # what was sent after this message
         elif not kind and not tool_result(rec):
             unsure = "the session record does not say who wrote the latest message"
-    if unsure:
-        return {}, unsure
+    if unsure or queue:
+        return {}, unsure or "a newer message is waiting in the queue"
     return found, "" if found else "the session record has no message marked as written by the human"
+
+
+def author(rec: dict) -> str | None:
+    return rec["origin"].get("kind") if isinstance(rec.get("origin"), dict) else None
+
+
+def texts(rec: dict) -> list[str]:
+    content = rec["message"].get("content") if isinstance(rec.get("message"), dict) else None
+    blocks = content if isinstance(content, list) else [{"text": content}]
+    return [b["text"].strip() for b in blocks if isinstance(b, dict) and isinstance(b.get("text"), str)]
 
 
 def tool_result(rec: dict) -> bool:
@@ -660,6 +680,10 @@ def cmd_finish(args, root: Path) -> int:
 def is_approve(command: str) -> bool:
     """Does the command call `approve`: also with quotes, with the script in a variable (`$S approve`) or with the
     argument in one (`paths.py $A`, when the command has the word `approve`)."""
+    if APPROVE_CALL.search(command):
+        return True
+    if not re.search(r"\b(?:ssh|(?:ba|da|z)?sh|pwsh|powershell)\b[^\n|;&]*<<", command):
+        command = HEREDOC.sub(r"\1", command)         # text for another program, e.g. a commit message
     bare = re.sub(r"[\"'\\]", "", command.replace("\\\n", " ")).replace("`", "$(")
     bare = REDIRECTION.sub(" ", bare)
     mentioned = re.search(r"\bapprove\b", bare, re.I)
@@ -671,20 +695,20 @@ def is_approve(command: str) -> bool:
 def _calls(words: list[str]) -> bool:
     def runs(i: int) -> bool:
         """Is the word the program of a command or the script of an interpreter?"""
-        while i and words[i - 1].startswith("-"):
+        while i and re.match("-.", words[i - 1]):
             i -= 1
         before = words[i - 1].lstrip("$({") if i else ""
         return not before or bool(LAUNCHER.fullmatch(before) or PYTHON.fullmatch(re.split(r"[/\\]", before)[-1]))
 
     for i, word in enumerate(words[1:], 1):
         before = i - 1
-        while before and words[before].startswith("-"):
+        while before and re.match("-.", words[before]):
             before -= 1
         script = "paths.py" in words[before].lower()
         if re.match(r"approve(?![\w-])", word, re.I):
             if script or FILLED.search(words[before]) and runs(before):
                 return True
-        elif script and word[0] in "$%{":
+        elif script and word[0] in "$%{" and runs(before):
             return True
     return False
 
