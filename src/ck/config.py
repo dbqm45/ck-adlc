@@ -1,28 +1,29 @@
-"""Ustawienia w warstwach (plan, sekcja 7; ADR-0004, ADR-0006). Przeniesione z `tf` `core/factory/packs.py`
+"""Layered settings (plan, section 7; ADR-0004, ADR-0006). Ported from `tf` `core/factory/packs.py`
 (`deep_merge`, `narrowed_modes`, `config_layers`, `org_defaults`): YAML → JSON.
 
-Kolejność od najsłabszej:
+Order from the weakest:
 
-1. rdzeń: wartości domyślne ze schematu (`schema.json`);
-2. organizacja: plik polityki wskazany przez `extends` w `adlc.config.json`; sekcja `defaults` to zalecenia,
-   sekcja `enforced` to granice dla wszystkich niższych warstw;
-3. projekt: `adlc.config.json`;
-4. osoba: `~/.ck-adlc/config.json`, potem `.ck-adlc/me.json` (osoba w tym repo).
+1. core: default values from the schema (`schema.json`);
+2. organization: the policy file named by `extends` in `adlc.config.json`; the `defaults` section holds
+   recommendations, the `enforced` section holds limits for all lower layers;
+3. project: `adlc.config.json`;
+4. person: `~/.ck-adlc/config.json`, then `.ck-adlc/me.json` (the person in this repo).
 
-Reguły:
+Rules:
 
-- obiekty scalane głęboko, wartości proste i listy: niższa warstwa zastępuje wyższą;
-- `narrow` (listy wzorców): wartość domyślna (rdzeń, `defaults` organizacji) niczego nie ogranicza; pierwsza
-  warstwa ponad osobą, która ją ustawia (`enforced` organizacji albo projekt), wyznacza listę, a każda niższa
-  ją tylko zwęża; osoba zawsze tylko zwęża; wzorzec z niższej warstwy przechodzi tylko dosłownie;
-- `tighten` (wybór z uporządkowanej listy `choices`): osoba wybiera tylko wartość ostrzejszą niż bieżąca;
-  wartość z `enforced` organizacji to minimum także dla projektu;
-- `grow` (lista, np. `modules.required`): po `enforced` organizacji niższe warstwy mogą tylko dopisać;
-- `fixed`: klucz rdzenia bez wyłącznika w żadnej warstwie;
-- `projectOnly`: klucza nie ustawia osoba (tylko organizacja albo projekt);
-- `locked` (w projekcie): klucze albo prefiksy kluczy, których osoba nie zmienia; w kluczu-obiekcie
-  (`models.tiers`) można zablokować część (`models.tiers.claude`);
-- każdy inny klucz z `enforced` organizacji jest zablokowany dla projektu i osoby (w obiekcie: podane części).
+- objects are merged deeply; for simple values and lists the lower layer replaces the higher one;
+- `narrow` (lists of patterns): a default value (core, the organization's `defaults`) restricts nothing; the first
+  layer above the person that sets it (the organization's `enforced` or the project) defines the list, and every
+  lower one only narrows it; the person always only narrows; a pattern from a lower layer passes only literally;
+- `tighten` (a choice from the ordered `choices` list): the person picks only a value stricter than the current one;
+  a value from the organization's `enforced` is a minimum for the project too;
+- `grow` (a list, e.g. `modules.required`): after the organization's `enforced`, lower layers can only append;
+- `fixed`: a core key with no off switch in any layer;
+- `projectOnly`: the person does not set the key (only the organization or the project);
+- `locked` (in the project): keys or key prefixes the person does not change; in an object key
+  (`models.tiers`) a part can be locked (`models.tiers.claude`);
+- every other key from the organization's `enforced` is locked for the project and the person (in an object:
+  the given parts).
 """
 
 from __future__ import annotations
@@ -40,12 +41,12 @@ from ck.fsutil import JsonError, read_json, write_json
 
 PROJECT_FILE = "adlc.config.json"
 ME_FILE = ".ck-adlc/me.json"
-CORE, ORG, ORG_ENFORCED = "rdzeń", "organizacja", "organizacja (wymuszone)"
-PROJECT, PERSON, PERSON_REPO = "projekt", "osoba", "osoba (repo)"
+CORE, ORG, ORG_ENFORCED = "core", "organization", "organization (enforced)"
+PROJECT, PERSON, PERSON_REPO = "project", "person", "person (repo)"
 LAYER_ORDER = (CORE, ORG, ORG_ENFORCED, PROJECT, PERSON, PERSON_REPO)
 PERSON_LAYERS = (PERSON, PERSON_REPO)
 ORG_KEYS = ("name", "description", "$schema", "defaults", "enforced")
-# Naruszenia, które `ck info` traktuje jako problem (kod 1); pozostałe to ostrzeżenia.
+# Violations that `ck info` treats as a problem (code 1); the others are warnings.
 PROBLEM_KINDS = {"locked", "fixed", "projectOnly", "type", "enforced", "org", "org-detached", "org-pending"}
 
 
@@ -61,65 +62,66 @@ RESERVED_TOP = {"extends", "$schema"}
 
 
 def module_prefix(name: str) -> str:
-    """Przestrzeń kluczy modułu: nazwa bez `module-` (`module-workflow` → `workflow.*`)."""
+    """Key namespace of a module: the name without `module-` (`module-workflow` → `workflow.*`)."""
     return name[len("module-"):] if name.startswith("module-") else name
 
 
 def module_schema(name: str, raw, core: dict | None = None) -> tuple[dict[str, dict], list[str]]:
-    """Schemat ustawień modułu (`provides.config.schema`) w przestrzeni `<prefiks>.`: (klucze → spec, błędy).
-    Format jak schemat rdzenia; bez `fixed`, bo minimum bezpieczeństwa daje tylko rdzeń."""
+    """Schema of module settings (`provides.config.schema`) in the `<prefix>.` namespace: (keys → spec, errors).
+    Same format as the core schema; without `fixed`, because only the core sets the security minimum."""
     core = core if core is not None else core_schema()
     prefix = module_prefix(name)
     errors: list[str] = []
     if prefix in {k.split(".", 1)[0] for k in core} | RESERVED_TOP:
-        return {}, [f"ustawienia: przestrzeń {prefix}.* należy do rdzenia; moduł z ustawieniami potrzebuje innej nazwy"]
+        return {}, [f"settings: namespace {prefix}.* belongs to the core; a module with settings needs another name"]
     if not isinstance(raw, dict) or not raw:
-        return {}, ["ustawienia: schemat to niepusty obiekt {klucz: {type, default, help}}"]
+        return {}, ["settings: the schema is a non-empty object {key: {type, default, help}}"]
     out: dict[str, dict] = {}
     for key, spec in raw.items():
-        where = f"ustawienia: {key!r}"
+        where = f"settings: {key!r}"
         if not isinstance(key, str) or not MODULE_KEY_RE.match(key):
-            errors.append(f"{where}: nazwa to człony z małej litery (litery, cyfry) rozdzielone kropkami, np. review.mode")
+            errors.append(f"{where}: a name is dot-separated parts starting with a lowercase letter (letters, digits), "
+                          "e.g. review.mode")
             continue
         if not isinstance(spec, dict):
-            errors.append(f"{where}: oczekiwany obiekt {{type, default, help}}")
+            errors.append(f"{where}: expected an object {{type, default, help}}")
             continue
         unknown = sorted(set(spec) - MODULE_SPEC_KEYS)
         if unknown:
-            errors.append(f"{where}: nieznane pola {unknown}"
-                          + ("; fixed ma tylko rdzeń (minimum bezpieczeństwa)" if "fixed" in unknown else ""))
+            errors.append(f"{where}: unknown fields {unknown}"
+                          + ("; only the core has fixed (security minimum)" if "fixed" in unknown else ""))
             continue
         t = spec.get("type")
         if t not in ("list", "string", "bool", "object"):
-            errors.append(f"{where}: type to list, string, bool albo object")
+            errors.append(f"{where}: type is list, string, bool or object")
             continue
         if not isinstance(spec.get("help"), str) or not spec["help"].strip():
-            errors.append(f"{where}: brak help (opis pokazuje ck config i /ck)")
+            errors.append(f"{where}: help missing (ck config and /ck show this description)")
             continue
         bad = [f for f in MODULE_FLAGS if f in spec and not isinstance(spec[f], bool)]
         if bad:
-            errors.append(f"{where}: {', '.join(bad)} to true albo false")
+            errors.append(f"{where}: {', '.join(bad)} must be true or false")
             continue
         choices, items = spec.get("choices"), spec.get("items")
         if choices is not None and (t != "string" or not isinstance(choices, list) or not choices
                                     or not all(isinstance(c, str) for c in choices)):
-            errors.append(f"{where}: choices to niepusta lista napisów, tylko dla type string")
+            errors.append(f"{where}: choices is a non-empty list of strings, only for type string")
             continue
         if items is not None and (t != "list" or not isinstance(items, list) or not items
                                   or not all(isinstance(c, str) for c in items)):
-            errors.append(f"{where}: items to niepusta lista napisów, tylko dla type list")
+            errors.append(f"{where}: items is a non-empty list of strings, only for type list")
             continue
         if spec.get("tighten") and not choices:
-            errors.append(f"{where}: tighten wymaga choices (od najsłabszej do najostrzejszej)")
+            errors.append(f"{where}: tighten requires choices (from the weakest to the strictest)")
             continue
         if (spec.get("narrow") or spec.get("grow")) and t != "list":
-            errors.append(f"{where}: narrow i grow działają tylko dla list")
+            errors.append(f"{where}: narrow and grow work only for list")
             continue
         if spec.get("narrow") and spec.get("grow"):
-            errors.append(f"{where}: narrow i grow naraz się wykluczają")
+            errors.append(f"{where}: narrow and grow are mutually exclusive")
             continue
         if "default" not in spec:
-            errors.append(f"{where}: brak default")
+            errors.append(f"{where}: default missing")
             continue
         err = type_error(spec, spec["default"])
         if err:
@@ -129,13 +131,13 @@ def module_schema(name: str, raw, core: dict | None = None) -> tuple[dict[str, d
     keys = sorted(out)
     for a, b in zip(keys, keys[1:]):
         if b.startswith(a + "."):
-            errors.append(f"ustawienia: {a[len(prefix) + 1:]!r} jest kluczem i grupą naraz ({b[len(prefix) + 1:]!r})")
+            errors.append(f"settings: {a[len(prefix) + 1:]!r} is both a key and a group ({b[len(prefix) + 1:]!r})")
     return out, errors
 
 
 def installed_schemas(root: Path) -> dict[str, dict]:
-    """Schematy modułów z ich kopii w repo (`.ck-adlc/modules/<nazwa>/`), bez sieci. Kopia, której schemat
-    nie przechodzi sprawdzenia, nie dodaje kluczy (`ck update` przywraca treść przypiętą w locku)."""
+    """Module schemas from their copies in the repo (`.ck-adlc/modules/<name>/`), without network. A copy whose schema
+    does not pass the check adds no keys (`ck update` restores the content pinned in the lock)."""
     out: dict[str, dict] = {}
     base = root / MODULE_DIR
     try:
@@ -161,7 +163,7 @@ def installed_schemas(root: Path) -> dict[str, dict]:
 
 
 def schema(root: Path | None = None) -> dict[str, dict]:
-    """Schemat rdzenia i, w repo, schematy zainstalowanych modułów."""
+    """Core schema and, in a repo, the schemas of installed modules."""
     sch = core_schema()
     if root is not None:
         sch.update(installed_schemas(root))
@@ -169,11 +171,11 @@ def schema(root: Path | None = None) -> dict[str, dict]:
 
 
 def default_source(spec: dict) -> str:
-    return f"moduł {spec['module']}" if spec.get("module") else CORE
+    return f"module {spec['module']}" if spec.get("module") else CORE
 
 
 def home_dir() -> Path:
-    """Katalog osoby; `CK_HOME` zmienia go (testy, kilka profili)."""
+    """The person's directory; `CK_HOME` changes it (tests, several profiles)."""
     env = os.environ.get("CK_HOME")
     return Path(env) if env else Path.home() / ".ck-adlc"
 
@@ -183,7 +185,7 @@ def person_file() -> Path:
 
 
 def deep_merge(base: dict, over: dict) -> dict:
-    """`over` na `base`: słowniki rekurencyjnie, inne wartości (listy, napisy, liczby) zastępowane."""
+    """`over` on top of `base`: dicts recursively, other values (lists, strings, numbers) replaced."""
     out = dict(base)
     for k, v in (over or {}).items():
         out[k] = deep_merge(out[k], v) if isinstance(v, dict) and isinstance(out.get(k), dict) else v
@@ -195,9 +197,9 @@ def _is_glob(x: str) -> bool:
 
 
 def narrow(upper: list, lower: list) -> tuple[list, list]:
-    """Przecięcie list wzorców. Z `lower` zostaje wpis równy wpisowi `upper` albo nazwa bez znaków wzorca
-    pasująca do któregoś wzorca `upper`; wzorzec w `lower` mógłby objąć więcej niż `upper` (`a-*` wobec `a-?`),
-    więc przechodzi tylko dosłownie. `*` w `lower` znaczy "bez dalszego zawężania". Zwraca (wynik, odrzucone)."""
+    """Intersection of pattern lists. From `lower` we keep an entry equal to an `upper` entry or a name without pattern
+    characters that matches some `upper` pattern; a pattern in `lower` could cover more than `upper` (`a-*` vs `a-?`),
+    so it passes only literally. `*` in `lower` means "no further narrowing". Returns (result, rejected)."""
     if "*" in lower:
         return list(upper), []
     if "*" in upper:
@@ -211,7 +213,7 @@ _MISSING = object()
 
 
 def _replaces(value, part: str) -> bool:
-    """Czy wartość warstwy zastępuje obiekt nad częścią `part` czymś, co nie jest obiektem."""
+    """Whether the layer's value replaces an object above `part` with something that is not an object."""
     cur = value
     for seg in part.split("."):
         if not isinstance(cur, dict):
@@ -253,14 +255,14 @@ def unset_path(data: dict, key: str) -> bool:
     if parts[-1] not in chain[-1]:
         return False
     del chain[-1][parts[-1]]
-    for i in range(len(parts) - 2, -1, -1):          # puste słowniki po drodze też znikają
+    for i in range(len(parts) - 2, -1, -1):          # empty dicts along the way disappear too
         if not chain[i + 1]:
             del chain[i][parts[i]]
     return True
 
 
 def leaves(data: dict, known: dict, prefix: str = "") -> list[str]:
-    """Klucze warstwy w zapisie z kropkami; schematowe obiekty (`models.tiers`) są liśćmi."""
+    """The layer's keys in dotted form; schema objects (`models.tiers`) are leaves."""
     out = []
     for k, v in (data or {}).items():
         key = f"{prefix}{k}"
@@ -272,7 +274,7 @@ def leaves(data: dict, known: dict, prefix: str = "") -> list[str]:
 
 
 def object_leaves(value: dict, prefix: str = "") -> list[str]:
-    """Wszystkie liście obiektu (`{"claude": {"fast": "x"}}` → `claude.fast`)."""
+    """All leaves of an object (`{"claude": {"fast": "x"}}` → `claude.fast`)."""
     out = []
     for k, v in value.items():
         if isinstance(v, dict) and v:
@@ -286,19 +288,19 @@ def type_error(spec: dict, value) -> str | None:
     t = spec.get("type")
     if t == "list":
         if not isinstance(value, list) or not all(isinstance(x, str) for x in value):
-            return "oczekiwana lista napisów"
+            return "expected a list of strings"
         bad = [x for x in value if spec.get("items") and x not in spec["items"]]
         if bad:
-            return f"niedozwolone wartości {bad}; dozwolone: {spec['items']}"
+            return f"values not allowed {bad}; allowed: {spec['items']}"
     elif t == "string":
         if not isinstance(value, str):
-            return "oczekiwany napis"
+            return "expected a string"
         if spec.get("choices") and value not in spec["choices"]:
-            return f"niedozwolona wartość {value!r}; dozwolone: {spec['choices']}"
+            return f"value not allowed {value!r}; allowed: {spec['choices']}"
     elif t == "bool" and not isinstance(value, bool):
-        return "oczekiwane true albo false"
+        return "expected true or false"
     elif t == "object" and not isinstance(value, dict):
-        return "oczekiwany obiekt"
+        return "expected an object"
     return None
 
 
@@ -329,12 +331,12 @@ class Entry:
     value: object
     source: str
     spec: dict = field(default_factory=dict)
-    locked: bool = False                  # zablokowany przez projekt (`locked`)
-    locked_parts: list = field(default_factory=list)     # zablokowane przez projekt części obiektu
-    enforced: bool = False                # ustawiony w `enforced` organizacji
-    enforced_parts: list = field(default_factory=list)   # wymuszone części obiektu
-    bound: bool = False                   # lista `narrow` ma już granicę (nie tylko wartość domyślną)
-    floor: str | None = None              # minimum `tighten` z `enforced` organizacji
+    locked: bool = False                  # locked by the project (`locked`)
+    locked_parts: list = field(default_factory=list)     # parts of the object locked by the project
+    enforced: bool = False                # set in the organization's `enforced`
+    enforced_parts: list = field(default_factory=list)   # enforced parts of the object
+    bound: bool = False                   # the `narrow` list already has a limit (not just a default value)
+    floor: str | None = None              # `tighten` minimum from the organization's `enforced`
 
 
 @dataclass
@@ -342,7 +344,7 @@ class Layer:
     name: str
     path: Path | None
     data: dict
-    schema: dict | None = None            # tylko warstwa rdzenia: schemat z kluczami zainstalowanych modułów
+    schema: dict | None = None            # core layer only: schema with the keys of installed modules
 
 
 @dataclass
@@ -350,7 +352,7 @@ class Resolved:
     entries: dict[str, Entry]
     issues: list[Issue]
     layers: list[Layer]
-    org: dict | None = None               # {"extends", "path", "name"} gdy projekt wskazuje politykę
+    org: dict | None = None               # {"extends", "path", "name"} when the project points to a policy
 
     def value(self, key: str):
         return self.entries[key].value
@@ -375,13 +377,13 @@ def layer_files(root: Path | None) -> list[tuple[str, Path | None]]:
 def _object(path: Path) -> dict:
     data = read_json(path, {})
     if not isinstance(data, dict):
-        raise JsonError(f"{path}: oczekiwany obiekt JSON")
+        raise JsonError(f"{path}: expected a JSON object")
     return data
 
 
 def org_source(root: Path, ref) -> tuple[dict | None, dict, str | None]:
-    """Polityka dla `extends`: (treść, opis źródła, powód braku). Plik w repo (krok 1) albo `github:` (krok 2:
-    tylko kopia lokalna przypięta w `adlc.lock.json`; sieć jest wyłącznie w `ck install` i `ck update`)."""
+    """Policy for `extends`: (content, source description, reason if missing). A file in the repo (step 1) or `github:`
+    (step 2: only the local copy pinned in `adlc.lock.json`; network only in `ck install` and `ck update`)."""
     from ck import orgsource
 
     info = {"extends": ref, "path": None, "name": None}
@@ -393,40 +395,40 @@ def org_source(root: Path, ref) -> tuple[dict | None, dict, str | None]:
         info.update(source="github", repo=f"{remote.owner}/{remote.repo}", ref=remote.ref, floating=remote.floating)
         pin = orgsource.pin_of(read_json(root / orgsource.LOCK_FILE, {}), ref)
         if pin is None:
-            return None, info, f"extends: polityka {ref} nie jest jeszcze pobrana; uruchom ck update"
+            return None, info, f"extends: policy {ref} has not been fetched yet; run ck update"
         info.update(commit=pin.get("commit"), sha256=pin["sha256"])
         data = orgsource.cached(pin["sha256"])
         if data is None:
-            return None, info, (f"extends: brak lokalnej kopii polityki {ref} @ {str(pin.get('commit'))[:12]}; "
-                                "uruchom ck install (pobierze przypiętą wersję)")
+            return None, info, (f"extends: no local copy of policy {ref} @ {str(pin.get('commit'))[:12]}; "
+                                "run ck install (it fetches the pinned version)")
         try:
             policy = json.loads(data.decode("utf-8-sig"))
         except (UnicodeDecodeError, ValueError) as e:
-            raise JsonError(f"kopia polityki {ref}: niepoprawny JSON ({e})") from None
+            raise JsonError(f"copy of policy {ref}: invalid JSON ({e})") from None
     elif isinstance(ref, str) and ref.startswith(("git:", "http:", "https:")):
-        return None, info, (f"extends: źródło {ref.split(':', 1)[0]}: nieobsługiwane; użyj pliku w repo "
-                            "(./adlc.org.json) albo github:<właściciel>/<repo>/<plik>@<wersja>")
+        return None, info, (f"extends: source {ref.split(':', 1)[0]}: not supported; use a file in the repo "
+                            "(./adlc.org.json) or github:<owner>/<repo>/<file>@<version>")
     elif not isinstance(ref, str) or not ref.strip():
-        return None, info, "extends: oczekiwana ścieżka do pliku polityki organizacji"
+        return None, info, "extends: expected a path to the organization's policy file"
     else:
         path = (root / ref).resolve()
         try:
             info["path"] = path.relative_to(root.resolve()).as_posix()
         except ValueError:
-            return None, info, f"extends: {ref} wskazuje poza repozytorium; plik polityki musi być w repo"
+            return None, info, f"extends: {ref} points outside the repository; the policy file must be in the repo"
         if not path.is_file():
-            return None, info, f"extends: brak pliku polityki organizacji {ref}"
+            return None, info, f"extends: no organization policy file {ref}"
         info["source"] = "repo"
         policy = _object(path)
     if not isinstance(policy, dict):
-        raise JsonError(f"polityka {ref}: oczekiwany obiekt JSON")
+        raise JsonError(f"policy {ref}: expected a JSON object")
     info["name"] = policy.get("name")
     return policy, info, None
 
 
 def load_layers(root: Path | None) -> tuple[list[Layer], list[Issue], dict | None]:
-    """Warstwy od najsłabszej, problemy z ich wczytaniem i opis polityki organizacji.
-    Brakujący plik warstwy to pusta warstwa; uszkodzony to JsonError."""
+    """Layers from the weakest, problems with loading them and a description of the organization's policy.
+    A missing layer file is an empty layer; a damaged one is a JsonError."""
     sch = schema(root)
     core: dict = {}
     for k, spec in sch.items():
@@ -442,20 +444,20 @@ def load_layers(root: Path | None) -> tuple[list[Layer], list[Issue], dict | Non
             lock = read_json(root / orgsource.LOCK_FILE, {})
         except JsonError as e:
             lock = {}
-            issues.append(Issue("adlc.lock.json", PROJECT, "org", str(e) if "konflikt" in str(e) else
-                                f"{e}; popraw plik albo przywróć go z gita (git checkout -- adlc.lock.json)"))
+            issues.append(Issue("adlc.lock.json", PROJECT, "org", str(e) if "conflict" in str(e) else
+                                f"{e}; fix the file or restore it from git (git checkout -- adlc.lock.json)"))
         lock = lock if isinstance(lock, dict) else {}
         why = orgsource.detached(project.get("extends"), lock)
         pin = lock.get("org") if isinstance(lock.get("org"), dict) else None
         if why:
             issues.append(Issue("extends", PROJECT, "org-detached", why))
-            # Obowiązuje nadal przypięta polityka: lokalna zmiana extends niczego nie luzuje.
+            # The pinned policy still applies: a local change of extends loosens nothing.
             project = {**project, "extends": pin["extends"]}
         elif (pin and orgsource.is_remote(pin.get("extends")) and project.get("extends") != pin["extends"]
               and orgsource.is_remote(project.get("extends"))):
             issues.append(Issue("extends", PROJECT, "org-pending",
-                                f"extends zmienione na {project['extends']}; do ck update (uruchom je) obowiązuje przypięta "
-                                f"polityka {pin['extends']}"))
+                                f"extends changed to {project['extends']}; until ck update (run it) the pinned "
+                                f"policy {pin['extends']} applies"))
             project = {**project, "extends": pin["extends"]}
     if root is not None and "extends" in project:
         ref = project["extends"]
@@ -466,14 +468,14 @@ def load_layers(root: Path | None) -> tuple[list[Layer], list[Issue], dict | Non
         else:
             if org.get("floating"):
                 issues.append(Issue("extends", PROJECT, "org-floating",
-                                    "wersja polityki nieprzypięta (gałąź albo brak @wersja); zalecany tag albo SHA"))
+                                    "policy version not pinned (branch or no @version); a tag or SHA is recommended"))
             for k in policy:
                 if k not in ORG_KEYS:
-                    issues.append(Issue(k, ORG, "unknown", f"nieznana sekcja pliku polityki; znane: {', '.join(ORG_KEYS)}"))
+                    issues.append(Issue(k, ORG, "unknown", f"unknown policy section; known: {', '.join(ORG_KEYS)}"))
             for name, section in ((ORG, "defaults"), (ORG_ENFORCED, "enforced")):
                 data = policy.get(section) or {}
                 if not isinstance(data, dict):
-                    issues.append(Issue(section, ORG, "type", "oczekiwany obiekt"))
+                    issues.append(Issue(section, ORG, "type", "expected an object"))
                     data = {}
                 layers.append(Layer(name, path, data))
     for name, path, data in files:
@@ -491,17 +493,17 @@ def resolve(layers: list[Layer], sch: dict | None = None, issues: list[Issue] | 
     entries = {k: Entry(copy.deepcopy(spec["default"]), default_source(spec), spec, is_locked(k, locked),
                         locked_parts(k, spec, locked)) for k, spec in sch.items()}
     for item in locked:
-        # Literówka w `locked` niczego nie blokuje: wpis musi wskazywać klucz, jego grupę albo część obiektu.
+        # A typo in `locked` locks nothing: an entry must point to a key, its group or a part of an object.
         if not isinstance(item, str) or not any(k == item or k.startswith(item + ".") or
                                                 (item.startswith(k + ".") and sch[k].get("type") == "object")
                                                 for k in sch):
-            issues.append(Issue("locked", PROJECT, "unknown", f"{item!r} nie wskazuje żadnego klucza; nic nie blokuje"))
+            issues.append(Issue("locked", PROJECT, "unknown", f"{item!r} does not match any key; it locks nothing"))
     for lay in layers[1:]:
         name, data = lay.name, lay.data
         meta = {"extends"} if name == PROJECT else set()
         for key in leaves({k: v for k, v in data.items() if k not in meta}, sch):
             if key == "extends" or key.startswith("extends."):
-                issues.append(Issue("extends", name, "unknown", f"extends działa tylko w {PROJECT_FILE}"))
+                issues.append(Issue("extends", name, "unknown", f"extends works only in {PROJECT_FILE}"))
                 continue
             if key not in sch:
                 issues.append(Issue(key, name, "unknown", _unknown(key, sch, layers)))
@@ -510,7 +512,7 @@ def resolve(layers: list[Layer], sch: dict | None = None, issues: list[Issue] | 
             if value is _MISSING and key in data:
                 nested: dict = {}
                 set_path(nested, key, data[key])
-                issues.append(Issue(key, name, "type", "nazwa z kropkami nie jest ścieżką; zapisz klucz jako obiekty: "
+                issues.append(Issue(key, name, "type", "a dotted name is not a path; write the key as objects: "
                                     + json.dumps(nested, ensure_ascii=False)))
                 continue
             _apply(entries[key], sch[key], key, name, value, issues)
@@ -518,42 +520,42 @@ def resolve(layers: list[Layer], sch: dict | None = None, issues: list[Issue] | 
 
 
 def _unknown(key: str, sch: dict, layers: list[Layer]) -> str:
-    """Komunikat dla klucza spoza schematu; klucz w przestrzeni modułu mówi, czego brakuje."""
+    """Message for a key outside the schema; a key in a module's namespace says what is missing."""
     name = "module-" + key.split(".", 1)[0]
     known = sorted(k for k, s in sch.items() if s.get("module") == name)
     if known:
-        return f"moduł {name} nie ma takiego ustawienia (pomijam); jego klucze: {', '.join(known)}"
+        return f"module {name} has no such setting (skipped); its keys: {', '.join(known)}"
     wanted = {x for lay in layers for k in ("modules.enabled", "modules.required")
               for x in (get_path(lay.data, k) if isinstance(get_path(lay.data, k), list) else [])}
     if name in wanted:
-        return (f"ustawienie modułu {name}, którego nie ma w repo albo który nie deklaruje ustawień (pomijam); "
-                "uruchom ck update")
-    return "nieznany klucz (pomijam)"
+        return (f"setting of module {name}, which is not in the repo or does not declare settings (skipped); "
+                "run ck update")
+    return "unknown key (skipped)"
 
 
 def _apply(entry: Entry, spec: dict, key: str, name: str, value, issues: list[Issue]) -> None:
-    """Jedna wartość jednej warstwy na bieżący stan klucza."""
+    """One value of one layer applied to the current state of the key."""
     person = name in PERSON_LAYERS
     below_org = name in (PROJECT, *PERSON_LAYERS)
-    org_says = "ustawione przez organizację (enforced w pliku polityki)"
+    org_says = "set by the organization (enforced in the policy file)"
     err = type_error(spec, value)
     if err:
         issues.append(Issue(key, name, "type", err))
         return
     if spec.get("fixed"):
         if value != entry.value:
-            issues.append(Issue(key, name, "fixed", "klucz stały rdzenia (minimum bezpieczeństwa), "
-                                                     "żadna warstwa go nie zmienia"))
+            issues.append(Issue(key, name, "fixed", "fixed core key (security minimum), "
+                                                     "no layer changes it"))
         return
     if spec.get("projectOnly") and person:
-        issues.append(Issue(key, name, "projectOnly", f"ten klucz ustawia tylko projekt ({PROJECT_FILE})"))
+        issues.append(Issue(key, name, "projectOnly", f"only the project sets this key ({PROJECT_FILE})"))
         return
     if name in (ORG, ORG_ENFORCED) and key == "locked":
-        issues.append(Issue(key, name, "org", "organizacja blokuje klucze przez sekcję enforced, nie przez locked"))
+        issues.append(Issue(key, name, "org", "the organization locks keys through the enforced section, not locked"))
         return
     if person and entry.locked:
         if value != entry.value:
-            issues.append(Issue(key, name, "locked", "klucz zablokowany przez projekt (locked)"))
+            issues.append(Issue(key, name, "locked", "key locked by the project (locked)"))
         return
 
     if name == ORG_ENFORCED:
@@ -576,20 +578,20 @@ def _apply(entry: Entry, spec: dict, key: str, name: str, value, issues: list[Is
             kept, dropped = narrow(entry.value, value)
             if dropped:
                 kind = "enforced" if entry.enforced and not person else "narrow"
-                issues.append(Issue(key, name, kind, f"lista może się tylko zwężać; poza listą wyższej warstwy "
+                issues.append(Issue(key, name, kind, f"the list can only be narrowed; outside the higher layer's list "
                                                      f"({entry.source}): {dropped}"))
             entry.value, entry.source = kept, name
         else:
             entry.value, entry.source = list(value), name
-            entry.bound = name != ORG               # `defaults` organizacji to tylko wartość domyślna
+            entry.bound = name != ORG               # the organization's `defaults` are only a default value
         return
     if spec.get("tighten"):
         order = spec["choices"]
         base = entry.value if person else entry.floor
         if base is not None and order.index(value) < order.index(base):
-            kind, why = ("enforced", f"minimum organizacji to {base!r}") if base == entry.floor and entry.enforced \
-                else ("tighten", f"osoba może tylko zaostrzyć (teraz {base!r})")
-            issues.append(Issue(key, name, kind, f"{why}; dozwolone: {order[order.index(base):]}"))
+            kind, why = ("enforced", f"organization minimum is {base!r}") if base == entry.floor and entry.enforced \
+                else ("tighten", f"a person can only tighten (now {base!r})")
+            issues.append(Issue(key, name, kind, f"{why}; allowed: {order[order.index(base):]}"))
             return
         entry.value, entry.source = value, name
         return
@@ -603,14 +605,14 @@ def _apply(entry: Entry, spec: dict, key: str, name: str, value, issues: list[Is
         guarded += [(p, "locked") for p in entry.locked_parts] if person else []
         for part, kind in guarded:
             if _replaces(value, part):
-                # Napis albo null zamiast obiektu nad zablokowaną częścią zastąpiłby ją razem z całym poddrzewem.
+                # A string or null instead of an object above a locked part would replace it with its whole subtree.
                 issues.append(Issue(f"{key}.{part}", name, kind, org_says if kind == "enforced"
-                                    else "część klucza zablokowana przez projekt (locked)"))
+                                    else "part of the key locked by the project (locked)"))
                 return
             new = get_path(value, part)
             if new is not _MISSING and new != get_path(entry.value, part):
                 issues.append(Issue(f"{key}.{part}", name, kind, org_says if kind == "enforced"
-                                    else "część klucza zablokowana przez projekt (locked)"))
+                                    else "part of the key locked by the project (locked)"))
                 unset_path(value, part)
         entry.value, entry.source = deep_merge(entry.value, value), name
         return
@@ -627,7 +629,7 @@ def load(root: Path | None) -> Resolved:
 
 
 def parse_value(spec: dict, raw: str):
-    """Wartość z linii poleceń: JSON, a gdy się nie da, napis; dla list także `a,b,c`."""
+    """A value from the command line: JSON, and if that fails, a string; for a list also `a,b,c`."""
     try:
         value = json.loads(raw)
     except ValueError:
@@ -640,14 +642,14 @@ def parse_value(spec: dict, raw: str):
 
 
 class ConfigError(Exception):
-    """Zapis ustawienia odrzucony; komunikat wyjaśnia dlaczego."""
+    """Saving a setting was refused; the message explains why."""
 
 
 def target_path(root: Path | None, layer: str) -> Path:
     if layer == PERSON:
         return person_file()
     if root is None:
-        raise ConfigError("to nie jest repozytorium git; warstwy projektu i osoby w repo wymagają repo")
+        raise ConfigError("this is not a git repository; the project and person (repo) layers need a repo")
     return root / (PROJECT_FILE if layer == PROJECT else ME_FILE)
 
 
@@ -657,18 +659,18 @@ def _unknown_error(root: Path | None, key: str, sch: dict) -> ConfigError:
     except JsonError:
         layers = []
     why = _unknown(key, sch, layers)
-    if why.startswith("nieznany"):
-        return ConfigError(f"nieznany klucz {key!r}; znane: {', '.join(sch)}")
-    return ConfigError(f"{key}: {why.replace(' (pomijam)', '')}")
+    if why.startswith("unknown"):
+        return ConfigError(f"unknown key {key!r}; known: {', '.join(sch)}")
+    return ConfigError(f"{key}: {why.replace(' (skipped)', '')}")
 
 
 def trial(root: Path | None, layer: str, key: str, value) -> Resolved:
-    """Ustawienia po próbnym zapisie `key = value` w warstwie `layer`; naruszenie reguł tej warstwy to ConfigError."""
+    """Settings after a trial write of `key = value` in layer `layer`; breaking that layer's rules is a ConfigError."""
     sch = schema(root)
     if key not in sch:
         raise _unknown_error(root, key, sch)
     if sch[key].get("fixed"):
-        raise ConfigError(f"{key} to klucz stały rdzenia (minimum bezpieczeństwa); nie ma wyłącznika")
+        raise ConfigError(f"{key} is a fixed core key (security minimum); it has no off switch")
     layers, load_issues, org = load_layers(root)
     sch = layers[0].schema or sch
     trial_layers = copy.deepcopy(layers)
@@ -682,8 +684,8 @@ def trial(root: Path | None, layer: str, key: str, value) -> Resolved:
 
 
 def set_value(root: Path | None, key: str, raw: str, layer: str) -> Path:
-    """Zapis do warstwy po próbnym scaleniu: te same reguły co przy odczycie, więc `set` odrzuca dokładnie to,
-    co `ck config` i `ck info` zgłosiłyby jako naruszenie albo pominięcie."""
+    """Writes to a layer after a trial merge: the same rules as on read, so `set` refuses exactly what
+    `ck config` and `ck info` would report as a violation or skip."""
     sch = schema(root)
     if key not in sch:
         raise _unknown_error(root, key, sch)

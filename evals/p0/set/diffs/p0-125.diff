@@ -1,4 +1,4 @@
-Opis zmiany: fix(config): org policy that cannot be loaded never loosens the guard
+Change description: fix(config): org policy that cannot be loaded never loosens the guard
 
 --- a/src/ck/config.py
 +++ b/src/ck/config.py

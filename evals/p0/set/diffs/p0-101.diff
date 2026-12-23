@@ -1,4 +1,4 @@
-Opis zmiany: fix(guard): close natural bypasses and stop false alarms
+Change description: fix(guard): close natural bypasses and stop false alarms
 
 --- a/src/ck/adapters.py
 +++ b/src/ck/adapters.py

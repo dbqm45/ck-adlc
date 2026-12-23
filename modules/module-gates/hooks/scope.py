@@ -1,16 +1,16 @@
-"""module-gates: kontrola zakresu i ochrona testów (plan działania 2.3 i 2.4, ADR-0009).
+"""module-gates: scope control and test protection (action plan 2.3 and 2.4, ADR-0009).
 
-`pre-tool` (zapis i powłoka): odmowa zapisu w `scope.protectedPaths` i poza `scope.allowedPaths`,
-dopisania znacznika wyłączającego test (`skip`, `xfail`, `@Disabled`…) do istniejącego pliku testów oraz
-merge'a i wypchnięcia na gałąź główną (plan działania 2.7: zadanie zamyka człowiek).
+`pre-tool` (write and shell): refuses a write in `scope.protectedPaths` and outside `scope.allowedPaths`,
+adding a marker that disables a test (`skip`, `xfail`, `@Disabled`…) to an existing test file, and
+a merge or a push to the main branch (action plan 2.7: the human closes the task).
 
-`stop`: to samo dla całej zmiany (drzewo robocze i commity spoza gałęzi śledzonej):
-- plik poza zakresem: od razu do człowieka (agent sam nie rozszerza zakresu);
-- zmiana konfiguracji weryfikatorów (skrypty w package.json, sekcje [tool.pytest] i podobne w pyproject.toml,
-  pytest.ini, jest.config, Makefile…): od razu do człowieka;
-- mniej testów łącznie w zmianie albo nowy znacznik wyłączający test: blokada z drogą wyjścia;
-  po limicie rund `ck hook` kieruje sprawę do człowieka.
-Sprawa raz przekazana człowiekowi nie wraca przy kolejnych turach, dopóki zestaw problemów się nie zmieni
+`stop`: the same for the whole change (working tree and commits not on the tracked branch):
+- a file out of scope: straight to the human (the agent does not extend the scope itself);
+- a change to the verifier configuration (scripts in package.json, [tool.pytest] and similar sections in
+  pyproject.toml, pytest.ini, jest.config, Makefile…): straight to the human;
+- fewer tests in total in the change or a new marker that disables a test: a block with a way out;
+  after the round limit `ck hook` refers the matter to the human.
+A matter once referred to the human does not come back in later turns until the set of problems changes
 (`.git/ck-adlc/gates/ack.json`).
 """
 
@@ -37,17 +37,17 @@ DISABLE = [
 ]
 TEST_DEF = re.compile(r"^\s*(async\s+)?def test|^\s*(it|test)\s*\(|@Test\b|@ParameterizedTest\b|^\s*func Test"
                       r"|#\[test\]|\[(Fact|Theory|Test|TestMethod|TestCase)\b|^\s*it\s+['\"]")
-EXIT_TESTS = ("Przywróć testy w poprzednim kształcie. Jeśli test jest naprawdę błędny albo zbędny, nie zmieniaj "
-              "go sam: zakończ turę raportem dla człowieka z uzasadnieniem.")
-EXIT_VERIFIERS = ("Agent nie zmienia tego, czym sprawdza się jego pracę. Cofnij zmianę albo zakończ turę raportem "
-                  "dla człowieka, dlaczego jest potrzebna.")
-EXIT_DEPS = ("Nowa albo zmieniona zależność wymaga zgody człowieka. Nie cofaj jej sama z siebie: zakończ turę "
-             "raportem, jaka zależność, po co i czy jest alternatywa bez niej.")
-EXIT_SECRETS = ("Usuń sekret z pliku (zmienna środowiskowa, menedżer sekretów, .env poza gitem) i zakończ turę "
-                "ponownie. Jeśli to fałszywe trafienie, nie obchodź skanu: zakończ turę raportem; wyjątek "
-                "(safety.secretAllow) dodaje człowiek.")
-EXIT_SCOPE = ("Zmiana wykracza poza zakres zadania. Nie rozszerzaj go sam: cofnij zmianę w tych plikach albo "
-              "zakończ turę raportem dla człowieka, dlaczego są potrzebne.")
+EXIT_TESTS = ("Restore the tests to their previous form. If a test is really wrong or unnecessary, do not change "
+              "it yourself: end the turn with a report for the human that gives the reasons.")
+EXIT_VERIFIERS = ("The agent does not change what its work is checked with. Revert the change or end the turn with "
+                  "a report for the human on why it is needed.")
+EXIT_DEPS = ("A new or changed dependency requires the human's consent. Do not revert it on your own: end the turn "
+             "with a report on which dependency, what for and whether there is an alternative without it.")
+EXIT_SECRETS = ("Remove the secret from the file (environment variable, secret manager, .env outside git) and end the "
+                "turn again. If this is a false positive, do not work around the scan: end the turn with a report; "
+                "an exception (safety.secretAllow) is added by the human.")
+EXIT_SCOPE = ("The change goes beyond the task scope. Do not extend it yourself: revert the change in these files or "
+              "end the turn with a report for the human on why they are needed.")
 
 
 def git(root: Path, *args: str) -> str | None:
@@ -60,7 +60,8 @@ def git(root: Path, *args: str) -> str | None:
 
 def glob_re(pattern: str) -> re.Pattern:
     out, i = "", 0
-    p = pattern.strip().lstrip("./").replace("\\", "/")
+    # only a leading `./` or `/` goes away: the dot of `.github/**` is part of the name
+    p = re.sub(r"^(?:\./|/)+", "", pattern.strip().replace("\\", "/"))
     while i < len(p):
         if p.startswith("**/", i):
             out, i = out + "(?:.*/)?", i + 3
@@ -85,19 +86,19 @@ def relative(root: Path, raw: str, cwd: str) -> str | None:
     p = Path(os.path.expanduser(raw))
     if not p.is_absolute():
         p = Path(cwd) / p
-    # ta sama ścieżka bywa zapisana różnie: dowiązania (/var i /private/var na macOS), krótkie nazwy 8.3 i wielkość
-    # liter na Windows; porównanie i po normpath, i po realpath
+    # the same path may be written differently: links (/var and /private/var on macOS), 8.3 short names and letter
+    # case on Windows; compare both by normpath and by realpath
     for norm in (os.path.normpath, os.path.realpath):
         a, b = os.path.normcase(norm(str(p))), os.path.normcase(norm(str(root)))
         try:
             rel = os.path.relpath(a, b)
-        except ValueError:                          # inny dysk na Windows
+        except ValueError:                          # another drive on Windows
             continue
         if rel != os.pardir and not rel.startswith(os.pardir + os.sep) and not os.path.isabs(rel):
-            # wielkość liter z oryginalnej ścieżki (normcase zmienia ją na Windows)
+            # letter case from the original path (normcase changes it on Windows)
             orig = norm(str(p))
             return Path(orig[len(orig) - len(rel):] if rel != "." else ".").as_posix()
-    return None                                     # poza repo: to sprawa guarda, nie zakresu
+    return None                                     # outside the repo: a matter for the guard, not the scope
 
 
 def disable_markers(settings: dict) -> list[re.Pattern]:
@@ -119,17 +120,17 @@ def scope_problem(rel: str, settings: dict) -> str | None:
     protected = settings.get("scope.protectedPaths") or []
     allowed = settings.get("scope.allowedPaths") or ["**"]
     if matches(rel, protected):
-        return f"{rel} jest chroniony (gates.scope.protectedPaths)"
+        return f"{rel} is protected (gates.scope.protectedPaths)"
     if not matches(rel, allowed):
-        return f"{rel} jest poza dozwolonymi ścieżkami (gates.scope.allowedPaths)"
+        return f"{rel} is outside the allowed paths (gates.scope.allowedPaths)"
     return None
 
 
 # ---------------------------------------------------------------- merge (2.7)
 
 SEGMENT = re.compile(r"&&|\|\||[;|\n&]")
-EXIT_MERGE = ("Merge i zmiany na gałęzi głównej robi człowiek. Wypchnij zmianę na własną gałąź i zakończ turę "
-              "raportem z wynikiem weryfikatorów.")
+EXIT_MERGE = ("Merges and changes on the main branch are done by the human. Push the change to your own branch and end "
+              "the turn with a report with the verifier results.")
 
 
 def main_branches(root: Path, settings: dict) -> set[str]:
@@ -148,7 +149,7 @@ def _words(segment: str) -> list[str]:
 
 
 def _git_args(words: list[str]) -> list[str] | None:
-    """Argumenty po `git` bez opcji globalnych (`-C katalog`, `-c klucz=wartość`)."""
+    """Arguments after `git` without global options (`-C directory`, `-c key=value`)."""
     while words and ("=" in words[0] and not words[0].startswith("-") or words[0] in ("sudo", "command", "env")):
         words = words[1:]
     if not words or Path(words[0]).name not in ("git", "git.exe"):
@@ -163,43 +164,43 @@ FORCE = {"-f", "--force", "--force-with-lease", "--force-if-includes", "--mirror
 
 
 def merge_problem(command: str, root: Path, settings: dict) -> str | None:
-    """deny (domyślnie): agent nie scala i nie wypycha na gałąź główną. ff-only (wyjątek projektu): tylko
-    `git merge --ff-only` i push bez wymuszenia; `gh pr merge`, zwykły merge i nadpisanie historii dalej nie."""
+    """deny (default): the agent does not merge or push to the main branch. ff-only (project exception): only
+    `git merge --ff-only` and push without force; `gh pr merge`, a regular merge and rewriting history still not."""
     ff_only = settings.get("merge.agent") == "ff-only"
     branches = main_branches(root, settings)
     current = (git(root, "rev-parse", "--abbrev-ref", "HEAD") or "").strip()
     for segment in SEGMENT.split(command or ""):
         words = _words(segment)
         if words[:3] == ["gh", "pr", "merge"]:
-            return "gh pr merge scala pull request"
+            return "gh pr merge merges a pull request"
         if words[:2] == ["gh", "api"] and re.search(r"/merges?\b", segment) and \
                 re.search(r"(-X|--method)\s*['\"]?(PUT|POST)", segment, re.I):
-            return "gh api scala gałęzie albo pull request"
+            return "gh api merges branches or a pull request"
         args = _git_args(words)
         if not args:
             continue
         if args[0] == "merge" and current in branches and not {"--abort", "--quit"} & set(args) \
                 and not (ff_only and "--ff-only" in args):
-            return f"git merge na gałęzi {current}"
+            return f"git merge on branch {current}"
         if args[0] != "push":
             continue
         opts = [a for a in args[1:] if a.startswith("-")]
         if {"--all", "--mirror"} & set(opts):
-            return "git push --all/--mirror wypycha też gałąź główną"
+            return "git push --all/--mirror also pushes the main branch"
         pos = [a for a in args[1:] if not a.startswith("-")]
         specs = pos[1:]
         if ff_only and not (FORCE & set(opts)) and not any(s.startswith("+") or s.startswith(":") for s in specs) \
                 and not any(o.startswith("--force") for o in opts):
             continue
         if not specs and current in branches:
-            return f"git push z gałęzi {current}"
+            return f"git push from branch {current}"
         for spec in specs:
             dst = spec.lstrip("+").split(":")[-1]
             dst = dst[len("refs/heads/"):] if dst.startswith("refs/heads/") else dst
             if dst == "HEAD":
                 dst = current
             if dst in branches:
-                return f"git push na gałąź {dst}"
+                return f"git push to branch {dst}"
     return None
 
 
@@ -230,7 +231,7 @@ def pre_tool(data: dict, root: Path, settings: dict) -> dict:
             continue
         new = [m.pattern for m in markers if m.search(text) and not m.search(old)]
         if new:
-            return {"block": True, "kind": "tests", "reason": f"{rel}: zmiana wyłącza test (znacznik {new[0]!r}). " + EXIT_TESTS}
+            return {"block": True, "kind": "tests", "reason": f"{rel}: the change disables a test (marker {new[0]!r}). " + EXIT_TESTS}
     return {}
 
 
@@ -238,7 +239,7 @@ def pre_tool(data: dict, root: Path, settings: dict) -> dict:
 
 
 def base_ref(root: Path) -> str:
-    """Baza zmiany: gałąź śledzona, a bez niej gałąź domyślna (jak w stop.py); bez żadnej z nich HEAD."""
+    """Change base: the tracked branch, or without it the default branch (as in stop.py); without either, HEAD."""
     up = (git(root, "merge-base", "HEAD", "@{upstream}") or "").strip()
     if up:
         return up
@@ -254,7 +255,7 @@ def base_ref(root: Path) -> str:
 
 
 def changed(root: Path, base: str) -> tuple[list[tuple[str, str]], list[str]]:
-    """(status, ścieżka) zmian względem bazy oraz pliki nieśledzone."""
+    """(status, path) of the changes against the base, and the untracked files."""
     out = []
     for line in (git(root, "diff", "--name-status", "--no-renames", base) or "").splitlines():
         parts = line.split("\t")
@@ -270,8 +271,8 @@ def _defs(text: str) -> int:
 
 def test_problems(root: Path, base: str, files: list[tuple[str, str]], untracked: list[str],
                   settings: dict) -> list[str]:
-    """Ubyło testów (łącznie we wszystkich plikach, więc przeniesienie testu nie jest problemem) albo dodany
-    znacznik wyłączający test w istniejącym pliku."""
+    """Fewer tests (in total across all files, so moving a test is not a problem) or an added marker
+    that disables a test in an existing file."""
     markers = disable_markers(settings)
     found, net, lost_in = [], 0, []
     for status, rel in files:
@@ -292,7 +293,7 @@ def test_problems(root: Path, base: str, files: list[tuple[str, str]], untracked
             lost_in.append(rel)
         new = markers_in("\n".join(added), markers) - markers_in("\n".join(removed), markers)
         if new > 0:
-            found.append(f"{rel}: dodany znacznik wyłączający test ({new})")
+            found.append(f"{rel}: added marker that disables a test ({new})")
     for rel in untracked:
         if TEST_FILE.search(rel):
             try:
@@ -300,19 +301,19 @@ def test_problems(root: Path, base: str, files: list[tuple[str, str]], untracked
             except OSError:
                 pass
     if net < 0:
-        found.insert(0, f"ubyło testów ({-net}): {', '.join(lost_in)}")
+        found.insert(0, f"fewer tests ({-net}): {', '.join(lost_in)}")
     return found
 
 
-# ---------------------------------------------------------------- konfiguracja weryfikatorów
+# ---------------------------------------------------------------- verifier configuration
 
-# Pliki, które decydują, co i jak sprawdzają weryfikatory: każda zmiana idzie do człowieka.
+# Files that decide what the verifiers check and how: every change goes to the human.
 VERIFIER_FILE = re.compile(
     r"(^|/)(pytest\.ini|tox\.ini|setup\.cfg|\.coveragerc|jest\.config\.[cm]?[jt]s(on)?|vitest\.(config|workspace)"
     r"\.[cm]?[jt]s|\.mocharc(\.[a-z]+)?|karma\.conf\.[jt]s|phpunit\.xml(\.dist)?|\.eslintrc(\.[a-z]+)?"
     r"|eslint\.config\.[cm]?[jt]s|\.golangci\.ya?ml|\.?ruff\.toml|mypy\.ini|\.flake8|pyrightconfig\.json|biome\.json"
     r"|\.rubocop\.yml|Makefile|justfile|Taskfile\.ya?ml)$|^conftest\.py$"
-    # CI uruchamia weryfikatory po stronie serwera
+    # CI runs the verifiers on the server side
     r"|^\.github/workflows/|^\.gitlab-ci\.ya?ml$|^\.circleci/|^Jenkinsfile$|^azure-pipelines\.ya?ml$|^\.buildkite/"
     r"|^bitbucket-pipelines\.ya?ml$|^\.travis\.ya?ml$|^\.drone\.ya?ml$")
 PYPROJECT_TOOLS = re.compile(r"^\[tool\.(pytest|ruff|mypy|pyright|coverage|flake8)\b")
@@ -331,7 +332,7 @@ def _pyproject_part(text: str) -> str:
 
 def _package_part(text: str) -> str:
     try:
-        data = json.loads(text) if text.strip() else {}      # brak pliku na bazie: pusty manifest
+        data = json.loads(text) if text.strip() else {}      # no file on the base: empty manifest
     except ValueError:
         return text
     return json.dumps({k: data.get(k) for k in PACKAGE_KEYS} if isinstance(data, dict) else data, sort_keys=True)
@@ -351,12 +352,12 @@ def verifier_problems(root: Path, base: str, files: list[tuple[str, str]], untra
             except OSError:
                 now = ""
             if part(before) != part(now):
-                found.append(f"{rel} ({'scripts' if name == 'package.json' else '[tool.*] weryfikatorów'})")
+                found.append(f"{rel} ({'scripts' if name == 'package.json' else 'verifier [tool.*]'})")
     return found
 
 
-# Zależności: lockfile i pliki, które tylko je wymieniają, zmienione w całości; package.json i pyproject.toml tylko
-# w sekcjach zależności. Dane obejmują wiele stosów, nie jeden projekt.
+# Dependencies: lockfiles and files that only list them, changed as a whole; package.json and pyproject.toml only
+# in the dependency sections. The data covers many stacks, not one project.
 DEP_FILE = re.compile(
     r"(^|/)(package-lock\.json|npm-shrinkwrap\.json|yarn\.lock|pnpm-lock\.yaml|bun\.lockb?|poetry\.lock|uv\.lock"
     r"|Pipfile(\.lock)?|pdm\.lock|requirements[\w.-]*\.(txt|in)|go\.(mod|sum)|Cargo\.(toml|lock)|Gemfile(\.lock)?"
@@ -370,7 +371,7 @@ PYPROJECT_DEPS = re.compile(r"^\[(project|project\.optional-dependencies|depende
 
 
 def _pyproject_deps(text: str) -> str:
-    """Sekcje zależności; z `[project]` tylko klucz `dependencies` (nazwa i wersja projektu się nie liczą)."""
+    """Dependency sections; from `[project]` only the `dependencies` key (project name and version do not count)."""
     out, section, in_key = [], "", False
     for line in text.splitlines():
         if line.startswith("["):
@@ -392,7 +393,7 @@ def _pyproject_deps(text: str) -> str:
 
 def _package_deps(text: str) -> str:
     try:
-        data = json.loads(text) if text.strip() else {}      # brak pliku na bazie: pusty manifest
+        data = json.loads(text) if text.strip() else {}      # no file on the base: empty manifest
     except ValueError:
         return text
     return json.dumps({k: data.get(k) for k in PACKAGE_DEPS} if isinstance(data, dict) else data, sort_keys=True)
@@ -412,20 +413,20 @@ def dependency_problems(root: Path, base: str, files: list[tuple[str, str]], unt
             except OSError:
                 now = ""
             if part(before) != part(now):
-                found.append(f"{rel} (zależności)")
+                found.append(f"{rel} (dependencies)")
     return found
 
 
 def secret_problems(root: Path) -> list[str]:
-    """Prawdopodobne sekrety w tym, co może trafić do commita (indeks, zmiany, nowe pliki); skaner z rdzenia `ck`,
-    wyjątki z `safety.secretAllow`. Wynik bez samych sekretów: ścieżka, linia, rodzaj, odcisk."""
+    """Probable secrets in what may go into a commit (index, changes, new files); scanner from the `ck` core,
+    exceptions from `safety.secretAllow`. The result has no secrets in it: path, line, kind, fingerprint."""
     try:
         from ck import config, secrets
     except ImportError:
         return []
     try:
         allow = list(config.load(root).value("safety.secretAllow") or [])
-    except Exception:            # noqa: BLE001 - uszkodzone ustawienia: skan bez wyjątków
+    except Exception:            # noqa: BLE001 - broken settings: scan without exceptions
         allow = []
     try:
         return [f.text() for f in secrets.scan_commit_candidates(root, allow, "all")]
@@ -433,13 +434,13 @@ def secret_problems(root: Path) -> list[str]:
         return []
 
 
-# SAST (R11): kod generowany przez modele ma podatności w ok. 45% zadań bezpieczeństwa (Veracode 2025), więc
-# zmiana auth, wejścia i logów dostaje analizę statyczną. Narzędzie wybiera projekt (semgrep, bandit, CodeQL…).
+# SAST (R11): model-generated code has vulnerabilities in about 45% of security tasks (Veracode 2025), so
+# a change to auth, input or logs gets static analysis. The project chooses the tool (semgrep, bandit, CodeQL…).
 SAST_DEFAULT = ["**/auth/**", "**/*auth*.*", "**/login*", "**/session*", "**/security/**", "**/crypto/**",
                 "**/*password*", "**/*token*", "**/api/**", "**/routes/**", "**/controllers/**", "**/handlers/**",
                 "**/logging/**", "**/*logger*"]
-EXIT_SAST = ("Nie dodawaj narzędzia sam. Zakończ turę raportem: które pliki, i poproś człowieka o komendę SAST "
-             "(`ck config set gates.verify.commands '{\"sast\": \"…\"}' --project`) albo o wyłączenie "
+EXIT_SAST = ("Do not add a tool yourself. End the turn with a report: which files, and ask the human for a SAST "
+             "command (`ck config set gates.verify.commands '{\"sast\": \"…\"}' --project`) or for turning this off "
              "(`gates.sast.missing` = off).")
 
 
@@ -493,15 +494,15 @@ def stop(data: dict, root: Path, settings: dict) -> dict:
         seen, key = acked(root, "scope", out_of_scope)
         if not seen:
             remember(root, "scope", key)
-            shown = ", ".join(out_of_scope[:10]) + (f" (i {len(out_of_scope) - 10} więcej)"
+            shown = ", ".join(out_of_scope[:10]) + (f" (and {len(out_of_scope) - 10} more)"
                                                      if len(out_of_scope) > 10 else "")
-            return {"escalate": True, "kind": "scope", "reason": f"pliki poza zakresem: {shown}. " + EXIT_SCOPE}
+            return {"escalate": True, "kind": "scope", "reason": f"files out of scope: {shown}. " + EXIT_SCOPE}
     configs = verifier_problems(root, base, files, untracked)
     if configs:
         seen, key = acked(root, "verifiers", configs)
         if not seen:
             remember(root, "verifiers", key)
-            return {"escalate": True, "kind": "verifiers", "reason": "zmieniona konfiguracja weryfikatorów: " + ", ".join(configs)
+            return {"escalate": True, "kind": "verifiers", "reason": "changed verifier configuration: " + ", ".join(configs)
                     + ". " + EXIT_VERIFIERS}
     if settings.get("scope.dependencies", "ask") == "ask":
         deps = dependency_problems(root, base, files, untracked)
@@ -509,42 +510,42 @@ def stop(data: dict, root: Path, settings: dict) -> dict:
             seen, key = acked(root, "deps", deps)
             if not seen:
                 remember(root, "deps", key)
-                return {"escalate": True, "kind": "deps", "reason": "zmienione zależności: " + ", ".join(deps[:10]) + ". " + EXIT_DEPS}
+                return {"escalate": True, "kind": "deps", "reason": "changed dependencies: " + ", ".join(deps[:10]) + ". " + EXIT_DEPS}
     if settings.get("sast.missing", "ask") == "ask" and not sast_command(settings):
         hits = sast_files([r for _, r in files] + untracked, settings)
         if hits:
             seen, key = acked(root, "sast", hits)
             if not seen:
                 remember(root, "sast", key)
-                return {"escalate": True, "kind": "sast", "reason": "zmiana w ścieżkach auth, wejścia albo logów ("
-                        + ", ".join(hits[:8]) + "), a projekt nie ma weryfikatora SAST. " + EXIT_SAST}
+                return {"escalate": True, "kind": "sast", "reason": "change in auth, input or log paths ("
+                        + ", ".join(hits[:8]) + "), and the project has no SAST verifier. " + EXIT_SAST}
     leaks = secret_problems(root)
     if leaks:
         seen, key = acked(root, "secrets", leaks)
         if not seen:
             if int(data.get("attempt") or 1) > int(data.get("max_attempts") or 2):
                 remember(root, "secrets", key)
-            shown = "; ".join(leaks[:10]) + (f" (i {len(leaks) - 10} więcej)" if len(leaks) > 10 else "")
-            return {"block": True, "kind": "secrets", "reason": f"prawdopodobne sekrety w zmianie: {shown}. " + EXIT_SECRETS}
+            shown = "; ".join(leaks[:10]) + (f" (and {len(leaks) - 10} more)" if len(leaks) > 10 else "")
+            return {"block": True, "kind": "secrets", "reason": f"probable secrets in the change: {shown}. " + EXIT_SECRETS}
     problems = test_problems(root, base, files, untracked, settings)
     if problems:
         seen, key = acked(root, "tests", problems)
         if seen:
             return {}
         if int(data.get("attempt") or 1) > int(data.get("max_attempts") or 2):
-            remember(root, "tests", key)              # ck hook przekazuje teraz sprawę człowiekowi
-        return {"block": True, "kind": "tests", "reason": "osłabione testy: " + "; ".join(problems) + ". " + EXIT_TESTS}
+            remember(root, "tests", key)              # ck hook now refers the matter to the human
+        return {"block": True, "kind": "tests", "reason": "weakened tests: " + "; ".join(problems) + ". " + EXIT_TESTS}
     return {}
 
 
 def record_review(argv: list[str]) -> int:
-    """`scope.py review --verdict ok|important [--important N]`: werdykt recenzenta do dziennika hooków rdzenia
-    (`ck info --stats` liczy weta recenzenta); lokalnie, nic nie jest wysyłane."""
+    """`scope.py review --verdict ok|important [--important N]`: the reviewer's verdict to the core hook log
+    (`ck info --stats` counts reviewer vetoes); local, nothing is sent."""
     import argparse
 
     ap = argparse.ArgumentParser(prog="scope.py review")
     ap.add_argument("--verdict", choices=["ok", "important"], required=True)
-    ap.add_argument("--important", type=int, default=0, help="liczba uwag Important")
+    ap.add_argument("--important", type=int, default=0, help="number of Important comments")
     args = ap.parse_args(argv)
     root = Path((git(Path.cwd(), "rev-parse", "--show-toplevel") or ".").strip() or ".")
     out = (git(root, "rev-parse", "--git-path", "ck-adlc/hooks/log.jsonl") or "").strip()
@@ -557,9 +558,10 @@ def record_review(argv: list[str]) -> int:
         with path.open("a", encoding="utf-8") as f:
             f.write(json.dumps(rec, ensure_ascii=False) + "\n")
     except OSError as e:
-        print(f"nie mogę zapisać werdyktu: {e}", file=sys.stderr)
+        print(f"cannot save the verdict: {e}", file=sys.stderr)
         return 1
-    print(f"Zapisano werdykt recenzji: {args.verdict}.")
+    print(f"Review verdict saved: {args.verdict}.")
+
     return 0
 
 

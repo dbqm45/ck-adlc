@@ -1,46 +1,46 @@
-# Telemetria lokalna (`ck info --stats`)
+# Local telemetry (`ck info --stats`)
 
-Etap 5, rekomendacja R14. Wszystko zostaje w repo użytkownika: nic nie jest wysyłane.
+Stage 5, recommendation R14. Everything stays in the user's repo: nothing is sent.
 
-## Skąd dane
+## Where the data comes from
 
-- **Dziennik hooków** `.git/ck-adlc/hooks/log.jsonl` (rdzeń, [modules.md](modules.md#hooki-modułu)): każde
-  zakończenie tury z modułami, odmowy przed narzędziem i zdarzenia modułów. Moduł oznacza rekord etykietą
-  `labels.path`; rekord bez etykiety należy do ostatnio rozpoczętego zadania. Rdzeń nie zna ścieżek, grupuje po
-  etykietach.
-- **Historia git** (para główna): plik zadania (`labels.task`) na gałęzi głównej (`origin/HEAD`, `main`,
-  `master`, pierwszy rodzic) i commity po nim.
+- **Hook log** `.git/ck-adlc/hooks/log.jsonl` (core, [modules.md](modules.md#module-hooks)): every
+  end of turn with modules, refusals before a tool and module events. A module marks a record with the label
+  `labels.path`; a record without a label belongs to the most recently started task. The core does not know the paths, it groups by
+  labels.
+- **Git history** (main pair): the task file (`labels.task`) on the main branch (`origin/HEAD`, `main`,
+  `master`, first parent) and the commits after it.
 
-## Metryki per ścieżka
+## Metrics per path
 
-| Metryka | Skąd |
+| Metric | Source |
 | --- | --- |
-| tury, przeszły, blokady, eskalacje, błędy hooków | rekordy `stop` |
-| rundy weryfikatorów, blokad na zakończoną turę | blokady rodzaju `verify` (module-gates); blokady / (przejścia + eskalacje) |
-| blokady i eskalacje według rodzaju | `kind` z odpowiedzi modułu (`verify`, `verify-repeat`, `scope`, `tests`, `deps`, `sast`, `secrets`, `bug-order`, `bug-verify`, `bug-artifacts`, `quick-limit`, `feature-gate`, `feature-wait`, `feature-conflict`, `feature-artifacts`, `context`) |
-| odmowy przed narzędziem | rekordy `pre-tool` według rodzaju (`scope`, `merge`, `tests`, `feature-gate`, `feature-approve`, `bug-order`) |
-| czas hooków przy końcu tury | mediana `ms` rekordów `stop` |
-| przydziały routera, rozpoczęte zadania, deeskalacje | `route`, `start` (deeskalacja: start lżejszej ścieżki niż przydział routera w ciągu godziny) |
-| porzucone zadania | `abandon` (`paths.py clear` albo `start --replace` na niezakończonym zadaniu); porzucone zadanie nie wchodzi do pary głównej |
-| eskalacje ścieżki | szybka zmiana przekroczyła limity (`quick-limit`) |
-| konflikty specyfikacji, czekanie na bramce | `spec-review` z `conflict`; od recenzji `ok` do `approve` (feature) albo od `repro` do `verify` (bug), mediana w minutach |
-| recenzje i weta recenzenta | `/ck:review` zapisuje werdykt (`scope.py review --verdict ok|important`) |
-| przekazania faz | `handoff` |
-| **para główna:** czas do merge'a | od startu zadania do commita gałęzi głównej, który wniósł plik zadania (mediana, godziny) |
-| **para główna:** revert albo poprawka | zmiana, po której w ciągu 14 dni na gałęzi głównej przyszedł revert albo commit `fix:` w tych samych plikach (bez `docs/ck/`) |
+| turns, passed, blocks, escalations, hook errors | `stop` records |
+| verifier rounds, blocks per finished turn | blocks of kind `verify` (module-gates); blocks / (passes + escalations) |
+| blocks and escalations by kind | `kind` from the module's answer (`verify`, `verify-repeat`, `scope`, `tests`, `deps`, `sast`, `secrets`, `bug-order`, `bug-verify`, `bug-artifacts`, `quick-limit`, `feature-gate`, `feature-wait`, `feature-conflict`, `feature-artifacts`, `context`) |
+| refusals before a tool | `pre-tool` records by kind (`scope`, `merge`, `tests`, `feature-gate`, `feature-approve`, `bug-order`) |
+| hook time at the end of a turn | median `ms` of `stop` records |
+| router assignments, started tasks, de-escalations | `route`, `start` (de-escalation: starting a lighter path than the router's assignment within an hour) |
+| abandoned tasks | `abandon` (`paths.py clear` or `start --replace` on an unfinished task); an abandoned task does not count in the main pair |
+| path escalations | a quick change exceeded the limits (`quick-limit`) |
+| spec conflicts, waiting at the gate | `spec-review` with `conflict`; from the `ok` review to `approve` (feature) or from `repro` to `verify` (bug), median in minutes |
+| reviews and reviewer vetoes | `/ck:review` records the verdict (`scope.py review --verdict ok|important`) |
+| phase handoffs | `handoff` |
+| **main pair:** time to merge | from the start of the task to the main branch commit that brought in the task file (median, hours) |
+| **main pair:** revert or fix | a change followed within 14 days on the main branch by a revert or a `fix:` commit in the same files (without `docs/ck/`) |
 
-Para główna mówi, czy ścieżka daje zmiany, które szybko trafiają do main i nie wracają. Reszta tłumaczy dlaczego.
-Zmiana w ostatnich 14 dniach jest jeszcze „w oknie”: raport podaje ich liczbę.
+The main pair says whether a path gives changes that reach main quickly and do not come back. The rest explains why.
+A change from the last 14 days is still "in the window": the report gives their number.
 
-## Ograniczenia
+## Limitations
 
-- Czasy bramek liczą się od zdarzeń w tym klonie; zadanie zaczęte w innym klonie nie ma startu.
-- `fix:` w tych samych plikach nie musi poprawiać tej zmiany; to wskaźnik, nie dowód. Repo bez Conventional
-  Commits liczy tylko reverty.
-- Recenzja jest liczona, gdy agent wykona krok zapisu werdyktu z `/ck:review`; pominięty krok jej nie liczy.
+- Gate times are counted from events in this clone; a task started in another clone has no start.
+- A `fix:` in the same files does not have to fix this change; it is an indicator, not evidence. A repo without Conventional
+  Commits counts only reverts.
+- A review is counted when the agent performs the step from `/ck:review` that records the verdict; a skipped step is not counted.
 
-## Pomiary modeli
+## Model measurements
 
-Zmiany ścieżek ocenia się na pomiarach z k≥3 przebiegami: `scripts/evals.py paths --k 3` raportuje pass@1
-(średnia skuteczność przebiegu) i pass^k (szansa, że k przebiegów z rzędu się uda). Płatny pomiar na prawdziwym
-modelu: [pomiary-plan.md](pomiary-plan.md#ścieżka-b-płatny-pomiar-na-prawdziwych-modelach).
+Path changes are assessed on measurements with k≥3 runs: `scripts/evals.py paths --k 3` reports pass@1
+(average success rate of a run) and pass^k (the chance that k runs in a row succeed). A paid measurement on a real
+model: [pomiary-plan.md](pomiary-plan.md#ścieżka-b-płatny-pomiar-na-prawdziwych-modelach).

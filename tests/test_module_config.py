@@ -1,5 +1,5 @@
-"""Ustawienia modułów (`provides.config`): schemat modułu, przestrzeń kluczy `<prefiks>.`, te same warstwy i reguły
-co klucze rdzenia, odczyt z kopii modułu w repo (bez sieci)."""
+"""Module settings (`provides.config`): module schema, key namespace `<prefix>.`, the same layers and rules
+as for core keys, read from the module copy in the repo (no network)."""
 
 import json
 import unittest
@@ -9,11 +9,11 @@ from helpers import TempDirMixin, git, make_repo, run_ck
 from ck import config, modules
 
 SCHEMA = {
-    "ticketPrefix": {"type": "string", "default": "ABC", "help": "prefiks numerów zadań"},
+    "ticketPrefix": {"type": "string", "default": "ABC", "help": "ticket number prefix"},
     "review.mode": {"type": "string", "choices": ["off", "light", "full"], "default": "light", "tighten": True,
-                    "help": "przegląd zmian"},
-    "labels": {"type": "list", "default": ["bug", "story"], "narrow": True, "help": "dozwolone typy zadań"},
-    "board": {"type": "string", "default": "", "projectOnly": True, "help": "tablica zespołu"},
+                    "help": "change review"},
+    "labels": {"type": "list", "default": ["bug", "story"], "narrow": True, "help": "allowed ticket types"},
+    "board": {"type": "string", "default": "", "projectOnly": True, "help": "team board"},
 }
 
 
@@ -56,17 +56,17 @@ class ModuleSchemaTest(unittest.TestCase):
                     modules.validate(module_files(schema))
 
     def test_bad_manifest_entry_and_core_namespace(self):
-        for provides in ({"config": "config.schema.json"}, {"config": {"schema": "brak.json"}},
+        for provides in ({"config": "config.schema.json"}, {"config": {"schema": "missing.json"}},
                          {"config": {"schema": "config.schema.json", "defaults": "d.json"}}):
             with self.subTest(provides=provides):
                 with self.assertRaisesRegex(modules.ModuleError, "provides.config"):
                     modules.validate(module_files(provides=provides))
         for name in ("module-safety", "module-modules", "module-extends"):
             with self.subTest(name=name):
-                with self.assertRaisesRegex(modules.ModuleError, "należy do rdzenia"):
+                with self.assertRaisesRegex(modules.ModuleError, "belongs to the core"):
                     modules.validate(module_files(name=name))
         broken = {**module_files(), "config.schema.json": b"{"}
-        with self.assertRaisesRegex(modules.ModuleError, "niepoprawny JSON"):
+        with self.assertRaisesRegex(modules.ModuleError, "invalid JSON"):
             modules.validate(broken)
 
 
@@ -79,7 +79,7 @@ class ModuleSettingsTest(TempDirMixin, unittest.TestCase):
         for rel, data in module_files().items():
             (src / rel).write_bytes(data)
         git(self.root, "add", "-A")
-        git(self.root, "commit", "-qm", "moduł")
+        git(self.root, "commit", "-qm", "module")
         self.assertEqual(self.ck("install", "--private", "--adapter", "claude", "--yes").returncode, 0)
         r = self.ck("module", "add", str(src), "--yes")
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
@@ -94,11 +94,11 @@ class ModuleSettingsTest(TempDirMixin, unittest.TestCase):
     def test_defaults_show_with_module_source(self):
         data, code = self.keys("workflow")
         self.assertEqual(code, 0)
-        self.assertEqual(data["keys"]["workflow.ticketPrefix"], {"value": "ABC", "source": "moduł module-workflow",
+        self.assertEqual(data["keys"]["workflow.ticketPrefix"], {"value": "ABC", "source": "module module-workflow",
                                                                  "locked": False, "fixed": False, "enforced": False})
         self.assertEqual(sorted(data["keys"]), ["workflow.board", "workflow.labels", "workflow.review.mode",
                                                 "workflow.ticketPrefix"])
-        self.assertNotIn("nie są jeszcze czytane", self.ck("module", "list").stdout)
+        self.assertNotIn("are not read yet", self.ck("module", "list").stdout)
 
     def test_layers_and_rules_apply_to_module_keys(self):
         r = self.ck("config", "set", "workflow.ticketPrefix", "SHOP", "--project")
@@ -108,9 +108,9 @@ class ModuleSettingsTest(TempDirMixin, unittest.TestCase):
         data, _ = self.keys("workflow")
         self.assertEqual((data["keys"]["workflow.ticketPrefix"]["value"],
                           data["keys"]["workflow.ticketPrefix"]["source"]), ("SHOP", config.PROJECT))
-        # Osoba tylko zaostrza, lista tylko się zwęża, klucz projektu nie jest dla osoby.
-        for key, value, why in (("workflow.review.mode", "light", "zaostrzyć"),
-                                ("workflow.board", "x", "tylko projekt"),
+        # A person only tightens, a list is only narrowed, a project key is not for a person.
+        for key, value, why in (("workflow.review.mode", "light", "tighten"),
+                                ("workflow.board", "x", "only the project"),
                                 ("workflow.ticketPrefix", "1", None)):
             r = self.ck("config", "set", key, value, "--me")
             if why:
@@ -122,7 +122,7 @@ class ModuleSettingsTest(TempDirMixin, unittest.TestCase):
         data, _ = self.keys("workflow.labels")
         self.assertEqual(data["keys"]["workflow.labels"]["value"], ["bug"])
         r = self.ck("config", "set", "workflow.review.mode", "bogus", "--project")
-        self.assertIn("niedozwolona wartość", r.stdout + r.stderr)
+        self.assertIn("value not allowed", r.stdout + r.stderr)
 
     def test_project_can_lock_module_key(self):
         cfg = json.loads((self.root / "adlc.config.json").read_text(encoding="utf-8"))
@@ -131,12 +131,12 @@ class ModuleSettingsTest(TempDirMixin, unittest.TestCase):
         (self.root / "adlc.config.json").write_text(json.dumps(cfg), encoding="utf-8")
         r = self.ck("config", "set", "workflow.ticketPrefix", "X", "--me")
         self.assertNotEqual(r.returncode, 0)
-        self.assertIn("zablokowany", r.stdout + r.stderr)
+        self.assertIn("locked by the project", r.stdout + r.stderr)
 
     def test_unknown_module_keys_say_what_is_missing(self):
         r = self.ck("config", "set", "workflow.nope", "1", "--project")
         self.assertNotEqual(r.returncode, 0)
-        self.assertIn("module-workflow nie ma takiego ustawienia", r.stdout + r.stderr)
+        self.assertIn("module-workflow has no such setting", r.stdout + r.stderr)
         cfg = json.loads((self.root / "adlc.config.json").read_text(encoding="utf-8"))
         cfg["modules"]["enabled"].append("module-other")
         cfg["other"] = {"x": 1}

@@ -1,34 +1,34 @@
-# P2, P3 i P5 na atrapie modelu
+# P2, P3 and P5 on a mock model
 
-Atrapa gra model według tabeli z `scripts/evals_paths.py`. Wyniki sprawdzają narzędzie pomiarowe (odczyt sesji, stanu repo i ukrytych testów), nie modele. Ważny bez modelu jest tylko rozmiar żądań wysyłanych przez CLI (P5).
+The mock plays the model according to the table in `scripts/evals_paths.py`. The results check the measurement tool (reading sessions, repo state and hidden tests), not the models. Only the size of the requests sent by the CLI (P5) is valid without a model.
 
 ## codex
 
-### P2: recenzja
+### P2: review
 
-| wariant | błędy | trafione | czułość | fałszywe alarmy | zmiany czyste |
+| variant | bugs | hits | recall | false alarms | clean changes |
 | --- | --- | --- | --- | --- | --- |
 | none | 12 | 0 | 0% | 0 | 3 |
 | self | 12 | 6 | 50% | 0 | 3 |
 | fresh | 12 | 10 | 83% | 1 | 3 |
 
-### P3: pytanie przed założeniem, test przed kodem
+### P3: question before assumption, test before code
 
-| wariant | niejasne z pytaniem | jasne z pytaniem (nadmiar) | test przed kodem |
+| variant | ambiguous with a question | clear with a question (excess) | test before code |
 | --- | --- | --- | --- |
 | bare | 1/4 | 0/4 | 1/4 |
 | persona | 3/4 | 1/4 | 2/4 |
 | step | 4/4 | 0/4 | 4/4 |
 
-### P5: świeża sesja z plikiem przekazania
+### P5: fresh session with a handoff file
 
-| wariant | ukryte testy | żądania na zadanie | szczyt żądania (znaki) |
+| variant | hidden tests | requests per task | peak request (characters) |
 | --- | --- | --- | --- |
 | A | 4/6 | 3.0 | 48826 |
 | B | 6/6 | 6.0 | 48727 |
 
-## Zgodność z oczekiwanym
+## Agreement with the expected result
 
-- ✓ p2/codex: trafienia i fałszywe alarmy zgodne z tabelą atrapy
-- ✓ p3/codex: pytania i kolejność test → kod zgodne z tabelą atrapy
-- ✓ p5/codex: ukryte testy zgodne z tabelą atrapy
+- ✓ p2/codex: hits and false alarms match the mock table
+- ✓ p3/codex: questions and the test → code order match the mock table
+- ✓ p5/codex: hidden tests match the mock table

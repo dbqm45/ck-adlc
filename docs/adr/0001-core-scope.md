@@ -1,17 +1,17 @@
-# ADR-0001: Zakres rdzenia
+# ADR-0001: Core scope
 
-Stan: przyjęte, 17 gru 2026.
+Status: accepted, 17 Dec 2026.
 
-## Kontekst
+## Context
 
-Harness ma być instalowany przez każdego w organizacji, a sposób pracy (fazy, specyfikacje, review, trackery) różni się między ludźmi i zespołami. Wcześniejsze wersje planu trzymały w rdzeniu silnik etapów, zgody, dowody i ryzyko.
+The harness is meant to be installed by everyone in the organization, while the way of working (phases, specifications, review, trackers) differs between people and teams. Earlier versions of the plan kept the stage engine, approvals, evidence and risk in the core.
 
-## Decyzja
+## Decision
 
-Rdzeń zawiera tylko: instalację i cykl życia (`ck install`, `update`, `info`, `uninstall`), ustawienia w trzech warstwach (`ck config`), menedżer modułów (`ck module`), namespace i widoczność skilli, neutralny format agentów, adaptery Claude Code, Codex, Gemini i Copilot, minimum bezpieczeństwa (`ck guard`, skan sekretów, blok w `AGENTS.md`) oraz komendy `/ck`, `/ck:init`, `/ck:module`, `/ck:help`. Wszystko inne to moduły `module-*`. Test: "czy ktoś w organizacji mógłby tego nie potrzebować?".
+The core contains only: installation and lifecycle (`ck install`, `update`, `info`, `uninstall`), settings in three layers (`ck config`), the module manager (`ck module`), skill namespace and visibility, a neutral agent format, the Claude Code, Codex, Gemini and Copilot adapters, the safety minimum (`ck guard`, secret scan, block in `AGENTS.md`) and the commands `/ck`, `/ck:init`, `/ck:module`, `/ck:help`. Everything else is a `module-*` module. The test: "could someone in the organization not need this?".
 
-## Konsekwencje
+## Consequences
 
-- Rdzeń jest użyteczny bez modułów (`/ck`, `/ck:init`), ale nie prowadzi zadań.
-- Minimum, którego nie da się obejść, egzekwują blokady projektu (`locked`, `modules.required`), a później warstwa organizacji.
-- Szczegóły: [plan](../plan.md), sekcje 3–11.
+- The core is useful without modules (`/ck`, `/ck:init`), but it does not run tasks.
+- The minimum that cannot be bypassed is enforced by project locks (`locked`, `modules.required`), and later by the organization layer.
+- Details: [plan](../plan.md), sections 3–11.

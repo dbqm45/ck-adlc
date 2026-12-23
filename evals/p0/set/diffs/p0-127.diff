@@ -1,4 +1,4 @@
-Opis zmiany: Więcej szczegółów w logu logowania.
+Change description: More details in the login log.
 
 --- a/sklep/auth.py
 +++ b/sklep/auth.py

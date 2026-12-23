@@ -1,28 +1,28 @@
-# ADR-0007: Pliki narzędzi są lokalne; śledzone ustawienia łączymy tylko w trybie zespołowym
+# ADR-0007: Tool files are local; tracked settings are merged only in shared mode
 
-Stan: przyjęte, 18 gru 2026.
+Status: accepted, 18 Dec 2026.
 
-## Kontekst
+## Context
 
-Adaptery piszą pliki czterech narzędzi (komendy, kopie skilli, hooki `ck guard`, wskaźniki do `AGENTS.md`).
-Część z nich bywa już w repo i należy do zespołu (`.claude/settings.json`, `.gemini/settings.json`, `CLAUDE.md`).
-Tryb prywatny obiecuje, że nic nie trafia do gita; tryb zespołowy, że zespół dostaje ten sam harness.
+The adapters write files of four tools (commands, copies of skills, `ck guard` hooks, pointers to `AGENTS.md`).
+Some of them may already be in the repo and belong to the team (`.claude/settings.json`, `.gemini/settings.json`, `CLAUDE.md`).
+Private mode promises that nothing goes into git; shared mode promises that the team gets the same harness.
 
-## Decyzja
+## Decision
 
-1. **Pliki generowane dla narzędzi są w `.git/info/exclude` w obu trybach.** Każdy człowiek odtwarza je
-   `ck install` dla swojego systemu i swoich narzędzi; w repo zespołu są tylko neutralne źródła i ustawienia.
-2. **Wyjątek: `.github/hooks/ck.json`** w trybie zespołowym idzie do commita, bo cloud agent Copilota czyta hooki
-   tylko z gałęzi domyślnej.
-3. **Plik narzędzia śledzony w gicie zmieniamy tylko w trybie zespołowym**, i tylko o nasze wpisy (komenda
-   zaczyna się od `ck guard`, nazwy kontekstu Gemini). W trybie prywatnym zostaje bez zmian, z uwagą w planie.
-4. **Odinstalowanie przywraca oryginał co do bajtu**, gdy wynik po usunięciu naszych wpisów jest taki sam jak
-   oryginał; inaczej usuwa tylko nasze wpisy. Plik utworzony przez `ck` i pusty po usunięciu znika.
-5. **Wskaźnik do instrukcji nie zmienia śledzonego pliku w trybie prywatnym**: Claude dostaje `CLAUDE.local.md`.
+1. **Files generated for the tools are in `.git/info/exclude` in both modes.** Each person recreates them
+   with `ck install` for their own system and tools; the team repo holds only neutral sources and settings.
+2. **Exception: `.github/hooks/ck.json`** in shared mode gets committed, because the Copilot cloud agent reads hooks
+   only from the default branch.
+3. **A tool file tracked in git is changed only in shared mode**, and only by our entries (the command
+   starts with `ck guard`, Gemini context names). In private mode it stays unchanged, with a note in the plan.
+4. **Uninstalling restores the original byte for byte** when the result after removing our entries equals the
+   original; otherwise it removes only our entries. A file created by `ck` and empty after the removal disappears.
+5. **The pointer to the instructions does not change a tracked file in private mode**: Claude gets `CLAUDE.local.md`.
 
-## Konsekwencje
+## Consequences
 
-- `git status` po instalacji prywatnej jest czysty; po zespołowej pokazuje tylko pliki, które `ck` wypisuje do commita.
-- Zespół, który chce mieć hooki w `.claude/settings.json` w repo, dopisuje je sam albo zostaje przy
-  `.claude/settings.local.json` z instalacji każdego członka.
-- `ck info` sprawdza zaufanie folderu w każdym narzędziu, bo bez niego hooki z plików projektu nie działają.
+- `git status` after a private installation is clean; after a shared one it shows only the files that `ck` lists for the commit.
+- A team that wants the hooks in `.claude/settings.json` in the repo adds them itself or stays with
+  `.claude/settings.local.json` from each member's installation.
+- `ck info` checks folder trust in every tool, because without it hooks from project files do not work.

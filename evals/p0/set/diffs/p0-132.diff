@@ -1,4 +1,4 @@
-Opis zmiany: feat(stress): tf vs Maister 3 benchmark; correct LOOP-011 rounding check (#558)
+Change description: feat(stress): tf vs Maister 3 benchmark; correct LOOP-011 rounding check (#558)
 
 --- a/tools/stress/lib/common.py
 +++ b/tools/stress/lib/common.py

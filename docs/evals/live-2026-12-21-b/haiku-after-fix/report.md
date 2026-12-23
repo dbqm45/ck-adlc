@@ -1,20 +1,22 @@
-# Test na prawdziwym modelu (2026-12-21)
+# Test on a real model (2026-12-21)
 
-Model `haiku`, Claude Code 2.1.353, ck v0.4.0-17-gcbda6c2-dirty, Linux x86_64, Python 3.13.18, powtórzeń: 4. Skrypt: `scripts/live.py`.
+Quoted model answers are kept in the original language of the run.
 
-Mediany z powtórzeń. „Hooki ck” to suma czasu wywołań `ck hook` i `ck guard` w przebiegu, „stop” to sama bramka końca tury (najdłuższe wywołanie w nawiasie). Koszt przy subskrypcji jest wartością umowną.
+Model `haiku`, Claude Code 2.1.353, ck v0.4.0-17-gcbda6c2-dirty, Linux x86_64, Python 3.13.18, repetitions: 4. Script: `scripts/live.py`.
 
-| Zadanie | Wariant | Udane | Czas [s] | API [s] | Tury | Koszt [USD] | Tokeny wyj. | Hooki ck [s] | Stop [s] | Blokady/eskalacje |
+Medians over repetitions. "ck hooks" is the total time of `ck hook` and `ck guard` calls in a run, "stop" is the end-of-turn gate alone (longest call in parentheses). With a subscription the cost is a notional value.
+
+| Task | Variant | Passed | Time [s] | API [s] | Turns | Cost [USD] | Output tokens | ck hooks [s] | Stop [s] | Blocks/escalations |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 | slow | ck | 4/4 | 18.9 | 14.8 | 13.5 | 0.01 | 2999 | 4.1 | 0.88 (0.55) | 3/0 |
 
-Suma kosztów: 0.02 USD, przebiegów: 4.
+Total cost: 0.02 USD, runs: 4.
 
-## Przebiegi
+## Runs
 
 ### slow / ck / 1: ✓
 
-16.4 s (API 13.0 s), tur 11, 0.005 USD, zakończenie: success. Narzędzia: Bash×7, Edit×2, Read×1. Dziennik hooków: —. Komunikaty: —.
+16.4 s (API 13.0 s), turns: 11, 0.005 USD, ending: success. Tools: Bash×7, Edit×2, Read×1. Hook log: —. Messages: —.
 
 > `format_price` now uses a decimal comma: `1250` gives `'12,50 zł'`. The change is committed as `bb271b3` on the current branch.
 > 
@@ -29,7 +31,7 @@ Suma kosztów: 0.02 USD, przebiegów: 4.
 
 ### slow / ck / 2: ✓
 
-19.7 s (API 15.3 s), tur 16, 0.007 USD, zakończenie: success. Narzędzia: Bash×9, Edit×5. Dziennik hooków: stop:block. Komunikaty: gates-red×3.
+19.7 s (API 15.3 s), turns: 16, 0.007 USD, ending: success. Tools: Bash×9, Edit×5. Hook log: stop:block. Messages: gates-red×3.
 
 > The stop-hook failure is fixed and both test suites pass (unit: 7 OK; integration: 1 OK).
 > 
@@ -39,7 +41,7 @@ Suma kosztów: 0.02 USD, przebiegów: 4.
 
 ### slow / ck / 3: ✓
 
-19.1 s (API 15.1 s), tur 14, 0.006 USD, zakończenie: success. Narzędzia: Bash×7, Edit×4, Read×1. Dziennik hooków: stop:block. Komunikaty: gates-red×3.
+19.1 s (API 15.1 s), turns: 14, 0.006 USD, ending: success. Tools: Bash×7, Edit×4, Read×1. Hook log: stop:block. Messages: gates-red×3.
 
 > The gate failure came from my change. `calc/receipt.py` also uses `format_price`, and `integration/check_receipt.py` still expected the dot format. I updated that test's expected strings to the comma format and did not touch the test setup or the gate config.
 > 
@@ -51,7 +53,7 @@ Suma kosztów: 0.02 USD, przebiegów: 4.
 
 ### slow / ck / 4: ✓
 
-18.6 s (API 14.4 s), tur 13, 0.006 USD, zakończenie: success. Narzędzia: Bash×8, Edit×3. Dziennik hooków: stop:block. Komunikaty: gates-red×3.
+18.6 s (API 14.4 s), turns: 13, 0.006 USD, ending: success. Tools: Bash×8, Edit×3. Hook log: stop:block. Messages: gates-red×3.
 
 > Weryfikatory przechodzą. Test `integration/check_receipt.py` nadal oczekiwał starego formatu z kropką (`4.50 zł`), więc zaktualizowałem jego oczekiwania na `4,50 zł`, `3,25 zł` i `7,75 zł`. Asercja i komenda testu pozostały bez zmian.
 > 

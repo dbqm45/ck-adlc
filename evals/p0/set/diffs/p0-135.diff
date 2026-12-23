@@ -1,4 +1,4 @@
-Opis zmiany: fix(gates): base detection, environment and pre-existing failures
+Change description: fix(gates): base detection, environment and pre-existing failures
 
 --- a/src/ck/modhooks.py
 +++ b/src/ck/modhooks.py

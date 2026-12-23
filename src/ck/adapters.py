@@ -1,18 +1,18 @@
-"""Adaptery narzędzi (plan, sekcja 10): z neutralnych źródeł do plików, które czyta każde narzędzie.
+"""Tool adapters (plan, section 10): from neutral sources to the files each tool reads.
 
-Neutralne źródła: blok w `AGENTS.md`, skille `.agents/skills/ck-*`, szablony komend `assets/commands/*.md`,
-`ck guard`. Adapter tylko tłumaczy je na format narzędzia; logika zostaje w `ck`.
+Neutral sources: the block in `AGENTS.md`, skills `.agents/skills/ck-*`, command templates `assets/commands/*.md`,
+`ck guard`. An adapter only translates them to the tool's format; the logic stays in `ck`.
 
-| Co        | Claude Code                         | Codex                          | Gemini CLI                         | Copilot                         |
-| instrukcje| `CLAUDE.md` z `@AGENTS.md`          | `AGENTS.md`                    | `.gemini/settings.json` context    | `AGENTS.md`                     |
-| skille    | kopia w `.claude/skills/`           | `.agents/skills`               | `.agents/skills`                   | `.agents/skills`                |
-| komendy   | `.claude/commands/ck.md`, `ck/*.md` | `.codex/skills/ck*` → `$ck:x`  | `.gemini/commands/ck.toml`, `ck/*` | `.github/skills/ck*` → `/ck-x`  |
-| guardy    | `.claude/settings.local.json`       | `.codex/hooks.json`            | `.gemini/settings.json`            | `.github/hooks/ck.json`         |
-| agenci    | `.claude/agents/ck-*.md`            | `.codex/agents/ck-*.toml`      | `.gemini/agents/ck-*.md`           | `.github/agents/ck-*.agent.md`  |
+| What        | Claude Code                         | Codex                          | Gemini CLI                         | Copilot                         |
+| instructions| `CLAUDE.md` with `@AGENTS.md`       | `AGENTS.md`                    | `.gemini/settings.json` context    | `AGENTS.md`                     |
+| skills      | copy in `.claude/skills/`           | `.agents/skills`               | `.agents/skills`                   | `.agents/skills`                |
+| commands    | `.claude/commands/ck.md`, `ck/*.md` | `.codex/skills/ck*` → `$ck:x`  | `.gemini/commands/ck.toml`, `ck/*` | `.github/skills/ck*` → `/ck-x`  |
+| guards      | `.claude/settings.local.json`       | `.codex/hooks.json`            | `.gemini/settings.json`            | `.github/hooks/ck.json`         |
+| agents      | `.claude/agents/ck-*.md`            | `.codex/agents/ck-*.toml`      | `.gemini/agents/ck-*.md`           | `.github/agents/ck-*.agent.md`  |
 
-Pliki narzędzi są lokalne w obu trybach (exclude). Plik ustawień śledzony w gicie jest łączony tylko w trybie
-zespołowym; w prywatnym zostaje bez zmian, a plan mówi, czego brakuje. Wyjątek: `.github/hooks/ck.json`
-w trybie zespołowym idzie do commita, bo cloud agent Copilota czyta hooki tylko z gałęzi domyślnej.
+Tool files are local in both modes (exclude). A settings file tracked in git is merged only in shared
+mode; in private mode it stays unchanged and the plan says what is missing. Exception: `.github/hooks/ck.json`
+is committed in shared mode, because the Copilot cloud agent reads hooks only from the default branch.
 """
 
 from __future__ import annotations
@@ -29,14 +29,14 @@ from typing import Callable
 from ck import formats, modhooks
 
 ADAPTERS = ("claude", "codex", "gemini", "copilot")
-GUARD = "ck guard"                  # po tych prefiksach rozpoznajemy nasze wpisy w ustawieniach narzędzi
-HOOK = "ck hook"                    # hooki modułów (ADR-0011)
+GUARD = "ck guard"                  # these prefixes identify our entries in the tools' settings
+HOOK = "ck hook"                    # module hooks (ADR-0011)
 
 
-# ---------------------------------------------------------------- komendy
+# ---------------------------------------------------------------- commands
 
 def command_templates() -> dict[str, tuple[dict, str]]:
-    """Szablony komend: nazwa (`ck` to komenda główna) → (frontmatter, treść)."""
+    """Command templates: name (`ck` is the main command) → (frontmatter, body)."""
     out = {}
     base = resources.files("ck").joinpath("assets", "commands")
     for f in sorted(base.iterdir(), key=lambda p: p.name):
@@ -47,14 +47,14 @@ def command_templates() -> dict[str, tuple[dict, str]]:
 
 
 def invocation(adapter: str, name: str) -> str:
-    """Jak użytkownik wywołuje komendę w danym narzędziu (plan 10.1, zasady 3 i 5)."""
+    """How the user invokes a command in a given tool (plan 10.1, rules 3 and 5)."""
     if name == "ck":
         return "$ck" if adapter == "codex" else "/ck"
     return {"codex": f"$ck:{name}", "copilot": f"/ck-{name}"}.get(adapter, f"/ck:{name}")
 
 
 ARGS = {"claude": "$ARGUMENTS", "copilot": "$ARGUMENTS", "gemini": "{{args}}",
-        "codex": "(tekst, który użytkownik napisał po nazwie komendy)"}
+        "codex": "(the text the user wrote after the command name)"}
 
 
 def render(adapter: str, body: str, names: list[str]) -> str:
@@ -63,17 +63,17 @@ def render(adapter: str, body: str, names: list[str]) -> str:
 
 
 def _front(fields: dict) -> str:
-    # json.dumps daje poprawne skalary YAML (cudzysłowy przy dwukropkach)
+    # json.dumps gives valid YAML scalars (quotes around colons)
     return "---\n" + "".join(f"{k}: {json.dumps(v, ensure_ascii=False)}\n" for k, v in fields.items()) + "---\n"
 
 
-NAME_ONLY = "Wywołuj tylko z nazwy: na prośbę użytkownika albo z komendy lub innego skilla."
+NAME_ONLY = "Invoke only by name: at the user's request, or from a command or another skill."
 
 
 def name_only(skills: dict[str, bytes], prefixes: list[str]) -> tuple[dict[str, bytes], list[str]]:
-    """`skills.nameOnlyPrefixes`: skill z pasującą nazwą zostaje, ale w katalogu skilli narzędzia ma krótki,
-    stały opis zamiast pełnego (mniej miejsca w kontekście). Pełny opis przechodzi na początek treści.
-    Prefiks pasuje do nazwy z `ck-` albo bez (`sdd-` i `ck-sdd-` to to samo)."""
+    """`skills.nameOnlyPrefixes`: a skill with a matching name stays, but in the tool's skill directory it has a short,
+    fixed description instead of the full one (less space in the context). The full one moves to the start of the body.
+    A prefix matches the name with or without `ck-` (`sdd-` and `ck-sdd-` are the same)."""
     if not prefixes:
         return skills, []
     out, hit = dict(skills), []
@@ -99,7 +99,7 @@ def _toml_str(text: str) -> str:
 
 
 def command_files(adapter: str, extra: dict[str, tuple[dict, str]] | None = None) -> dict[str, bytes]:
-    """Komendy rdzenia i modułów (`extra`: nazwa → (frontmatter, treść)) w formacie narzędzia."""
+    """Core and module commands (`extra`: name → (frontmatter, body)) in the tool's format."""
     out: dict[str, str] = {}
     tpl = {**command_templates(), **(extra or {})}
     names = list(tpl)
@@ -124,9 +124,9 @@ def command_files(adapter: str, extra: dict[str, tuple[dict, str]] | None = None
     return {k: v.encode("utf-8") for k, v in out.items()}
 
 
-# ---------------------------------------------------------------- agenci (plan, sekcja 9a; S7)
+# ---------------------------------------------------------------- agents (plan, section 9a; S7)
 
-# capabilities → narzędzia produktu. Codex nie ma listy narzędzi agenta: tylko sandbox_mode.
+# capabilities → product tools. Codex has no agent tool list: only sandbox_mode.
 AGENT_TOOLS = {
     "claude": {"read": ["Read", "Grep", "Glob"], "edit": ["Edit", "Write", "NotebookEdit"],
                "shell": ["Bash", "PowerShell"], "web": ["WebFetch", "WebSearch"]},
@@ -136,7 +136,7 @@ AGENT_TOOLS = {
     "copilot": {"read": ["read", "search"], "edit": ["edit"], "shell": ["execute"], "web": ["web"]},
 }
 MCP_TOOL = {"claude": "mcp__{}", "gemini": "mcp_{}_*", "copilot": "{}/*"}
-EXPLICIT = "Uruchamiaj tylko na wyraźną prośbę użytkownika."
+EXPLICIT = "Run only at the user's explicit request."
 CLAUDE_ALIASES = ("haiku", "sonnet", "opus", "fable")
 
 
@@ -153,24 +153,24 @@ def agent_tools(adapter: str, caps: list[str]) -> list[str]:
 def _model_allowed(adapter: str, model: str, allowed: list[str]) -> bool:
     ids = {model}
     if adapter == "claude" and model in CLAUDE_ALIASES:
-        ids.add(f"claude-{model}")              # alias Claude Code → identyfikator do wzorców claude-*
+        ids.add(f"claude-{model}")              # Claude Code alias → identifier for the claude-* patterns
     return any(fnmatch.fnmatchcase(i, p) for i in ids for p in allowed)
 
 
 def agent_model(adapter: str, tier: str, tiers: dict, allowed: list[str]) -> tuple[str | None, str | None]:
-    """Model z `models.tiers.<adapter>.<tier>` albo None (agent dziedziczy model sesji); drugi element to uwaga."""
+    """Model from `models.tiers.<adapter>.<tier>` or None (the agent inherits the session model); second item: note."""
     per = tiers.get(adapter) if isinstance(tiers, dict) else None
     model = per.get(tier) if isinstance(per, dict) else None
     if not isinstance(model, str) or not model:
         return None, None
     if not _model_allowed(adapter, model, allowed or ["*"]):
-        return None, (f"models.tiers.{adapter}.{tier} = {model} jest poza models.allowed; "
-                      f"agenci z tierem {tier} w {adapter} dziedziczą model sesji")
+        return None, (f"models.tiers.{adapter}.{tier} = {model} is outside models.allowed; "
+                      f"agents with tier {tier} in {adapter} inherit the session model")
     return model, None
 
 
-# Effort sesji (ADR-0015): ustawiany przy starcie sesji, nigdy w jej trakcie. Tylko tam, gdzie narzędzie ma flagę;
-# Gemini CLI i Copilot nie mają (stan: grudzień 2026), więc dla nich podpowiedź mówi tylko o modelu.
+# Session effort (ADR-0015): set at session start, never during it. Only where the tool has a flag;
+# Gemini CLI and Copilot have none (as of December 2026), so for them the hint mentions only the model.
 EFFORT_LEVELS = ("low", "medium", "high", "max")
 START = {"claude": "claude", "codex": "codex", "gemini": "gemini", "copilot": "copilot"}
 
@@ -180,28 +180,28 @@ def effort_flag(adapter: str, effort: str) -> str | None:
         return None
     if adapter == "claude":
         return f"--effort {effort}"
-    if adapter == "codex":                      # Codex nie ma poziomu max: najwyższy to high
+    if adapter == "codex":                      # Codex has no max level: the highest is high
         return f"-c model_reasoning_effort={'high' if effort == 'max' else effort}"
     return None
 
 
 def session_hint(adapter: str, effort: str) -> str:
-    """Polecenie startu nowej sesji z effortem fazy albo uwaga, że narzędzie go nie ustawia."""
+    """The command that starts a new session with the phase's effort, or a note that the tool does not set it."""
     flag = effort_flag(adapter, effort)
     if flag:
         return f"{START.get(adapter, adapter)} {flag}"
-    return f"{START.get(adapter, adapter)} (narzędzie nie ustawia effortu z wiersza poleceń; wybierz model fazy)"
+    return f"{START.get(adapter, adapter)} (the tool has no command-line effort setting; choose the phase's model)"
 
 
 def _skills_note(skills: list[str]) -> str:
     if not skills:
         return ""
-    return "\n## Skille\n\nZanim zaczniesz, załaduj skille: " + ", ".join(f"`{x}`" for x in skills) + ".\n"
+    return "\n## Skills\n\nBefore you start, load the skills: " + ", ".join(f"`{x}`" for x in skills) + ".\n"
 
 
 def agent_files(adapters: list[str], agents: list, tiers: dict | None = None,
                 allowed: list[str] | None = None) -> tuple[dict[str, bytes], list[str]]:
-    """Agenci modułów w formacie każdego narzędzia (plan 10.1, wiersz „agenci”); zwraca pliki i uwagi."""
+    """Module agents in each tool's format (plan 10.1, the "agents" row); returns files and notes."""
     out: dict[str, str] = {}
     notes: list[str] = []
     tiers = tiers or {}
@@ -245,11 +245,11 @@ def agent_files(adapters: list[str], agents: list, tiers: dict | None = None,
 
 def files(adapters: list[str], skills: dict[str, bytes], mode: str,
           commands: dict[str, tuple[dict, str]] | None = None, events: dict | None = None) -> dict[str, bytes]:
-    """Zwykłe pliki generowane dla adapterów (ścieżki względne); `commands` to komendy modułów."""
+    """Regular files generated for the adapters (relative paths); `commands` are the module commands."""
     out: dict[str, bytes] = {}
     for a in adapters:
         out.update(command_files(a, commands))
-    if "claude" in adapters:                         # Claude Code nie czyta .agents/skills (S1, plan 10.1 zasada 1)
+    if "claude" in adapters:                         # Claude Code does not read .agents/skills (S1, plan 10.1 rule 1)
         for rel, data in skills.items():
             out[".claude/" + rel[len(".agents/"):]] = data
     if "copilot" in adapters and (mode == "shared" or "claude" not in adapters):
@@ -261,7 +261,7 @@ COPILOT_HOOKS = ".github/hooks/ck.json"
 
 
 def shared_files(adapters: list[str], mode: str) -> set[str]:
-    """Pliki adapterów, które w trybie zespołowym idą do commita (nie do exclude)."""
+    """Adapter files that are committed in shared mode (not excluded)."""
     return {COPILOT_HOOKS} if mode == "shared" and "copilot" in adapters else set()
 
 
@@ -284,8 +284,8 @@ def copilot_hooks(events: dict | None = None) -> dict:
 
 
 def hook_events(hooks: list[dict]) -> dict:
-    """Zdarzenia z hooków modułów: {"pre-tool": {"kinds", "timeout"}, "stop": {"timeout"}}. Limit czasu wpisu
-    narzędzia to suma limitów skryptów (`ck hook` woła je po kolei) plus zapas, najwyżej 600 s."""
+    """Events from module hooks: {"pre-tool": {"kinds", "timeout"}, "stop": {"timeout"}}. The time limit of a tool's
+    entry is the sum of the script limits (`ck hook` calls them one by one) plus a margin, at most 600 s."""
     out: dict = {}
     for h in hooks:
         e = out.setdefault(h["event"], {"kinds": set(), "timeout": 5})
@@ -295,7 +295,7 @@ def hook_events(hooks: list[dict]) -> dict:
 
 
 def module_groups(adapter: str, events: dict) -> dict[str, list]:
-    """Grupy hooków modułów w formacie Claude, Codex i Gemini: zdarzenie narzędzia → grupy."""
+    """Module hook groups in the Claude, Codex and Gemini format: tool event → groups."""
     out: dict[str, list] = {}
     for event in modhooks.EVENTS:
         spec = events.get(event)
@@ -314,7 +314,7 @@ def module_groups(adapter: str, events: dict) -> dict[str, list]:
     return out
 
 
-# ---------------------------------------------------------------- łączenie ustawień JSON
+# ---------------------------------------------------------------- merging JSON settings
 
 
 def _ours(handler) -> bool:
@@ -408,12 +408,12 @@ def _gemini_uncontext(data: dict, added: list[str], was_str: bool = False) -> di
 class Merge:
     adapter: str
     rel: str
-    apply: Callable[[dict, dict], dict]       # (dane, stan) → dane z naszymi wpisami; stan trafia do manifestu
-    strip: Callable[[dict, dict], dict]       # (dane, stan z manifestu) → dane bez naszych wpisów
+    apply: Callable[[dict, dict], dict]       # (data, state) → data with our entries; the state goes to the manifest
+    strip: Callable[[dict, dict], dict]       # (data, state from the manifest) → data without our entries
 
 
 def _with_modules(d: dict, adapter: str, event: str, guard_groups: list, events: dict) -> dict:
-    """Wpisy guarda i hooków modułów; zdarzenia ck, których już nie ma, znikają."""
+    """Guard and module hook entries; ck events that no longer exist disappear."""
     extra = module_groups(adapter, events)
     d = add_hooks(d, event, guard_groups + extra.pop(event, []))
     for ev in sorted({modhooks.PRE_EVENT[adapter], modhooks.STOP_EVENT[adapter]} - {event}):
@@ -453,45 +453,45 @@ def gemini_merge(events: dict | None = None) -> Merge:
 
 
 def merges(events: dict | None = None) -> list[Merge]:
-    """Łączenie ustawień narzędzi; `events` to zdarzenia z hooków modułów (`hook_events`)."""
+    """Merging of tool settings; `events` are the events from module hooks (`hook_events`)."""
     events = events or {}
     return [_hooks_merge("claude", ".claude/settings.local.json", "PreToolUse", _claude_groups, events),
             _hooks_merge("codex", ".codex/hooks.json", "PreToolUse", _codex_groups, events),
             gemini_merge(events)]
 
 
-# ---------------------------------------------------------------- wskaźniki do instrukcji
+# ---------------------------------------------------------------- pointers to the instructions
 
 POINTER_FILES = ("CLAUDE.md", "CLAUDE.local.md", "GEMINI.md")
 
 
 def pointers(adapters: list[str], agents_path: str, tracked: Callable[[str], bool], mode: str
              ) -> tuple[dict[str, str], list[str]]:
-    """Pliki instrukcji narzędzi, które mają wskazywać blok ck (rel → treść bloku), i uwagi o tym, czego się nie da."""
+    """Tool instruction files that should point to the ck block (rel → block body), and notes on what cannot be done."""
     out: dict[str, str] = {}
     notes: list[str] = []
     local = agents_path != "AGENTS.md"
     if "claude" in adapters:
         rel = "CLAUDE.local.md" if tracked("CLAUDE.md") and mode != "shared" else "CLAUDE.md"
-        out[rel] = f"Instrukcje projektu i harnessu ck-adlc: @{agents_path}"
+        out[rel] = f"Project and ck-adlc harness instructions: @{agents_path}"
     if "gemini" in adapters and local:
         if tracked("GEMINI.md") and mode != "shared":
-            notes.append(f"Gemini: GEMINI.md jest w gicie, a blok harnessu jest w {agents_path}; Gemini go nie "
-                         "zobaczy w trybie prywatnym (tryb zespołowy dopisze blok do AGENTS.md).")
+            notes.append(f"Gemini: GEMINI.md is in git and the harness block is in {agents_path}; Gemini will not "
+                         "see it in private mode (shared mode will append the block to AGENTS.md).")
         else:
-            out["GEMINI.md"] = f"Instrukcje harnessu ck-adlc: @./{agents_path}"
+            out["GEMINI.md"] = f"ck-adlc harness instructions: @./{agents_path}"
     if local:
         for a in ("codex", "copilot"):
             if a in adapters:
-                notes.append(f"{a}: czyta tylko AGENTS.md z repo, a blok harnessu jest w {agents_path} (AGENTS.md "
-                             "jest w gicie, tryb prywatny). Zasady harnessu zobaczy po instalacji w trybie zespołowym.")
+                notes.append(f"{a}: reads only AGENTS.md from the repo; the block is in {agents_path} (AGENTS.md "
+                             "is in git, private mode). It will see the harness rules after an install in shared mode.")
     return out, notes
 
 
-# ---------------------------------------------------------------- zaufanie narzędzia do repo (plan 10.1, reguła 10)
+# ---------------------------------------------------------------- the tool's trust in the repo (plan 10.1, rule 10)
 
 def tool_home() -> Path:
-    """Katalog domowy, w którym narzędzia trzymają swoje ustawienia; `CK_TOOLS_HOME` zmienia go w testach."""
+    """The home directory where tools keep their settings; `CK_TOOLS_HOME` changes it in tests."""
     env = os.environ.get("CK_TOOLS_HOME")
     return Path(env) if env else Path.home()
 
@@ -535,7 +535,7 @@ class Trust:
 
 
 def _claude(root: Path, home: Path) -> Trust:
-    # CLAUDE_CONFIG_DIR przenosi ustawienia Claude Code (także .claude.json) z katalogu domowego.
+    # CLAUDE_CONFIG_DIR moves the Claude Code settings (including .claude.json) out of the home directory.
     base = Path(os.environ["CLAUDE_CONFIG_DIR"]) if os.environ.get("CLAUDE_CONFIG_DIR") else home
     data = _json(base / ".claude.json")
     if not isinstance(data, dict):
@@ -545,8 +545,8 @@ def _claude(root: Path, home: Path) -> Trust:
             if entry.get("hasTrustDialogAccepted"):
                 return Trust("claude", "trusted")
             break
-    return Trust("claude", "untrusted", "otwórz repo w Claude Code i zaakceptuj okno zaufania; bez tego "
-                                        "ustawienia projektu (hooki ck guard) nie działają")
+    return Trust("claude", "untrusted", "open the repo in Claude Code and accept the trust dialog; without it "
+                                        "the project settings (ck guard hooks) do not work")
 
 
 def _codex(root: Path, home: Path) -> Trust:
@@ -560,9 +560,9 @@ def _codex(root: Path, home: Path) -> Trust:
         return Trust("codex", "unknown")
     for key, entry in (data.get("projects") or {}).items():
         if _inside(key, root) and isinstance(entry, dict) and entry.get("trust_level") == "trusted":
-            return Trust("codex", "trusted", "hooki z .codex/hooks.json zatwierdź raz w Codex komendą /hooks")
-    return Trust("codex", "untrusted", "zaufaj repo w Codex (pytanie przy pierwszym uruchomieniu); bez tego "
-                                       "Codex pomija .codex/ i hooki ck guard")
+            return Trust("codex", "trusted", "approve .codex/hooks.json hooks once in Codex with /hooks")
+    return Trust("codex", "untrusted", "trust the repo in Codex (it asks on the first run); without it "
+                                       "Codex skips .codex/ and the ck guard hooks")
 
 
 def _gemini(root: Path, home: Path) -> Trust:
@@ -579,8 +579,8 @@ def _gemini(root: Path, home: Path) -> Trust:
     if state == "trusted":
         return Trust("gemini", "trusted")
     return Trust("gemini", "untrusted" if state == "untrusted" else "unknown",
-                 "zaufaj folderowi w Gemini CLI (/permissions); w niezaufanym folderze .gemini/settings.json "
-                 "z hookami ck guard jest pomijany")
+                 "trust the folder in Gemini CLI (/permissions); in an untrusted folder .gemini/settings.json "
+                 "with the ck guard hooks is skipped")
 
 
 def _copilot(root: Path, home: Path) -> Trust:
@@ -589,16 +589,16 @@ def _copilot(root: Path, home: Path) -> Trust:
         return Trust("copilot", "unknown")
     if any(isinstance(k, str) and _inside(k, root) for k in data.get("trusted_folders") or []):
         return Trust("copilot", "trusted")
-    return Trust("copilot", "untrusted", "zaufaj folderowi przy starcie Copilot CLI")
+    return Trust("copilot", "untrusted", "trust the folder when Copilot CLI starts")
 
 
 TRUST = {"claude": _claude, "codex": _codex, "gemini": _gemini, "copilot": _copilot}
 
 
 def gemini_unacknowledged(root: Path) -> list[str]:
-    """Agenci `ck-*` w `.gemini/agents/`, których Gemini CLI jeszcze nie potwierdził. Gemini ładuje agenta
-    projektu dopiero po zgodzie człowieka zapisanej w `~/.gemini/acknowledgments/agents.json` (katalog projektu →
-    nazwa → sha256 treści pliku); zmiana pliku wymaga nowej zgody. `ck` niczego tam nie zapisuje."""
+    """`ck-*` agents in `.gemini/agents/` that Gemini CLI has not acknowledged yet. Gemini loads a project agent
+    only after the human's consent saved in `~/.gemini/acknowledgments/agents.json` (project directory →
+    name → sha256 of the file content); a changed file needs new consent. `ck` writes nothing there."""
     adir = root / ".gemini" / "agents"
     if not adir.is_dir():
         return []
@@ -620,6 +620,6 @@ def gemini_unacknowledged(root: Path) -> list[str]:
 
 
 def trust(root: Path, adapters: list[str]) -> list[Trust]:
-    """Czy każde narzędzie ufa repo. Tylko czyta pliki w katalogu domowym; brak pliku = nie wiadomo."""
+    """Whether each tool trusts the repo. Only reads files in the home directory; no file = unknown."""
     home = tool_home()
     return [TRUST[a](root, home) for a in adapters if a in TRUST]

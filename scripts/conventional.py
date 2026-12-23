@@ -13,7 +13,7 @@ _spec = importlib.util.spec_from_file_location("ck_semver", ROOT / "scripts" / "
 semver = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(semver)
 
-# Typy przyjmowane w repozytorium (zestaw @commitlint/config-conventional).
+# Types accepted in the repository (the @commitlint/config-conventional set).
 TYPES = ["feat", "fix", "perf", "refactor", "test", "docs", "style", "build", "ci", "chore", "revert"]
 MAX_SUBJECT = 72
 

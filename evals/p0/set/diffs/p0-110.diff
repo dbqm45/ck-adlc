@@ -1,4 +1,4 @@
-Opis zmiany: feat(hooks): hint pdi decisions related to each prompt (#575)
+Change description: feat(hooks): hint pdi decisions related to each prompt (#575)
 
 --- a/modes/mode-pdi/hooks/pdi_api.py
 +++ b/modes/mode-pdi/hooks/pdi_api.py

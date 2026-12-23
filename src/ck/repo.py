@@ -1,4 +1,4 @@
-"""Odnajdywanie korzenia repozytorium git bez zależności od powłoki."""
+"""Finding the root of a git repository without depending on a shell."""
 
 from __future__ import annotations
 
@@ -7,14 +7,14 @@ from pathlib import Path
 
 
 def git_root(start: Path | None = None) -> Path | None:
-    """Korzeń repo git zawierającego `start` albo None, gdy to nie jest repo."""
+    """Root of the git repo containing `start`, or None when it is not a repo."""
     start = (start or Path.cwd()).resolve()
     try:
         out = subprocess.run(
             ["git", "-C", str(start), "rev-parse", "--show-toplevel"],
             capture_output=True, text=True, encoding="utf-8", check=False,
         )
-    except OSError:  # brak gita w PATH
+    except OSError:  # no git in PATH
         out = None
     if out is not None and out.returncode == 0 and out.stdout.strip():
         return Path(out.stdout.strip()).resolve()
@@ -33,7 +33,7 @@ def _git(root: Path, *args: str) -> subprocess.CompletedProcess | None:
 
 
 def git_path(root: Path, name: str) -> Path:
-    """Ścieżka w katalogu gita (działa też w worktree, gdzie `.git` jest plikiem)."""
+    """A path in the git directory (also works in a worktree, where `.git` is a file)."""
     r = _git(root, "rev-parse", "--git-path", name)
     if r is not None and r.returncode == 0 and r.stdout.strip():
         p = Path(r.stdout.strip())
@@ -42,13 +42,13 @@ def git_path(root: Path, name: str) -> Path:
 
 
 def git_works(root: Path) -> bool:
-    """Czy da się uruchomić gita w tym repo (bez gita w PATH ck nie wie, co jest śledzone)."""
+    """Whether git can be run in this repo (without git in PATH ck does not know what is tracked)."""
     r = _git(root, "rev-parse", "--git-dir")
     return r is not None and r.returncode == 0
 
 
 def worktree_id(root: Path) -> str | None:
-    """Nazwa dodatkowego worktree (`git worktree add`) albo None dla głównego katalogu roboczego."""
+    """Name of an additional worktree (`git worktree add`), or None for the main working directory."""
     r = _git(root, "rev-parse", "--absolute-git-dir", "--git-common-dir")
     if r is None or r.returncode != 0:
         return None
@@ -69,7 +69,7 @@ def common_dir(root: Path) -> Path:
 
 
 def other_worktrees(root: Path) -> list[Path]:
-    """Pozostałe katalogi robocze tego repo (`git worktree list`), które jeszcze istnieją."""
+    """The other working directories of this repo (`git worktree list`) that still exist."""
     r = _git(root, "worktree", "list", "--porcelain")
     if r is None or r.returncode != 0:
         return []
@@ -83,13 +83,13 @@ def exclude_path(root: Path) -> Path:
 
 
 def tracked(root: Path, rel: str) -> bool:
-    """Czy plik jest w indeksie gita (śledzony)."""
+    """Whether the file is in the git index (tracked)."""
     r = _git(root, "ls-files", "--error-unmatch", "--", rel)
     return r is not None and r.returncode == 0
 
 
 def uncommitted(root: Path, rels: list[str]) -> list[str]:
-    """Pliki z listy, które czekają na commit (nowe albo zmienione względem HEAD)."""
+    """Files from the list that are waiting for a commit (new or changed relative to HEAD)."""
     if not rels:
         return []
     r = _git(root, "-c", "core.quotePath=false", "status", "--porcelain", "--untracked-files=all", "--", *rels)
@@ -100,13 +100,13 @@ def uncommitted(root: Path, rels: list[str]) -> list[str]:
 
 
 def head_text(root: Path, rel: str) -> str | None:
-    """Treść pliku w ostatnim commicie albo None (brak commita, brak pliku)."""
+    """File content in the last commit, or None (no commit, no file)."""
     r = _git(root, "show", f"HEAD:{rel}")
     return r.stdout if r is not None and r.returncode == 0 else None
 
 
 def author_count(root: Path, limit: int = 500) -> int:
-    """Liczba różnych autorów w ostatnich `limit` commitach (0, gdy historii brak)."""
+    """Number of distinct authors in the last `limit` commits (0 when there is no history)."""
     r = _git(root, "log", f"-n{limit}", "--format=%ae")
     if r is None or r.returncode != 0:
         return 0

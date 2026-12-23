@@ -1,5 +1,5 @@
-"""Warstwy ustawień. Odpowiedniki testów `tf` `core/tests/test_config_layers.py` (CL-1…CL-6) dla trzech warstw
-ck-adlc oraz reguł `narrow`, `locked`, `fixed`, `projectOnly`, `personTighten`."""
+"""Settings layers. Counterparts of the `tf` tests `core/tests/test_config_layers.py` (CL-1…CL-6) for the three layers
+of ck-adlc and the rules `narrow`, `locked`, `fixed`, `projectOnly`, `personTighten`."""
 
 import json
 import unittest
@@ -42,14 +42,14 @@ class LayersTest(TempDirMixin, unittest.TestCase):
         write(self.root / "adlc.config.json", {"language": "en", "adapters": ["codex"]})
         write(self.home / "config.json", {"language": "de"})
         r = config.load(self.root)
-        self.assertEqual([lay.name for lay in r.layers], ["rdzeń", "projekt", "osoba", "osoba (repo)"])
-        self.assertEqual((r.value("language"), r.entries["language"].source), ("de", "osoba"))
-        self.assertEqual((r.value("adapters"), r.entries["adapters"].source), (["codex"], "projekt"))
-        self.assertEqual(r.entries["modules.enabled"].source, "rdzeń")
+        self.assertEqual([lay.name for lay in r.layers], ["core", "project", "person", "person (repo)"])
+        self.assertEqual((r.value("language"), r.entries["language"].source), ("de", "person"))
+        self.assertEqual((r.value("adapters"), r.entries["adapters"].source), (["codex"], "project"))
+        self.assertEqual(r.entries["modules.enabled"].source, "core")
         write(self.root / ".ck-adlc" / "me.json", {"language": "fr"})
-        self.assertEqual(config.load(self.root).entries["language"].source, "osoba (repo)")
+        self.assertEqual(config.load(self.root).entries["language"].source, "person (repo)")
 
-    def test_person_cannot_loosen_guard(self):                 # CL-2: wyższa warstwa to sufit
+    def test_person_cannot_loosen_guard(self):                 # CL-2: the higher layer is the ceiling
         write(self.home / "config.json", {"safety": {"guards": {"bash": "allow"}}})
         r = config.load(self.root)
         self.assertEqual(r.value("safety.guards.bash"), "ask")
@@ -69,7 +69,7 @@ class LayersTest(TempDirMixin, unittest.TestCase):
         write(self.home / "config.json", {"language": "pl", "safety": {"guards": {"bash": "deny"}}})
         r = config.load(self.root)
         self.assertEqual(r.value("language"), "en")
-        self.assertEqual(r.value("safety.guards.bash"), "ask")     # prefiks blokuje całe poddrzewo
+        self.assertEqual(r.value("safety.guards.bash"), "ask")     # a prefix locks the whole subtree
         self.assertEqual({i.key for i in r.issues if i.kind == "locked"}, {"language", "safety.guards.bash"})
         self.assertTrue(all(i.problem for i in r.issues if i.kind == "locked"))
 
@@ -96,28 +96,28 @@ class LayersTest(TempDirMixin, unittest.TestCase):
         self.assertEqual(config.load(self.root).value("models.tiers"), {"claude": {"fast": "haiku", "deep": "opus"}})
 
     def test_set_and_unset(self):
-        path = config.set_value(self.root, "language", "en", config.PERSON)
+        path = config.set_value(self.root, "language", "de", config.PERSON)
         self.assertEqual(path, self.home / "config.json")
-        self.assertEqual(config.load(self.root).value("language"), "en")
+        self.assertEqual(config.load(self.root).value("language"), "de")
         config.set_value(self.root, "adapters", "claude,codex", config.PROJECT)
         self.assertEqual(json.loads((self.root / "adlc.config.json").read_text("utf-8"))["adapters"],
                          ["claude", "codex"])
         config.set_value(self.root, "models.allowed", '["opus"]', config.PROJECT)
         config.set_value(self.root, "language", "fr", config.PERSON_REPO)
-        self.assertEqual(config.load(self.root).entries["language"].source, "osoba (repo)")
+        self.assertEqual(config.load(self.root).entries["language"].source, "person (repo)")
         self.assertEqual(config.unset_value(self.root, "language", config.PERSON_REPO)[1], True)
-        self.assertEqual(config.load(self.root).value("language"), "en")
+        self.assertEqual(config.load(self.root).value("language"), "de")
 
     def test_set_refusals_explain_why(self):
         write(self.root / "adlc.config.json", {"locked": ["language"], "models": {"allowed": ["opus"]}})
         cases = [
-            ("language", "en", config.PERSON, "zablokowany"),
-            ("safety.secretScan", "false", config.PROJECT, "stały"),
-            ("modules.required", "x", config.PERSON, "tylko projekt"),
-            ("safety.guards.bash", "allow", config.PERSON, "zaostrzyć"),
-            ("models.allowed", "haiku", config.PERSON, "zwężać"),
-            ("adapters", "vim", config.PERSON, "niedozwolone"),
-            ("nope", "1", config.PERSON, "nieznany"),
+            ("language", "de", config.PERSON, "locked by the project"),
+            ("safety.secretScan", "false", config.PROJECT, "fixed core key"),
+            ("modules.required", "x", config.PERSON, "only the project"),
+            ("safety.guards.bash", "allow", config.PERSON, "tighten"),
+            ("models.allowed", "haiku", config.PERSON, "narrowed"),
+            ("adapters", "vim", config.PERSON, "not allowed"),
+            ("nope", "1", config.PERSON, "unknown"),
         ]
         for key, raw, layer, word in cases:
             with self.subTest(key=key):
@@ -131,15 +131,15 @@ class LayersTest(TempDirMixin, unittest.TestCase):
         r = self.ck(self.root, "config", "--json")
         self.assertEqual(r.returncode, 0, r.stderr)
         keys = json.loads(r.stdout)["keys"]
-        self.assertEqual(keys["adapters"]["source"], "projekt")
-        self.assertEqual(keys["language"]["source"], "rdzeń")
+        self.assertEqual(keys["adapters"]["source"], "project")
+        self.assertEqual(keys["language"]["source"], "core")
         self.assertTrue(keys["safety.secretScan"]["fixed"])
         r = self.ck(self.root, "config", "safety")
         self.assertIn("safety.guards.bash", r.stdout)
         self.assertNotIn("language", r.stdout)
         r = self.ck(self.root, "config", "set", "safety.secretScan", "false")
         self.assertEqual(r.returncode, 1)
-        self.assertIn("stały", r.stderr)
+        self.assertIn("fixed core key", r.stderr)
         self.assertEqual(self.ck(self.root, "config", "set", "language").returncode, 2)
 
 

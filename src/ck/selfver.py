@@ -1,9 +1,10 @@
-"""Najnowsze wydanie ck-adlc: tagi `vX.Y.Z` w repo pakietu (`git ls-remote`, ta sama reguła co skrypty instalacji).
+"""Latest ck-adlc release: `vX.Y.Z` tags in the package repo (`git ls-remote`, the same rule as the install scripts).
 
-`ck info` sprawdza je najwyżej raz na dobę (wynik w `~/.ck-adlc/latest.json`), z krótkim limitem czasu i bez
-błędu, gdy sieci nie ma. W CI i z `CK_NO_UPDATE_CHECK=1` nie sprawdza wcale. `ck update --self` pyta zawsze.
+`ck info` checks them at most once a day (result in `~/.ck-adlc/latest.json`), with a short time limit and without
+an error when there is no network. In CI and with `CK_NO_UPDATE_CHECK=1` it does not check at all. `ck update --self`
+always asks.
 
-Adres repo: `CK_SELF_REPO` (np. lustro w firmie); domyślnie `REPO`.
+Repo address: `CK_SELF_REPO` (e.g. a company mirror); `REPO` by default.
 """
 
 from __future__ import annotations
@@ -26,7 +27,7 @@ def repo_url() -> str:
 
 
 def source(version: str) -> str:
-    """Źródło pakietu dla `uv tool install` / `pipx install` (jak w install.sh)."""
+    """Package source for `uv tool install` / `pipx install` (as in install.sh)."""
     return f"git+{repo_url()}@v{version}"
 
 
@@ -44,7 +45,7 @@ def disabled() -> bool:
 
 
 def fetch(timeout: float = 10) -> str | None:
-    """Najnowsza wersja z repo albo None (brak gita, sieci, odpowiedzi w czasie albo tagów)."""
+    """Latest version from the repo, or None (no git, network, response in time or tags)."""
     env = {**os.environ, "GIT_TERMINAL_PROMPT": "0"}
     try:
         r = subprocess.run(["git", "ls-remote", "--tags", "--refs", repo_url(), "v*"], capture_output=True,
@@ -60,7 +61,7 @@ def _cache_file():
 
 
 def latest(*, refresh: bool = False, timeout: float = 5) -> str | None:
-    """Najnowsza wersja: z pamięci (do doby, dla tego samego repo) albo z sieci; zapisuje wynik każdego sprawdzenia."""
+    """Latest version: from the cache (up to a day, for the same repo) or the network; saves every result."""
     path = _cache_file()
     if not refresh:
         try:
@@ -70,8 +71,8 @@ def latest(*, refresh: bool = False, timeout: float = 5) -> str | None:
         except (OSError, ValueError, TypeError, AttributeError):
             pass
     found = fetch(timeout)
-    # Zapis także nieudanego sprawdzenia (latest: null): za firmowym proxy bez dostępu do repo `ck info` nie czeka
-    # przy każdym uruchomieniu, tylko raz na dobę. `ck update --self` (refresh) pyta zawsze.
+    # A failed check is saved too (latest: null): behind a company proxy without repo access `ck info` does not wait
+    # on every run, only once a day. `ck update --self` (refresh) always asks.
     try:
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(json.dumps({"repo": repo_url(), "latest": found, "checked": time.time()}) + "\n",

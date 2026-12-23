@@ -1,4 +1,4 @@
-Opis zmiany: Rabat procentowy do 100% dla akcji specjalnych.
+Change description: Percentage discount up to 100% for special campaigns.
 
 --- a/sklep/ceny.py
 +++ b/sklep/ceny.py

@@ -1,63 +1,63 @@
-# Ustawienia ck-adlc: warstwy, polityka organizacji i klucze
+# ck-adlc settings: layers, organization policy and keys
 
-Ten dokument opisuje, jak ustawić ck-adlc na poziomie organizacji, projektu i osoby, jak działa polityka organizacji (`extends`) i jakie klucze ustawień istnieją. Decyzje projektowe są w [ADR-0004](adr/0004-settings-layers.md) i [ADR-0006](adr/0006-organization-layer.md).
+This document describes how to configure ck-adlc at the organization, project and person level, how the organization policy (`extends`) works and which setting keys exist. The design decisions are in [ADR-0004](adr/0004-settings-layers.md) and [ADR-0006](adr/0006-organization-layer.md).
 
-## W skrócie
+## In short
 
-- Ustawienia są w czterech warstwach: **rdzeń → organizacja → projekt → osoba**. Niższa warstwa zmienia wyższą, chyba że wyższa to zablokowała.
-- **Organizacja** publikuje plik polityki, a projekt wskazuje go kluczem `extends` w `adlc.config.json`, np. `"extends": "github:acme/ck-adlc-policy/org.json@v1"`.
-- Polityka ma dwie sekcje: **`defaults`** (zalecenia, które projekt i osoba mogą zmienić) i **`enforced`** (granice, których projekt ani osoba nie obejdą).
-- `ck config` pokazuje każdą wartość i warstwę, z której pochodzi; `ck info` zgłasza naruszenia (kod `1`, nadaje się na check w CI).
-- Polityka z GitHuba jest pobierana tylko w `ck install` i `ck update`, przypinana w `adlc.lock.json` i czytana z kopii lokalnej. Codzienna praca nie czeka na sieć.
-- Plik polityki w repo projektu można edytować (na czas przygotowania). Polityki z repo organizacji nie da się lokalnie zmienić ani odłączyć; ręczne obejścia wykrywa `ck info --verify-org` / `--require-org` w CI.
+- Settings come in four layers: **core → organization → project → person**. A lower layer changes a higher one unless the higher one has locked it.
+- The **organization** publishes a policy file, and the project points to it with the `extends` key in `adlc.config.json`, e.g. `"extends": "github:acme/ck-adlc-policy/org.json@v1"`.
+- The policy has two sections: **`defaults`** (recommendations that the project and the person can change) and **`enforced`** (limits that neither the project nor the person can bypass).
+- `ck config` shows every value and the layer it comes from; `ck info` reports violations (code `1`, suitable for a CI check).
+- A policy from GitHub is fetched only in `ck install` and `ck update`, pinned in `adlc.lock.json` and read from a local copy. Daily work does not wait for the network.
+- A policy file in the project repo can be edited (for the preparation period). A policy from the organization's repo cannot be changed or detached locally; manual workarounds are detected by `ck info --verify-org` / `--require-org` in CI.
 
-## 1. Warstwy i pliki
+## 1. Layers and files
 
-| # | Warstwa | Plik | Kto ustawia | W gicie |
+| # | Layer | File | Who sets it | In git |
 | --- | --- | --- | --- | --- |
-| 1 | rdzeń | `schema.json` w pakiecie `ck` | autorzy ck-adlc | - |
-| 2 | organizacja | plik polityki wskazany przez `extends` (sekcje `defaults` i `enforced`) | zespół platformy | w repo polityki albo w repo projektu |
-| 3 | projekt | `adlc.config.json` w korzeniu repo | zespół projektu | tak, w trybie zespołowym |
-| 4 | osoba | `~/.ck-adlc/config.json` (wszystkie repo), potem `.ck-adlc/me.json` (tylko to repo) | programista | nie |
+| 1 | core | `schema.json` in the `ck` package | ck-adlc authors | - |
+| 2 | organization | policy file pointed to by `extends` (sections `defaults` and `enforced`) | platform team | in the policy repo or in the project repo |
+| 3 | project | `adlc.config.json` in the repo root | project team | yes, in shared mode |
+| 4 | person | `~/.ck-adlc/config.json` (all repos), then `.ck-adlc/me.json` (this repo only) | developer | no |
 
-Wartość końcowa klucza powstaje przez nałożenie warstw od 1 do 4. Obiekty są scalane głęboko, a wartości proste i listy są zastępowane, z wyjątkami opisanymi w sekcji 3 (reguły kluczy) i w sekcji 4 (`enforced`).
+The final value of a key comes from applying layers 1 to 4. Objects are deep-merged, while simple values and lists are replaced, with the exceptions described in section 3 (key rules) and section 4 (`enforced`).
 
-## 2. Jak ustawić wartość
+## 2. How to set a value
 
-### Komendą `ck config`
-
-```bash
-ck config                                  # wszystkie klucze: wartość, warstwa, oznaczenia
-ck config safety                           # klucze zaczynające się od "safety."
-ck config --json                           # to samo jako JSON (np. do skryptów)
-```
+### With the `ck config` command
 
 ```bash
-ck config set language en                  # osoba, wszystkie repo (~/.ck-adlc/config.json)
-ck config set language en --me             # osoba, tylko to repo (.ck-adlc/me.json)
-ck config set models.allowed "claude-*,gpt-*" --project   # projekt (adlc.config.json)
-ck config unset language --me              # usuwa wartość z warstwy
+ck config                                  # all keys: value, layer, markers
+ck config safety                           # keys starting with "safety."
+ck config --json                           # the same as JSON (e.g. for scripts)
 ```
 
-Wartość jest czytana jako JSON, a gdy to się nie uda, jako tekst. Listy można podać po przecinku (`a,b,c`) albo jako JSON (`'["a","b"]'`), obiekty jako JSON (`'{"claude": {"deep": "opus"}}'`).
+```bash
+ck config set language pl                  # person, all repos (~/.ck-adlc/config.json)
+ck config set language pl --me             # person, this repo only (.ck-adlc/me.json)
+ck config set models.allowed "claude-*,gpt-*" --project   # project (adlc.config.json)
+ck config unset language --me              # removes the value from the layer
+```
 
-`ck config set` sprawdza zapis tymi samymi regułami co odczyt. Jeśli wartość zostałaby pominięta (klucz zablokowany, lista poszerzona, guard poluzowany), zapis jest odrzucany z wyjaśnieniem, np.:
+The value is read as JSON and, if that fails, as text. Lists can be given comma-separated (`a,b,c`) or as JSON (`'["a","b"]'`), objects as JSON (`'{"claude": {"deep": "opus"}}'`).
+
+`ck config set` checks a write with the same rules as a read. If the value would be ignored (key locked, list widened, guard loosened), the write is rejected with an explanation, e.g.:
 
 ```
-✗ safety.guards.bash: minimum organizacji to 'ask'; dozwolone: ['ask', 'deny']
+✗ safety.guards.bash: organization minimum is 'ask'; allowed: ['ask', 'deny']
 ```
 
-Warstwy organizacji nie ustawia się komendą: plik polityki edytuje zespół platformy w swoim repo.
+Organization layers are not set with a command: the platform team edits the policy file in its own repo.
 
-### Edycją pliku
+### By editing a file
 
-Pliki ustawień to zwykły JSON z kluczami zagnieżdżonymi według kropek. `safety.guards.bash` to:
+Settings files are plain JSON with keys nested along the dots. `safety.guards.bash` is:
 
 ```json
 { "safety": { "guards": { "bash": "deny" } } }
 ```
 
-Przykład `adlc.config.json`:
+Example `adlc.config.json`:
 
 ```json
 {
@@ -70,32 +70,32 @@ Przykład `adlc.config.json`:
 }
 ```
 
-Po ręcznej edycji uruchom `ck config` albo `ck info`, żeby zobaczyć wynik i ewentualne naruszenia.
+After editing by hand run `ck config` or `ck info` to see the result and any violations.
 
-## 3. Reguły kluczy
+## 3. Key rules
 
-Każdy klucz w schemacie ma typ i może mieć jedną z reguł:
+Every key in the schema has a type and can have one of the rules:
 
-| Reguła | Co znaczy | Klucze |
+| Rule | What it means | Keys |
 | --- | --- | --- |
-| `fixed` | klucz stały rdzenia (minimum bezpieczeństwa); nie zmienia go żadna warstwa, także organizacja | `safety.secretScan` |
-| `narrow` | lista wzorców, która może się tylko zwężać. Wartość domyślna (rdzeń, `defaults` organizacji) niczego nie ogranicza. Pierwsza warstwa ponad osobą, która ją ustawi (`enforced` organizacji albo projekt), wyznacza listę; każda niższa tylko ją zawęża. Osoba zawsze tylko zawęża | `models.allowed`, `modules.sources` |
-| `tighten` | wybór z uporządkowanej listy (od najluźniejszej do najostrzejszej). Osoba wybiera tylko wartość ostrzejszą niż bieżąca; wartość z `enforced` organizacji to minimum także dla projektu | `safety.guards.bash`, `safety.guards.paths` |
-| `grow` | po `enforced` organizacji niższe warstwy mogą tylko dopisać elementy | `modules.required`, `modules.catalog` |
-| `projectOnly` | klucza nie ustawia osoba (tylko organizacja albo projekt) | `modules.required`, `locked` |
+| `fixed` | a fixed core key (security minimum); no layer changes it, not even the organization | `safety.secretScan` |
+| `narrow` | a list of patterns that can only be narrowed. The default value (core, the organization's `defaults`) restricts nothing. The first layer above the person that sets it (the organization's `enforced` or the project) determines the list; every lower one only narrows it. The person always only narrows | `models.allowed`, `modules.sources` |
+| `tighten` | a choice from an ordered list (from the loosest to the strictest). The person picks only a value stricter than the current one; a value from the organization's `enforced` is the minimum for the project too | `safety.guards.bash`, `safety.guards.paths` |
+| `grow` | after the organization's `enforced`, lower layers can only append items | `modules.required`, `modules.catalog` |
+| `projectOnly` | the person does not set the key (only the organization or the project) | `modules.required`, `locked` |
 
-Wzorce w listach `narrow` używają `*` (dowolny ciąg), `?` (jeden znak) i `[...]`. Pojedyncze `*` znaczy "wszystko". Wzorzec w niższej warstwie przechodzi tylko wtedy, gdy jest dosłownie taki sam jak w wyższej: `claude-sonnet-4-*` nie poszerza `claude-sonnet-4-?`. Zwykła nazwa przechodzi, gdy pasuje do wzorca wyższej warstwy (`claude-opus` mieści się w `claude-*`).
+Patterns in `narrow` lists use `*` (any string), `?` (one character) and `[...]`. A single `*` means "everything". A pattern in a lower layer passes only when it is literally the same as in the higher one: `claude-sonnet-4-*` does not widen `claude-sonnet-4-?`. A plain name passes when it matches a pattern of the higher layer (`claude-opus` fits in `claude-*`).
 
-**Blokady projektu (`locked`).** Projekt wpisuje do `locked` klucze albo prefiksy kluczy, których osoba nie zmienia: `"locked": ["language", "safety"]` blokuje `language` i wszystkie klucze `safety.*`. W kluczu-obiekcie można zablokować część: `"locked": ["models.tiers.claude"]`.
+**Project locks (`locked`).** The project puts in `locked` the keys or key prefixes that the person does not change: `"locked": ["language", "safety"]` locks `language` and all `safety.*` keys. In an object key a part can be locked: `"locked": ["models.tiers.claude"]`.
 
-## 4. Polityka organizacji (`extends`)
+## 4. Organization policy (`extends`)
 
-### Plik polityki
+### Policy file
 
 ```json
 {
   "name": "Acme",
-  "description": "Polityka ck-adlc dla zespołów Acme.",
+  "description": "ck-adlc policy for Acme teams.",
   "defaults": {
     "language": "pl",
     "models": { "tiers": { "claude": { "fast": "haiku", "std": "sonnet", "deep": "opus" } } }
@@ -108,60 +108,60 @@ Wzorce w listach `narrow` używają `*` (dowolny ciąg), `?` (jeden znak) i `[..
 }
 ```
 
-Dozwolone sekcje: `name`, `description`, `$schema`, `defaults`, `enforced`. Inna sekcja to ostrzeżenie w `ck info`. Wzór: [examples/adlc.org.json](examples/adlc.org.json).
+Allowed sections: `name`, `description`, `$schema`, `defaults`, `enforced`. Any other section is a warning in `ck info`. Template: [examples/adlc.org.json](examples/adlc.org.json).
 
-- **`defaults`**: wartości zalecane. Zastępują wartości domyślne rdzenia; projekt i osoba mogą je zmienić. Listy `narrow` z `defaults` niczego nie ograniczają.
-- **`enforced`**: granice. Co dokładnie znaczy wymuszenie, zależy od reguły klucza:
+- **`defaults`**: recommended values. They replace the core defaults; the project and the person can change them. `narrow` lists from `defaults` restrict nothing.
+- **`enforced`**: limits. What exactly enforcement means depends on the key's rule:
 
-| Klucz w `enforced` | Skutek dla projektu i osoby |
+| Key in `enforced` | Effect for the project and the person |
 | --- | --- |
-| lista `narrow` (`models.allowed`, `modules.sources`) | mogą ją tylko zawęzić |
-| `tighten` (`safety.guards.*`) | wartość organizacji to minimum; można wybrać ostrzejszą |
-| `grow` (`modules.required`) | mogą tylko dopisać moduły |
-| obiekt (`models.tiers`) | podane części są zablokowane; resztę można ustawić |
-| każdy inny klucz | wartość zablokowana |
+| `narrow` list (`models.allowed`, `modules.sources`) | they can only narrow it |
+| `tighten` (`safety.guards.*`) | the organization's value is the minimum; a stricter one can be chosen |
+| `grow` (`modules.required`) | they can only append modules |
+| object (`models.tiers`) | the given parts are locked; the rest can be set |
+| any other key | the value is locked |
 
-Organizacja nie zmienia kluczy `fixed` i nie używa `locked` (blokuje przez `enforced`). Plik polityki nie może mieć własnego `extends`.
+The organization does not change `fixed` keys and does not use `locked` (it locks through `enforced`). A policy file cannot have its own `extends`.
 
-Gdy projekt albo osoba próbuje obejść `enforced`, ich wartość jest pomijana i obowiązuje wartość organizacji, więc praca toczy się dalej. Naruszenie jest zgłaszane jako problem: `ck info` kończy się kodem `1`, a `ck config set` odmawia zapisu.
+When the project or the person tries to bypass `enforced`, their value is ignored and the organization's value applies, so work goes on. The violation is reported as a problem: `ck info` ends with code `1`, and `ck config set` refuses the write.
 
-### Skąd brać politykę
+### Where to take the policy from
 
-**Plik w repo projektu** (na start, do wypróbowania):
+**A file in the project repo** (to start with, to try it out):
 
 ```json
 { "extends": "./adlc.org.json" }
 ```
 
-Ścieżka jest względna do korzenia repo i musi w nim zostać (`../` poza repo jest odrzucane).
+The path is relative to the repo root and must stay inside it (`../` outside the repo is rejected).
 
-**Plik w innym repo na GitHubie** (docelowo):
+**A file in another GitHub repo** (the target setup):
 
 ```json
-{ "extends": "github:<właściciel>/<repo>/<ścieżka do pliku>@<wersja>" }
+{ "extends": "github:<owner>/<repo>/<path to the file>@<version>" }
 { "extends": "github:acme/ck-adlc-policy/org.json@v1" }
 { "extends": "github:acme/ck-adlc-policy/teams/payments.json@3f2c9a1d0e4b5c6d7e8f9a0b1c2d3e4f5a6b7c8d" }
 ```
 
-`<wersja>` to tag, gałąź albo pełny SHA commita. Zalecany jest tag albo SHA. Gałąź (`@main`) albo brak `@wersja` działa, ale `ck info` ostrzega, że wersja nie jest przypięta: zmiana w repo polityki trafi do projektu przy najbliższym `ck update` bez zmiany odwołania.
+`<version>` is a tag, a branch or a full commit SHA. A tag or a SHA is recommended. A branch (`@main`) or a missing `@version` works, but `ck info` warns that the version is not pinned: a change in the policy repo reaches the project at the next `ck update` without a change of the reference.
 
-Tag głównej wersji (`@v1`) jest ruchomy, jak w GitHub Actions: repo polityki przesuwa go na najnowsze wydanie `v1.x.y`. Projekt dostaje wtedy nowe wydania tej linii przy `ck update` (z różnicami do review), a na `v2`, czyli zmianę zawężającą granice, przechodzi świadomie. Tag pełnej wersji (`@v1.2.0`) się nie przesuwa.
+A major version tag (`@v1`) moves, as in GitHub Actions: the policy repo moves it to the latest `v1.x.y` release. The project then gets new releases of that line on `ck update` (with a diff for review), and moves to `v2`, i.e. a change that narrows the limits, deliberately. A full version tag (`@v1.2.0`) does not move.
 
-Inne źródła (`https:`, `git:`) nie są obsługiwane; `ck info` mówi to wprost.
+Other sources (`https:`, `git:`) are not supported; `ck info` says so directly.
 
-### Jak działa pobieranie
+### How fetching works
 
-1. **`ck install`** czyta `extends`. Jeśli `adlc.lock.json` ma już przypięcie dla tego odwołania, używa go:
-   - jest kopia lokalna o tej sumie: nic nie pobiera;
-   - nie ma kopii (nowa maszyna, CI): pobiera **przypięty commit**, nawet jeśli tag albo gałąź poszły dalej, i sprawdza sumę.
+1. **`ck install`** reads `extends`. If `adlc.lock.json` already has a pin for this reference, it uses it:
+   - there is a local copy with this sum: it fetches nothing;
+   - there is no copy (new machine, CI): it fetches the **pinned commit**, even if the tag or branch has moved on, and checks the sum.
 
-   Bez przypięcia pobiera wskazaną wersję i ją przypina.
-2. **`ck update`** zawsze sprawdza wersję ponownie. Gdy treść się zmieniła, pokazuje różnice i zapisuje nowe przypięcie:
+   Without a pin it fetches the given version and pins it.
+2. **`ck update`** always checks the version again. When the content has changed, it shows the diff and writes the new pin:
 
    ```
-   polityka organizacji: nowa wersja github:acme/ck-adlc-policy/org.json@v2 @ 2b1042c554b9
-       --- org.json (przypięta)
-       +++ org.json (nowa)
+   organization policy: new version github:acme/ck-adlc-policy/org.json@v2 @ 2b1042c554b9
+       --- org.json (pinned)
+       +++ org.json (new)
        @@ -4,7 +4,8 @@
               "allowed": [
        -        "claude-*"
@@ -170,55 +170,55 @@ Inne źródła (`https:`, `git:`) nie są obsługiwane; `ck info` mówi to wpros
               ]
    ```
 
-   `ck update --dry-run` pokazuje różnice bez zapisu; `ck update --rollback` przywraca poprzednie przypięcie.
-3. **Przypięcie** jest w `adlc.lock.json`:
+   `ck update --dry-run` shows the diff without writing; `ck update --rollback` restores the previous pin.
+3. **The pin** is in `adlc.lock.json`:
 
    ```json
    { "lockVersion": 1, "modules": {}, "org": { "extends": "github:acme/ck-adlc-policy/org.json@v1",
-     "commit": "<sha commita>", "sha256": "<suma treści>" } }
+     "commit": "<commit sha>", "sha256": "<content sum>" } }
    ```
 
-   W trybie zespołowym ten plik jest w gicie, więc zmiana polityki w projekcie przechodzi przez PR. W trybie prywatnym jest lokalny (w `.git/info/exclude`).
-4. **Kopia lokalna** leży w `~/.ck-adlc/cache/org/<sha256>.json`. `ck config`, `ck info` i guardy czytają tylko ją, bez sieci. Kopia o niezgodnej sumie jest ignorowana (`ck install` pobierze ją ponownie).
-5. **Błąd sieci albo dostępu** nie przerywa `ck install` ani `ck update`: komenda wypisuje powód, zostaje poprzednie przypięcie, a `ck info` zgłasza brak polityki, dopóki nie uda się jej pobrać.
+   In shared mode this file is in git, so a policy change in the project goes through a PR. In private mode it is local (in `.git/info/exclude`).
+4. **The local copy** is in `~/.ck-adlc/cache/org/<sha256>.json`. `ck config`, `ck info` and the guards read only it, without the network. A copy with a mismatched sum is ignored (`ck install` will fetch it again).
+5. **A network or access error** does not interrupt `ck install` or `ck update`: the command prints the reason, the previous pin stays, and `ck info` reports the missing policy until it can be fetched.
 
-Pobieranie używa `git` (płytkie pobranie jednego commita) i Twoich zwykłych poświadczeń gita. Prywatne repo polityki działa, jeśli działa `git ls-remote` na to repo, np. po `gh auth setup-git` albo z kluczem SSH.
+Fetching uses `git` (a shallow fetch of a single commit) and your usual git credentials. A private policy repo works if `git ls-remote` works for that repo, e.g. after `gh auth setup-git` or with an SSH key.
 
-| Zmienna | Co zmienia | Przykład |
+| Variable | What it changes | Example |
 | --- | --- | --- |
-| `CK_GIT_BASE` | adres, do którego dokleja się `<właściciel>/<repo>.git` (domyślnie `https://github.com/`) | SSH: `git@github.com:`; GitHub Enterprise: `https://github.acme.com/` |
-| `CK_HOME` | katalog osoby (domyślnie `~/.ck-adlc`): ustawienia osoby i kopia polityki | `/tmp/ck-test` |
+| `CK_GIT_BASE` | the address to which `<owner>/<repo>.git` is appended (by default `https://github.com/`) | SSH: `git@github.com:`; GitHub Enterprise: `https://github.acme.com/` |
+| `CK_HOME` | the person's directory (by default `~/.ck-adlc`): the person's settings and the policy copy | `/tmp/ck-test` |
 
-### Ochrona polityki: co da się zmienić lokalnie
+### Policy protection: what can be changed locally
 
-Dwa źródła polityki działają różnie, celowo:
+The two policy sources work differently, on purpose:
 
-- **Plik w repo (`./adlc.org.json`) jest edytowalny.** To tryb na czas przygotowania: dopóki projekt nie trafi do docelowego repo, a organizacja nie ma repo polityki, zmieniasz plik jak każdy inny. `ck info` oznacza go jako `[plik w repo, edytowalny]`. Można go też odłączyć albo zamienić na `github:…`.
-- **Polityka z repo organizacji (`github:…`) jest jednokierunkowa.** Po przypięciu w `adlc.lock.json` nie da się jej zmienić z poziomu projektu ani maszyny developera:
+- **A file in the repo (`./adlc.org.json`) is editable.** This is the mode for the preparation period: until the project lands in its target repo and the organization has a policy repo, you change the file like any other. `ck info` marks it as `[file in the repo, editable]`. It can also be detached or replaced with `github:…`.
+- **A policy from the organization's repo (`github:…`) is one-way.** Once pinned in `adlc.lock.json` it cannot be changed from the project or from a developer's machine:
 
-| Próba | Co się dzieje |
+| Attempt | What happens |
 | --- | --- |
-| zmiana treści kopii w `~/.ck-adlc/cache/org/` | kopia o niezgodnej sumie jest ignorowana; `ck install` pobiera przypiętą wersję ponownie |
-| obejście `enforced` w projekcie albo u osoby | wartość pomijana, obowiązuje organizacja; `ck info` kod `1`, `ck config set` odmawia |
-| `extends` zmienione na plik w repo, na inne repo albo usunięte | nadal obowiązuje przypięta polityka; `ck info` zgłasza problem `org-detached`, `ck install` i `ck update` odmawiają |
-| inna wersja albo ścieżka w **tym samym** repo organizacji (`@v1` → `@v2`) | dozwolone: `ck update` pobiera ją, pokazuje różnice i przypina; zmiana locka idzie do review |
-| ręczna zmiana commita albo sumy w `adlc.lock.json` (razem z kopią) | lokalnie bez sieci nie do odróżnienia; wykrywa to `ck info --verify-org` w CI |
-| usunięcie `extends` **i** przypięcia z locka | projekt wygląda jak projekt bez polityki; wykrywa to `ck info --require-org` w workflow organizacji |
+| changing the content of the copy in `~/.ck-adlc/cache/org/` | a copy with a mismatched sum is ignored; `ck install` fetches the pinned version again |
+| bypassing `enforced` in the project or by the person | the value is ignored, the organization's applies; `ck info` code `1`, `ck config set` refuses |
+| `extends` changed to a file in the repo, to another repo, or removed | the pinned policy still applies; `ck info` reports the problem `org-detached`, `ck install` and `ck update` refuse |
+| a different version or path in the **same** organization repo (`@v1` → `@v2`) | allowed: `ck update` fetches it, shows the diff and pins it; the lock change goes to review |
+| changing the commit or sum in `adlc.lock.json` by hand (together with the copy) | cannot be told apart locally without the network; `ck info --verify-org` in CI detects it |
+| removing `extends` **and** the pin from the lock | the project looks like a project without a policy; `ck info --require-org` in the organization's workflow detects it |
 
-Odłączenie albo przeniesienie polityki (np. organizacja zmienia repo polityki) jest możliwe tylko jawnie: `ck update --detach-org`. Zmiana `adlc.config.json` i `adlc.lock.json` i tak przechodzi przez review.
+Detaching or moving the policy (e.g. the organization changes its policy repo) is possible only explicitly: `ck update --detach-org`. The change to `adlc.config.json` and `adlc.lock.json` goes through review anyway.
 
-Nic, co działa na maszynie developera, nie jest twardą blokadą: ma on dostęp do plików i może je zmienić. `ck` sprawia, że lokalne obejście nie działa po cichu. Gwarancję daje dopiero repo: review i wymagane checki poniżej.
+Nothing that runs on a developer's machine is a hard block: the developer has access to the files and can change them. `ck` makes sure a local workaround does not work silently. Only the repo gives a guarantee: review and the required checks below.
 
-### Jak wymusić politykę w repo
+### How to enforce the policy in a repo
 
-1. **CODEOWNERS:** zmiany `extends` i przypięcia zatwierdza zespół platformy.
+1. **CODEOWNERS:** the platform team approves changes to `extends` and the pin.
 
    ```
-   /adlc.config.json  @<organizacja>/<zespół-platformy>
-   /adlc.lock.json    @<organizacja>/<zespół-platformy>
+   /adlc.config.json  @<organization>/<platform-team>
+   /adlc.lock.json    @<organization>/<platform-team>
    ```
 
-2. **Check w CI projektu:** `ck info --verify-org` kończy się kodem `1`, gdy polityki brakuje, projekt ją narusza albo przypięcie w locku nie zgadza się z repo organizacji: inna suma, commit spoza wskazanej wersji (dla tagu pełnej wersji i SHA commit musi być dokładnie tym, na który wskazuje wersja; dla gałęzi i ruchomego tagu głównej wersji `@v1` musi należeć do jej historii, a nowszy commit to ostrzeżenie). Tylko `--verify-org` i `--require-org` łączą się z siecią; zwykłe `ck info` działa offline.
+2. **Check in the project's CI:** `ck info --verify-org` ends with code `1` when the policy is missing, the project violates it, or the pin in the lock does not match the organization's repo: a different sum, a commit from outside the given version (for a full version tag and a SHA the commit must be exactly the one the version points to; for a branch and a moving major version tag `@v1` it must belong to its history, and a newer commit is a warning). Only `--verify-org` and `--require-org` connect to the network; plain `ck info` works offline.
 
    ```yaml
    - name: ck-adlc
@@ -228,52 +228,52 @@ Nic, co działa na maszynie developera, nie jest twardą blokadą: ma on dostęp
        ck info --verify-org
    ```
 
-3. **Workflow organizacji:** `ck info --require-org github:<organizacja>/<repo>/<plik>[@<wersja>]` dodatkowo wymaga, żeby projekt dziedziczył dokładnie tę politykę (to samo repo i plik; z `@wersja` także tę wersję). Ten krok powinien żyć w repo organizacji, nie w repo projektu, żeby projekt nie mógł go zmienić. W GitHub służy do tego ruleset organizacji z regułą wymaganego workflow (dostępność zależy od planu GitHub).
+3. **Organization workflow:** `ck info --require-org github:<organization>/<repo>/<file>[@<version>]` additionally requires the project to inherit exactly this policy (the same repo and file; with `@version` also that version). This step should live in the organization's repo, not in the project repo, so that the project cannot change it. In GitHub this is done with an organization ruleset with a required workflow rule (availability depends on the GitHub plan).
 
-Poświadczenia gita w CI muszą mieć dostęp do repo polityki, jeśli jest prywatne. W CI nie ustawiaj `CK_GIT_BASE` z repo projektu: adres repo organizacji powinien pochodzić z konfiguracji organizacji.
+Git credentials in CI must have access to the policy repo if it is private. In CI do not set `CK_GIT_BASE` from the project repo: the address of the organization's repo should come from the organization's configuration.
 
-## 5. Klucze ustawień
+## 5. Setting keys
 
-| Klucz | Typ | Domyślnie | Reguła | Kto ustawia | Do czego | Działa od |
+| Key | Type | Default | Rule | Who sets it | What for | Works since |
 | --- | --- | --- | --- | --- | --- | --- |
-| `adapters` | lista: `claude`, `codex`, `gemini`, `copilot` | `["claude"]` | | wszyscy | narzędzia agentowe, dla których `ck` generuje pliki | `ck install` bez `--adapter` bierze listę z ustawień (projektu, organizacji, osoby), potem wykryte narzędzia; tryb zespołowy zapisuje wybór w `adlc.config.json`, więc klon repo dostaje te same narzędzia |
-| `language` | tekst | `"pl"` | | wszyscy | język odpowiedzi w komendach `/ck*` | Faza 4 |
-| `modules.enabled` | lista nazw modułów | `[]` | | wszyscy | włączone moduły (`ck module add` dopisuje) | działa ([modules.md](modules.md)) |
-| `modules.required` | lista nazw modułów | `[]` | `projectOnly`, `grow` | organizacja, projekt | moduły, których osoba nie wyłączy; `ck info` zgłasza brakujące | działa |
-| `modules.catalog` | lista `github:<właściciel>/<repo>` | `[]` | `grow` | wszyscy | repo z modułami, które `ck module available` i `/ck:module` pokazują do włączenia (zwykle wspólne repo modułów organizacji); nie daje prawa instalacji, to robi `modules.sources` | działa ([modules.md](modules.md#katalog-modułów)) |
-| `modules.sources` | lista wzorców źródeł | `["git:github.com/circlek-global/*"]` | `narrow` | wszyscy | skąd wolno instalować moduły; wzorzec obejmuje też ścieżkę w repo, np. `git:github.com/<org>/ck-adlc-modules/*` tylko dla wspólnego repo modułów ([ADR-0008](adr/0008-shared-module-repo.md)); ścieżka lokalna to `path:…` | działa |
-| `skills.nameOnlyPrefixes` | lista prefiksów | `[]` | | wszyscy | skille widoczne dla modelu tylko z nazwy (krótki stały opis w katalogu; [modules.md](modules.md#skille-widoczne-tylko-z-nazwy)) | Faza 2 |
-| `models.tiers` | obiekt `{adapter: {fast, std, deep}}` | `{}` | części można zablokować | wszyscy | które modele odpowiadają poziomom `fast`, `std`, `deep` w każdym narzędziu; adapter wpisuje je agentom modułów (`tier`) | działa (agenci) |
-| `models.allowed` | lista wzorców nazw modeli | `["*"]` | `narrow` | wszyscy | dozwolone modele (np. tylko zatwierdzeni dostawcy); model agenta spoza listy jest pomijany z uwagą | działa (agenci) |
-| `safety.secretScan` | `true` / `false` | `true` | `fixed` | nikt | skan sekretów w `pre-commit`; fałszywe trafienia przez `safety.secretAllow`, nie przez wyłączenie ([security.md](security.md)) | działa |
-| `safety.secretAllow` | lista: odcisk `sha256:…` albo wzorzec ścieżki | `[]` | `projectOnly` | organizacja, projekt | wyjątki skanu sekretów (fałszywe trafienia); zmiana idzie do review | działa |
-| `safety.guards.bash` | `allow` < `ask` < `deny` | `"ask"` | `tighten` | wszyscy (osoba tylko zaostrza) | co `ck guard bash` robi z ryzykownym poleceniem powłoki (niebezpieczne są odrzucane zawsze) | `ck guard` działa; podpięcie do narzędzi z adapterami |
-| `safety.guards.paths` | `allow` < `deny-outside-repo` | `"deny-outside-repo"` | `tighten` | wszyscy (osoba tylko zaostrza) | czy agent może pisać poza repo (pliki z sekretami są chronione zawsze) | `ck guard` działa; podpięcie do narzędzi z adapterami |
-| `context.budget` | obiekt `{rulesLines, skillChars: {narzędzie: znaki}}` | `{"rulesLines": 200, "skillChars": {"claude": 8000, "codex": 8000}}` | obiekt (scalany) | wszyscy | budżet warstwy zawsze ładowanej: linie `AGENTS.md` i znaki listy skilli; `module add` odmawia, gdy zmiana go przekracza | teraz (plan działania 1.3) |
-| `hooks.maxAttempts` | `"3"` < `"2"` < `"1"` | `"2"` | `tighten` | wszyscy (osoba tylko zaostrza) | ile razy z rzędu hook modułu blokuje zakończenie tury, zanim sprawa trafi do człowieka | `ck hook` (ADR-0011) |
-| `locked` | lista kluczy albo prefiksów | `[]` | `projectOnly` | projekt | klucze, których osoba nie zmienia | teraz |
+| `adapters` | list: `claude`, `codex`, `gemini`, `copilot` | `["claude"]` | | everyone | agent tools for which `ck` generates files | `ck install` without `--adapter` takes the list from the settings (project, organization, person), then the detected tools; shared mode writes the choice to `adlc.config.json`, so a clone of the repo gets the same tools |
+| `language` | text | `"en"` | | everyone | language of the replies in `/ck*` commands | Phase 4 |
+| `modules.enabled` | list of module names | `[]` | | everyone | enabled modules (`ck module add` appends) | works ([modules.md](modules.md)) |
+| `modules.required` | list of module names | `[]` | `projectOnly`, `grow` | organization, project | modules the person cannot disable; `ck info` reports missing ones | works |
+| `modules.catalog` | list of `github:<owner>/<repo>` | `[]` | `grow` | everyone | repos with modules that `ck module available` and `/ck:module` show for enabling (usually the organization's shared module repo); it does not grant the right to install, `modules.sources` does | works ([modules.md](modules.md#module-catalog)) |
+| `modules.sources` | list of source patterns | `["git:github.com/circlek-global/*"]` | `narrow` | everyone | where modules may be installed from; the pattern also covers the path in the repo, e.g. `git:github.com/<org>/ck-adlc-modules/*` for the shared module repo only ([ADR-0008](adr/0008-shared-module-repo.md)); a local path is `path:…` | works |
+| `skills.nameOnlyPrefixes` | list of prefixes | `[]` | | everyone | skills visible to the model by name only (a short fixed description in the catalog; [modules.md](modules.md#name-only-skills)) | Phase 2 |
+| `models.tiers` | object `{adapter: {fast, std, deep}}` | `{}` | parts can be locked | everyone | which models correspond to the `fast`, `std`, `deep` tiers in each tool; the adapter writes them to module agents (`tier`) | works (agents) |
+| `models.allowed` | list of model name patterns | `["*"]` | `narrow` | everyone | allowed models (e.g. approved vendors only); an agent's model outside the list is skipped with a note | works (agents) |
+| `safety.secretScan` | `true` / `false` | `true` | `fixed` | nobody | secret scan in `pre-commit`; false positives through `safety.secretAllow`, not by turning it off ([security.md](security.md)) | works |
+| `safety.secretAllow` | list: `sha256:…` fingerprint or path pattern | `[]` | `projectOnly` | organization, project | exceptions to the secret scan (false positives); the change goes to review | works |
+| `safety.guards.bash` | `allow` < `ask` < `deny` | `"ask"` | `tighten` | everyone (the person only tightens) | what `ck guard bash` does with a risky shell command (dangerous ones are always rejected) | `ck guard` works; hooked into the tools by the adapters |
+| `safety.guards.paths` | `allow` < `deny-outside-repo` | `"deny-outside-repo"` | `tighten` | everyone (the person only tightens) | whether the agent can write outside the repo (files with secrets are always protected) | `ck guard` works; hooked into the tools by the adapters |
+| `context.budget` | object `{rulesLines, skillChars: {tool: characters}}` | `{"rulesLines": 200, "skillChars": {"claude": 8000, "codex": 8000}}` | object (merged) | everyone | budget of the always-loaded layer: lines of `AGENTS.md` and characters of the skill list; `module add` refuses when the change exceeds it | now (action plan 1.3) |
+| `hooks.maxAttempts` | `"3"` < `"2"` < `"1"` | `"2"` | `tighten` | everyone (the person only tightens) | how many times in a row a module hook blocks the end of a turn before the matter goes to the human | `ck hook` (ADR-0011) |
+| `locked` | list of keys or prefixes | `[]` | `projectOnly` | project | keys the person does not change | now |
 
-"Działa od" mówi, kiedy klucz zaczyna sterować zachowaniem. Wszystkie klucze już dziś są sprawdzane (typ, reguły, blokady) i widoczne w `ck config`, więc politykę można przygotować wcześniej.
+"Works since" says when a key starts to control behavior. All keys are already checked today (type, rules, locks) and visible in `ck config`, so a policy can be prepared in advance.
 
-Zainstalowane moduły dokładają własne klucze w swojej przestrzeni (`module-workflow` → `workflow.*`, [modules.md](modules.md#ustawienia-modułu)); organizacja może je ustawiać w `defaults` i `enforced` jak klucze rdzenia. Klucz spoza schematu rdzenia i modułów to ostrzeżenie `nieznany klucz (pomijam)`; klucz w przestrzeni modułu, którego nie ma w repo, dostaje podpowiedź `ck update`.
+Installed modules add their own keys in their namespace (`module-workflow` → `workflow.*`, [modules.md](modules.md#module-settings)); the organization can set them in `defaults` and `enforced` like core keys. A key outside the core and module schemas is the warning `unknown key (skipped)`; a key in the namespace of a module that is not in the repo gets the hint `ck update`.
 
-## 6. Diagnoza
+## 6. Diagnosis
 
-| Komunikat (`ck info`, `ck config`) | Znaczenie | Co zrobić |
+| Message (`ck info`, `ck config`) | Meaning | What to do |
 | --- | --- | --- |
-| `extends: polityka … nie jest jeszcze pobrana; uruchom ck update` | nowe albo zmienione odwołanie | `ck update` |
-| `extends: brak lokalnej kopii polityki … uruchom ck install` | lock jest, kopii nie ma (nowa maszyna, CI) | `ck install --yes` |
-| `nie pobrałem …` | brak dostępu albo zła wersja | `git ls-remote <adres>`; sprawdź `@wersja` i `CK_GIT_BASE` |
-| `polityka organizacji … jest przypięta …, a odwołanie zostało …` (`org-detached`) | `extends` odłączone od repo organizacji; nadal obowiązuje przypięta polityka | przywróć `extends`; przeniesienie polityki: `ck update --detach-org` i review |
-| `suma w adlc.lock.json nie zgadza się …` (`--verify-org`) | przypięcie zmienione ręcznie | `ck update` i commit locka |
-| `… przypina commit …, a … wskazuje …` / `nie należy do historii` (`--verify-org`) | commit spoza wskazanej wersji | `ck update` i commit locka |
-| `jest nowsza wersja polityki` (ostrzeżenie, `--verify-org`) | gałąź polityki poszła do przodu | `ck update` |
-| `projekt musi dziedziczyć …` / `wymagana wersja …` (`--require-org`) | projekt bez wymaganej polityki | ustaw `extends` i `ck update` |
-| `wersja polityki nieprzypięta` (ostrzeżenie) | `@main` albo brak wersji | użyj tagu albo SHA |
-| `… ustawione przez organizację (enforced w pliku polityki)` | projekt albo osoba obchodzi `enforced` | usuń wartość albo uzgodnij zmianę polityki |
-| `lista może się tylko zwężać; poza listą wyższej warstwy (…)` | wartość spoza listy wyższej warstwy | zawęź listę |
-| `minimum organizacji to …` / `osoba może tylko zaostrzyć` | poluzowany guard | wybierz wartość ostrzejszą |
-| `klucz zablokowany przez projekt (locked)` | osoba zmienia klucz z `locked` | zmiana przez projekt |
-| `klucz stały rdzenia` | próba zmiany `safety.secretScan` | nie da się; wyjątki dla fałszywych trafień przez listę wyjątków |
+| `extends: policy … has not been fetched yet; run ck update` | new or changed reference | `ck update` |
+| `extends: no local copy of policy … run ck install` | the lock is there, the copy is not (new machine, CI) | `ck install --yes` |
+| `could not fetch …` | no access or wrong version | `git ls-remote <address>`; check `@version` and `CK_GIT_BASE` |
+| `organization policy … is pinned …, but the reference was …` (`org-detached`) | `extends` detached from the organization's repo; the pinned policy still applies | restore `extends`; to move the policy: `ck update --detach-org` and review |
+| `the checksum in adlc.lock.json does not match …` (`--verify-org`) | pin changed by hand | `ck update` and commit the lock |
+| `… pins commit …, but … points to …` / `is not in the history of …` (`--verify-org`) | commit from outside the given version | `ck update` and commit the lock |
+| `a newer version of policy … is available` (warning, `--verify-org`) | the policy branch has moved on | `ck update` |
+| `the project must inherit …` / `required version …` (`--require-org`) | project without the required policy | set `extends` and `ck update` |
+| `policy version not pinned` (warning) | `@main` or no version | use a tag or a SHA |
+| `… set by the organization (enforced in the policy file)` | the project or the person bypasses `enforced` | remove the value or agree on a policy change |
+| `the list can only be narrowed; outside the higher layer's list (…)` | value outside the higher layer's list | narrow the list |
+| `organization minimum is …` / `a person can only tighten` | loosened guard | choose a stricter value |
+| `key locked by the project (locked)` | the person changes a key from `locked` | change it through the project |
+| `fixed core key` | attempt to change `safety.secretScan` | not possible; exceptions for false positives go through the exception list |
 
-Kody wyjścia: `0` OK, `1` problem do naprawy (naruszenie, brak polityki, brak wymaganego modułu), `2` błąd użycia.
+Exit codes: `0` OK, `1` a problem to fix (violation, missing policy, missing required module), `2` usage error.

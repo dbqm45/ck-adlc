@@ -1,4 +1,4 @@
-Opis zmiany: Czytelniejsza suma pozycji.
+Change description: More readable sum of the items.
 
 --- a/sklep/ceny.py
 +++ b/sklep/ceny.py

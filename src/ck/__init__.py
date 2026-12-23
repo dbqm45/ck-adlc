@@ -1,3 +1,3 @@
-"""ck-adlc: rdzeń harnessu. Tylko biblioteka standardowa (zasada 7 planu)."""
+"""ck-adlc: the harness core. Standard library only (rule 7 of the plan)."""
 
 __version__ = "0.10.0"

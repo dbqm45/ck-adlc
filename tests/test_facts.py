@@ -1,4 +1,4 @@
-"""`ck init`: fakty o repo (tylko odczyt) i sekcja projektu w AGENTS.md."""
+"""`ck init`: facts about the repo (read only) and the project section in AGENTS.md."""
 
 import json
 import unittest
@@ -7,7 +7,7 @@ from helpers import TempDirMixin, git, leftovers, make_repo, status
 
 from ck import blocks, facts
 
-AWS_KEY = "AKIA" + "Z7Q2LMNO3PQR4STU"          # sklejony, żeby skan sekretów repo go nie łapał
+AWS_KEY = "AKIA" + "Z7Q2LMNO3PQR4STU"          # joined so that the repo's secret scan does not catch it
 
 NODE = {"package.json": json.dumps({"scripts": {"test": "vitest run", "lint": "eslint .", "build": "vite build",
                                                 "typecheck": "tsc --noEmit"}, "workspaces": ["packages/*"]}),
@@ -59,7 +59,7 @@ class FactsTest(TempDirMixin, unittest.TestCase):
 class SectionTest(TempDirMixin, unittest.TestCase):
     def setUp(self):
         super().setUp()
-        self.root = make_repo(self.base, "proj", {"AGENTS.md": "# Zasady zespołu\n\nWłasny tekst.\n"})
+        self.root = make_repo(self.base, "proj", {"AGENTS.md": "# Team rules\n\nOwn text.\n"})
         self.section = self.base / "section.md"
 
     def write(self, text, *args):
@@ -67,25 +67,25 @@ class SectionTest(TempDirMixin, unittest.TestCase):
         return self.ck(self.root, "init", "--section", str(self.section), *args)
 
     def test_dry_run_then_write_then_update_shows_diff(self):
-        r = self.write("## Projekt\n\nAplikacja.\n", "--dry-run")
+        r = self.write("## Project\n\nApplication.\n", "--dry-run")
         self.assertEqual(r.returncode, 0, r.stderr)
-        self.assertIn("+## Projekt", r.stdout)
+        self.assertIn("+## Project", r.stdout)
         self.assertEqual(status(self.root), "")
-        r = self.write("## Projekt\n\nAplikacja.\n")
-        self.assertIn("do commita zespołu", r.stdout)
+        r = self.write("## Project\n\nApplication.\n")
+        self.assertIn("commit it with the team", r.stdout)
         text = (self.root / "AGENTS.md").read_text("utf-8")
-        self.assertTrue(text.startswith("# Zasady zespołu\n\nWłasny tekst.\n"))
-        self.assertEqual(blocks.body(text, facts.PROJECT_BEGIN, facts.PROJECT_END), "## Projekt\n\nAplikacja.")
-        self.assertIn("bez zmian", self.write("## Projekt\n\nAplikacja.\n").stdout)
-        r = self.write("## Projekt\n\nAplikacja webowa.\n", "--json")
+        self.assertTrue(text.startswith("# Team rules\n\nOwn text.\n"))
+        self.assertEqual(blocks.body(text, facts.PROJECT_BEGIN, facts.PROJECT_END), "## Project\n\nApplication.")
+        self.assertIn("unchanged", self.write("## Project\n\nApplication.\n").stdout)
+        r = self.write("## Project\n\nWeb application.\n", "--json")
         data = json.loads(r.stdout)
         self.assertTrue(data["changed"])
-        self.assertIn("-Aplikacja.\n+Aplikacja webowa.", data["diff"])
-        self.assertEqual(facts.collect(self.root)["projectSection"], "## Projekt\n\nAplikacja webowa.")
+        self.assertIn("-Application.\n+Web application.", data["diff"])
+        self.assertEqual(facts.collect(self.root)["projectSection"], "## Project\n\nWeb application.")
 
     def test_rejects_secret_markers_and_long_section(self):
-        for text, msg in ((f"klucz {AWS_KEY}\n", "sekret"), (facts.PROJECT_END + "\n", "znaczników"),
-                          ("x\n" * (facts.SECTION_MAX_LINES + 1), "limit"), ("\n", "pusta")):
+        for text, msg in ((f"key {AWS_KEY}\n", "secret"), (facts.PROJECT_END + "\n", "markers"),
+                          ("x\n" * (facts.SECTION_MAX_LINES + 1), "limit"), ("\n", "empty")):
             with self.subTest(msg=msg):
                 r = self.write(text)
                 self.assertNotEqual(r.returncode, 0)
@@ -94,7 +94,7 @@ class SectionTest(TempDirMixin, unittest.TestCase):
 
     def test_section_survives_uninstall_and_coexists_with_harness_block(self):
         self.assertEqual(self.ck(self.root, "install", "--yes", "--shared", "--adapter", "claude").returncode, 0)
-        self.write("## Projekt\n\nAplikacja.\n")
+        self.write("## Project\n\nApplication.\n")
         text = (self.root / "AGENTS.md").read_text("utf-8")
         self.assertIn(blocks.MD_BEGIN, text)
         self.assertEqual(self.ck(self.root, "info").returncode, 0)
@@ -106,7 +106,7 @@ class SectionTest(TempDirMixin, unittest.TestCase):
     def test_facts_cli(self):
         r = self.ck(self.root, "init", "--facts")
         self.assertEqual(r.returncode, 0, r.stderr)
-        self.assertIn("sekcja projektu w AGENTS.md: brak", r.stdout)
+        self.assertIn("project section in AGENTS.md: missing", r.stdout)
         self.assertIn("AGENTS.md", json.loads(self.ck(self.root, "init", "--json").stdout)["instructions"])
 
 

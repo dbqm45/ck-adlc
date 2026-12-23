@@ -1,4 +1,4 @@
-Opis zmiany: feat(gates): module-gates with verifiers at end of turn
+Change description: feat(gates): module-gates with verifiers at end of turn
 
 --- a/src/ck/facts.py
 +++ b/src/ck/facts.py

@@ -1,4 +1,4 @@
-Opis zmiany: feat(tf-task): loop.review defaults to final (#557)
+Change description: feat(tf-task): loop.review defaults to final (#557)
 
 --- a/core/skills/tf/scripts/run_state.py
 +++ b/core/skills/tf/scripts/run_state.py

@@ -1,4 +1,4 @@
-Opis zmiany: fix(lifecycle): own read-only files do not stop an update
+Change description: fix(lifecycle): own read-only files do not stop an update
 
 --- a/src/ck/lifecycle.py
 +++ b/src/ck/lifecycle.py

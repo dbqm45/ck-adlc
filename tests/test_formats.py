@@ -6,23 +6,23 @@ from ck import formats
 class FrontmatterTest(unittest.TestCase):
     def test_skill_frontmatter(self):
         meta, body = formats.split_frontmatter(
-            "---\nname: ck-hello\ndescription: Użyj, gdy…\ndisable-model-invocation: true\n"
-            "metadata:\n  keywords: \"a, b\"\n---\n# Treść\n")
+            "---\nname: ck-hello\ndescription: Use when…\ndisable-model-invocation: true\n"
+            "metadata:\n  keywords: \"a, b\"\n---\n# Content\n")
         self.assertEqual(meta["name"], "ck-hello")
         self.assertIs(meta["disable-model-invocation"], True)
         self.assertEqual(meta["metadata"]["keywords"], "a, b")
-        self.assertEqual(body, "# Treść\n")
+        self.assertEqual(body, "# Content\n")
 
     def test_crlf_and_bom(self):
-        meta, body = formats.split_frontmatter("\ufeff---\r\nname: x\r\n---\r\ntekst\r\n")
+        meta, body = formats.split_frontmatter("\ufeff---\r\nname: x\r\n---\r\ntext\r\n")
         self.assertEqual(meta, {"name": "x"})
-        self.assertEqual(body, "tekst\n")
+        self.assertEqual(body, "text\n")
 
     def test_no_frontmatter(self):
-        self.assertEqual(formats.split_frontmatter("# tylko treść\n"), ({}, "# tylko treść\n"))
+        self.assertEqual(formats.split_frontmatter("# only content\n"), ({}, "# only content\n"))
 
     def test_empty_frontmatter(self):
-        self.assertEqual(formats.split_frontmatter("---\n---\ntreść"), ({}, "treść"))
+        self.assertEqual(formats.split_frontmatter("---\n---\ncontent"), ({}, "content"))
 
     def test_dashes_inside_value_do_not_close(self):
         meta, body = formats.split_frontmatter("---\nname: x\nnote: \"---a\"\n---\nb")

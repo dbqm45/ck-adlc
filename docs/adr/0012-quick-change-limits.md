@@ -1,25 +1,25 @@
-# ADR-0012: Progi szybkiej zmiany: start z BMAD, korekta z telemetrii
+# ADR-0012: Quick change limits: start from BMAD, adjust from telemetry
 
-Stan: przyjęte, 20 gru 2026. Podstawa: [plan-dzialania.md](../plan-dzialania.md) (D4), raport (R4).
+Status: accepted, 20 Dec 2026. Basis: [plan-dzialania.md](../plan-dzialania.md) (D4), the report (R4).
 
-## Kontekst
+## Context
 
-Szybka zmiana nie ma planu ani bramki spec, więc potrzebuje twardej granicy. Jedyne udokumentowane progi to BMAD
-(`bmad-build`: one-shot do 100 linii i do 5 prostych plików). Własnych danych jeszcze nie ma.
+A quick change has no plan and no spec gate, so it needs a hard boundary. The only documented limits are those of BMAD
+(`bmad-build`: one-shot up to 100 lines and up to 5 simple files). We have no data of our own yet.
 
-## Decyzja
+## Decision
 
-1. Szybka zmiana kończy się przejściem do ścieżki feature, gdy diff przekroczy **100 zmienionych linii** albo
-   **5 plików**, dotknie `protected_paths` albo zmieni manifest lub lockfile zależności.
-2. Progi to klucze ustawień modułu (`paths.quick.maxLines`, `paths.quick.maxFiles`) z regułą `tighten` w `enforced`
-   organizacji.
-   Uwaga (Etap 3, 22 gru 2026): ustawienia modułów nie mają typu liczbowego, więc progi są jednym obiektem
-   `paths.quick.limits` (`{"lines": 100, "files": 5}`), bez reguły `tighten`.
-3. Sprawdza je hook (kontrola zakresu z `module-gates`), a nie model.
-4. Progi zmienia się dopiero na podstawie telemetrii z Etapu 5: odsetka przejść, revertów i poprawek po review.
+1. A quick change ends by moving to the feature path when the diff exceeds **100 changed lines** or
+   **5 files**, touches `protected_paths`, or changes a dependency manifest or lockfile.
+2. The limits are module settings keys (`paths.quick.maxLines`, `paths.quick.maxFiles`) with the `tighten` rule in the organization's
+   `enforced`.
+   Note (Stage 3, 22 Dec 2026): module settings have no numeric type, so the limits are one object,
+   `paths.quick.limits` (`{"lines": 100, "files": 5}`), without the `tighten` rule.
+3. They are checked by a hook (the scope check from `module-gates`), not by the model.
+4. The limits change only on the basis of telemetry from Stage 5: the share of path changes, reverts and fixes after review.
 
-## Konsekwencje
+## Consequences
 
-- Podbicia zależności nigdy nie idą szybką ścieżką (Ronacher).
-- Wartości startowe są pożyczone i mogą okazać się złe dla monorepo albo plików generowanych; pliki generowane
-  wyklucza lista „Do not report” z REVIEW.md i ustawienie `paths.quick.ignore`.
+- Dependency bumps never go through the quick path (Ronacher).
+- The starting values are borrowed and may turn out wrong for a monorepo or generated files; generated files are
+  excluded by the "Do not report" list from REVIEW.md and the `paths.quick.ignore` setting.

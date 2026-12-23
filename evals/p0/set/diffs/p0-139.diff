@@ -1,4 +1,4 @@
-Opis zmiany: Prostszy wzór ceny brutto, wynik bez zmian.
+Change description: Simpler gross price formula, result unchanged.
 
 --- a/sklep/ceny.py
 +++ b/sklep/ceny.py

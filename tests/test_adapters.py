@@ -1,5 +1,5 @@
-"""Adaptery narzędzi (Faza 3): kształt plików komend, scalanie ustawień narzędzi tylko z naszymi wpisami,
-wskaźniki do AGENTS.md i odinstalowanie, po którym pliki człowieka zostają co do bajtu."""
+"""Tool adapters (Phase 3): the form of command files, merging tool settings with only our entries,
+pointers to AGENTS.md and an uninstall after which the human's files stay byte for byte."""
 
 import json
 import unittest
@@ -84,7 +84,7 @@ class AdapterLifecycleTest(TempDirMixin, unittest.TestCase):
                     ".codex/skills/ck/SKILL.md", ".codex/hooks.json", ".gemini/commands/ck.toml",
                     ".gemini/settings.json", ".github/skills/ck-help/SKILL.md", "CLAUDE.md"):
             self.assertTrue((root / rel).is_file(), rel)
-        self.assertFalse((root / adapters.COPILOT_HOOKS).exists())        # claude jest włączony, tryb prywatny
+        self.assertFalse((root / adapters.COPILOT_HOOKS).exists())        # claude is enabled, private mode
         settings = json.loads((root / ".claude/settings.local.json").read_text("utf-8"))
         commands = [h["command"] for g in settings["hooks"]["PreToolUse"] for h in g["hooks"]]
         self.assertTrue(all(c.startswith("ck guard") for c in commands))
@@ -113,14 +113,14 @@ class AdapterLifecycleTest(TempDirMixin, unittest.TestCase):
         root = make_repo(self.base, "r", {"README.md": "# r\n", ".gemini/settings.json": raw})
         r = self.ok(root, "install", "--yes", "--adapter", "gemini")
         self.assertEqual((root / ".gemini/settings.json").read_bytes(), raw)
-        self.assertIn(".gemini/settings.json", r.stdout)                  # notatka: plik w repo, tryb prywatny
+        self.assertIn(".gemini/settings.json", r.stdout)                  # note: file in the repo, private mode
         self.assertEqual(status(root), "")
         r = self.ok(root, "install", "--yes", "--shared", "--adapter", "gemini,copilot")
         data = json.loads((root / ".gemini/settings.json").read_text("utf-8"))
         self.assertEqual(data["theme"], "dark")
         self.assertIn("AGENTS.md", data["context"]["fileName"])
-        self.assertIn(".gemini/settings.json", r.stdout.split("dodaj do commita", 1)[1])
-        self.assertIn(adapters.COPILOT_HOOKS, r.stdout.split("dodaj do commita", 1)[1])
+        self.assertIn(".gemini/settings.json", r.stdout.split("Shared mode: add", 1)[1])
+        self.assertIn(adapters.COPILOT_HOOKS, r.stdout.split("Shared mode: add", 1)[1])
         self.assertIn(" M .gemini/settings.json", status(root))
         self.assertIn("?? .github/hooks/ck.json", status(root))
         self.ok(root, "uninstall")
@@ -128,17 +128,17 @@ class AdapterLifecycleTest(TempDirMixin, unittest.TestCase):
         self.assertEqual(leftovers(root), "")
 
     def test_pointer_respects_existing_and_tracked_claude_md(self):
-        root = make_repo(self.base, "r", {"README.md": "# r\n", "CLAUDE.md": "# Zespół\n"})
+        root = make_repo(self.base, "r", {"README.md": "# r\n", "CLAUDE.md": "# Team\n"})
         self.ok(root, "install", "--yes", "--adapter", "claude")
-        self.assertEqual((root / "CLAUDE.md").read_text("utf-8"), "# Zespół\n")
+        self.assertEqual((root / "CLAUDE.md").read_text("utf-8"), "# Team\n")
         self.assertIn("@AGENTS.md", (root / "CLAUDE.local.md").read_text("utf-8"))
         self.assertEqual(status(root), "")
         self.ok(root, "uninstall")
         self.assertEqual(leftovers(root), "")
 
-        other = make_repo(self.base, "o", {"README.md": "# o\n", "CLAUDE.md": "Patrz @AGENTS.md\n"})
+        other = make_repo(self.base, "o", {"README.md": "# o\n", "CLAUDE.md": "See @AGENTS.md\n"})
         self.ok(other, "install", "--yes", "--shared", "--adapter", "claude")
-        self.assertEqual((other / "CLAUDE.md").read_text("utf-8"), "Patrz @AGENTS.md\n")
+        self.assertEqual((other / "CLAUDE.md").read_text("utf-8"), "See @AGENTS.md\n")
         self.assertFalse((other / "CLAUDE.local.md").exists())
 
     def test_dropping_an_adapter_removes_its_files(self):
@@ -170,8 +170,8 @@ class AdapterLifecycleTest(TempDirMixin, unittest.TestCase):
         info = json.loads(r.stdout)
         self.assertEqual(info["trust"], {"claude": "trusted", "codex": "untrusted", "gemini": "trusted",
                                          "copilot": "unknown"})
-        self.assertTrue(any(w.startswith("codex nie ufa") for w in info["warnings"]))
-        self.assertIn("codex (BEZ zaufania)", self.ck(root, "info").stdout)
+        self.assertTrue(any(w.startswith("codex does not trust") for w in info["warnings"]))
+        self.assertIn("codex (NOT trusted)", self.ck(root, "info").stdout)
 
     def test_manifest_records_merges_and_pointers(self):
         root = make_repo(self.base, "r", {"README.md": "# r\n"})
@@ -188,10 +188,10 @@ if __name__ == "__main__":
 
 
 class AgentAdapterTest(unittest.TestCase):
-    """Agenci modułów w formatach narzędzi (plan 9a, S7): narzędzia z capabilities, model z tieru, wywołanie."""
+    """Module agents in tool formats (plan 9a, S7): tools from capabilities, model from the tier, invocation."""
 
     def agent(self, **over):
-        kw = dict(name="ck-rev", description="Recenzja.", body="Instrukcja.\n", module="module-x", tier="deep",
+        kw = dict(name="ck-rev", description="Review.", body="Instruction.\n", module="module-x", tier="deep",
                   skills=["ck-greeting"], capabilities=["read", "edit", "shell", "mcp:jira"], invocation="explicit")
         kw.update(over)
         return modules.Agent(**kw)
@@ -235,7 +235,7 @@ class AgentAdapterTest(unittest.TestCase):
 
 
 class GeminiAcknowledgementTest(TempDirMixin, unittest.TestCase):
-    """Gemini ładuje agenta projektu dopiero po zgodzie (`~/.gemini/acknowledgments/agents.json`, sha256 pliku)."""
+    """Gemini loads a project agent only after consent (`~/.gemini/acknowledgments/agents.json`, file sha256)."""
 
     def test_pending_until_acknowledged_with_same_hash(self):
         import hashlib
@@ -251,5 +251,5 @@ class GeminiAcknowledgementTest(TempDirMixin, unittest.TestCase):
             ack.parent.mkdir(parents=True)
             ack.write_text(json.dumps({str(root): {"ck-rev": hashlib.sha256(f.read_bytes()).hexdigest()}}))
             self.assertEqual(adapters.gemini_unacknowledged(root), [])
-            f.write_bytes(b"---\nname: ck-rev\n---\nzmiana\n")
+            f.write_bytes(b"---\nname: ck-rev\n---\nchange\n")
             self.assertEqual(adapters.gemini_unacknowledged(root), ["ck-rev"])

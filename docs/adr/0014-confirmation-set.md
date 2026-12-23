@@ -1,28 +1,28 @@
-# ADR-0014: Zestaw potwierdzający z zadań powstałych po zamrożeniu
+# ADR-0014: Confirmation set from tasks created after the freeze
 
-Stan: przyjęte, 20 gru 2026. Podstawa: [plan-dzialania.md](../plan-dzialania.md) (D6), raport (R7), [pomiary-plan.md](../pomiary-plan.md).
+Status: accepted, 20 Dec 2026. Basis: [plan-dzialania.md](../plan-dzialania.md) (D6), the report (R7), [pomiary-plan.md](../pomiary-plan.md).
 
-## Kontekst
+## Context
 
-tf stroił harness na tych samych zgłoszeniach, na których mierzył wynik, a holdout był oglądany. Projekt ścieżek
-będzie robiony bez drugiego człowieka, więc reguła „autor nie czyta” nie wystarczy: autor zobaczy każdy plik
-w repo.
+tf tuned the harness on the same tickets on which it measured the result, and the holdout was looked at. The paths
+will be designed without a second person, so the rule "the author does not read it" is not enough: the author will see every file
+in the repo.
 
-## Decyzja
+## Decision
 
-1. Zestaw potwierdzający to **10 zadań, które jeszcze nie istnieją**: issues i PR-y w repo pilota
-   (`scripts/pilot.py`), utworzone **po 20 gru 2026**. Nie da się do nich dopasować ścieżek, bo w chwili
-   projektowania ich nie ma.
-2. Regułę doboru zapisuje się teraz, a zadania wybiera dopiero w Etapie 5.4, po zamrożeniu ścieżek:
-   - po 2 zadania z 5 ekosystemów (Node, Python, Go, Rust, Java);
-   - najstarsze zamknięte issue typu bug albo feature z PR-em scalonym przez opiekunów;
-   - diff od 5 do 300 linii;
-   - zadanie ma test, który pada przed zmianą i przechodzi po niej.
-3. Wynik zestawu idzie do raportu wydania obok wyników zestawu roboczego. Rozjazd większy od pasma szumu (k≥3)
-   oznacza dopasowanie do zestawu roboczego.
-4. Zestaw roboczy (benchmarki tf i obecne zadania pilota) wolno oglądać i stroić na nim.
+1. The confirmation set is **10 tasks that do not exist yet**: issues and PRs in the pilot repos
+   (`scripts/pilot.py`), created **after 20 Dec 2026**. The paths cannot be fitted to them, because at the time of
+   design they do not exist.
+2. The selection rule is written down now, and the tasks are selected only in Stage 5.4, after the paths are frozen:
+   - 2 tasks from each of 5 ecosystems (Node, Python, Go, Rust, Java);
+   - the oldest closed issue of type bug or feature with a PR merged by the maintainers;
+   - a diff of 5 to 300 lines;
+   - the task has a test that fails before the change and passes after it.
+3. The result of the set goes into the release report next to the results of the working set. A gap larger than the noise band (k≥3)
+   means overfitting to the working set.
+4. The working set (tf benchmarks and the current pilot tasks) may be looked at and tuned on.
 
-## Konsekwencje
+## Consequences
 
-- Pierwszy wynik potwierdzający będzie możliwy najwcześniej po kilku tygodniach (muszą powstać nowe zadania).
-- Reguła jest jawna i powtarzalna, więc wybór zadań może sprawdzić ktoś inny.
+- The first confirmation result will be possible after a few weeks at the earliest (new tasks have to appear).
+- The rule is public and repeatable, so someone else can check the selection of tasks.

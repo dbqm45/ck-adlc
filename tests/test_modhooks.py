@@ -1,5 +1,5 @@
-"""Hooki modułów (ADR-0011): `provides.hooks`, `ck hook stop|pre-tool`, limit rund, sumy skryptów, wpisy
-w ustawieniach czterech narzędzi. Moduł testowy leży w repo i jest dodawany ścieżką (jak w conformance)."""
+"""Module hooks (ADR-0011): `provides.hooks`, `ck hook stop|pre-tool`, round limit, script checksums, entries
+in the settings of four tools. The test module is in the repo and is added by path (as in conformance)."""
 
 import json
 import os
@@ -18,16 +18,16 @@ root = Path(data["root"])
 with open(root / ".git" / "gate-input.jsonl", "a", encoding="utf-8") as f:
     f.write(json.dumps(data) + "\\n")
 if (root / "RED").exists():
-    print(json.dumps({"block": True, "reason": "testy czerwone (plik RED)"}))
+    print(json.dumps({"block": True, "reason": "tests are red (file RED)"}))
 elif (root / "ESCALATE").exists():
-    print(json.dumps({"escalate": True, "reason": "potrzebna decyzja człowieka"}))
+    print(json.dumps({"escalate": True, "reason": "a human decision is needed"}))
 elif (root / "CRASH").exists():
-    raise SystemExit("awaria hooka")
+    raise SystemExit("hook crash")
 """
 SCOPE = """import json, sys
 data = json.load(sys.stdin)
-if any("zakazane" in p for p in data.get("paths") or []) or "zakazane" in data.get("command", ""):
-    print(json.dumps({"block": True, "reason": "poza zakresem zadania"}))
+if any("forbidden" in p for p in data.get("paths") or []) or "forbidden" in data.get("command", ""):
+    print(json.dumps({"block": True, "reason": "outside the task scope"}))
 """
 MANIFEST = {"name": "module-gate", "version": "0.1.0", "type": "workflow", "core": ">=0.0.1 <1.0",
             "requires": [], "permissions": {"network": False, "env": []},
@@ -55,14 +55,14 @@ class HookFormatTest(unittest.TestCase):
 
     def test_bad_hooks_are_rejected(self):
         cases = {
-            "event 'koniec'": [{"event": "koniec", "run": "hooks/stop.py"}],
-            "run 'hooks/brak.py'": [{"event": "stop", "run": "hooks/brak.py"}],
+            "event 'finish'": [{"event": "finish", "run": "hooks/stop.py"}],
+            "run 'hooks/missing.py'": [{"event": "stop", "run": "hooks/missing.py"}],
             "run 'stop.sh'": [{"event": "stop", "run": "stop.sh"}],
-            "tools: niepusta": [{"event": "pre-tool", "run": "hooks/scope.py"}],
-            "tools tylko dla pre-tool": [{"event": "stop", "run": "hooks/stop.py", "tools": ["shell"]}],
+            "tools: a non-empty": [{"event": "pre-tool", "run": "hooks/scope.py"}],
+            "tools only for pre-tool": [{"event": "stop", "run": "hooks/stop.py", "tools": ["shell"]}],
             "timeoutSec": [{"event": "stop", "run": "hooks/stop.py", "timeoutSec": 0}],
-            "nieznane pola": [{"event": "stop", "run": "hooks/stop.py", "shell": "bash"}],
-            "tools: (agent później)": [{"event": "pre-tool", "run": "hooks/scope.py", "tools": ["agent"]}],
+            "unknown fields": [{"event": "stop", "run": "hooks/stop.py", "shell": "bash"}],
+            "tools: (agent later)": [{"event": "pre-tool", "run": "hooks/scope.py", "tools": ["agent"]}],
         }
         for needle, hooks in cases.items():
             with self.subTest(needle):
@@ -118,7 +118,7 @@ class HookLifecycleTest(TempDirMixin, unittest.TestCase):
                               input=json.dumps(payload), capture_output=True, text=True, encoding="utf-8")
 
     def stop(self, active=False, host="claude"):
-        r = self.hook("stop", {"stop_hook_active": active, "last_assistant_message": "gotowe"}, host)
+        r = self.hook("stop", {"stop_hook_active": active, "last_assistant_message": "done"}, host)
         self.assertEqual(r.returncode, 0, r.stderr)
         return json.loads(r.stdout) if r.stdout.strip() else None
 
@@ -129,7 +129,7 @@ class HookLifecycleTest(TempDirMixin, unittest.TestCase):
 
     def test_entries_in_every_tool_and_clean_removal(self):
         r = self.installed()
-        self.assertIn("/hooks", r.stdout)                         # Codex: ponowna zgoda na hooki
+        self.assertIn("/hooks", r.stdout)                         # Codex: consent to the hooks again
         claude = json.loads((self.root / ".claude/settings.local.json").read_text("utf-8"))["hooks"]
         self.assertEqual(claude["Stop"][0]["hooks"][0]["command"], "ck hook stop --host claude")
         self.assertIn("ck guard bash", json.dumps(claude["PreToolUse"]))
@@ -138,8 +138,8 @@ class HookLifecycleTest(TempDirMixin, unittest.TestCase):
         self.assertEqual(codex["Stop"][0]["hooks"][0]["timeout"], 25)
         gemini = json.loads((self.root / ".gemini/settings.json").read_text("utf-8"))["hooks"]
         self.assertEqual(gemini["AfterAgent"][0]["hooks"][0]["timeout"], 25000)
-        # Copilot w trybie prywatnym obok Claude czyta .claude/settings.local.json (Stop w formacie VS Code),
-        # więc .github/hooks/ck.json nie powstaje (adapters.files).
+        # Copilot in private mode next to Claude reads .claude/settings.local.json (Stop in the VS Code format),
+        # so .github/hooks/ck.json is not created (adapters.files).
         self.assertFalse((self.root / ".github/hooks/ck.json").exists())
         manifest = json.loads((self.root / ".ck-adlc/manifest.json").read_text("utf-8"))
         self.assertEqual([h["event"] for h in manifest["hooks"]], ["stop", "pre-tool"])
@@ -157,32 +157,32 @@ class HookLifecycleTest(TempDirMixin, unittest.TestCase):
     def test_human_entries_survive(self):
         p = self.root / ".claude/settings.local.json"
         p.parent.mkdir(parents=True)
-        p.write_text(json.dumps({"hooks": {"Stop": [{"hooks": [{"type": "command", "command": "moj-skrypt"}]}]}}),
+        p.write_text(json.dumps({"hooks": {"Stop": [{"hooks": [{"type": "command", "command": "my-script"}]}]}}),
                      encoding="utf-8")
         self.installed()
         stop = json.loads(p.read_text("utf-8"))["hooks"]["Stop"]
-        self.assertEqual([h["hooks"][0]["command"] for h in stop], ["moj-skrypt", "ck hook stop --host claude"])
+        self.assertEqual([h["hooks"][0]["command"] for h in stop], ["my-script", "ck hook stop --host claude"])
         self.ok("module", "remove", "module-gate")
         stop = json.loads(p.read_text("utf-8"))["hooks"]["Stop"]
-        self.assertEqual([h["hooks"][0]["command"] for h in stop], ["moj-skrypt"])
+        self.assertEqual([h["hooks"][0]["command"] for h in stop], ["my-script"])
 
     def test_green_passes_and_gets_neutral_input(self):
         self.installed()
         self.assertIsNone(self.stop())
         seen = json.loads((self.root / ".git/gate-input.jsonl").read_text("utf-8").splitlines()[-1])
         self.assertEqual((seen["event"], seen["attempt"], seen["max_attempts"]), ("stop", 1, 2))
-        self.assertEqual(seen["last_message"], "gotowe")
+        self.assertEqual(seen["last_message"], "done")
 
     def test_rounds_then_escalation_then_pass(self):
         self.installed()
         (self.root / "RED").write_text("x", encoding="utf-8")
         out = [self.stop(active=i > 0) for i in range(4)]
         self.assertEqual(out[0]["decision"], "block")
-        self.assertIn("runda 1 z 2", out[0]["reason"])
-        self.assertIn("runda 2 z 2", out[1]["reason"])
-        self.assertIn("Limit rund wyczerpany", out[2]["reason"])
+        self.assertIn("round 1 of 2", out[0]["reason"])
+        self.assertIn("round 2 of 2", out[1]["reason"])
+        self.assertIn("Round limit reached", out[2]["reason"])
         self.assertIsNone(out[3])
-        self.assertIn("runda 1 z 2", self.stop(active=False)["reason"])   # nowa tura: liczenie od nowa
+        self.assertIn("round 1 of 2", self.stop(active=False)["reason"])   # a new turn: counting starts over
         log = (self.root / ".git/ck-adlc/hooks/log.jsonl").read_text("utf-8")
         self.assertIn('"escalate"', log)
 
@@ -190,35 +190,35 @@ class HookLifecycleTest(TempDirMixin, unittest.TestCase):
         self.installed()
         self.ok("config", "set", "hooks.maxAttempts", "1", "--project")
         (self.root / "RED").write_text("x", encoding="utf-8")
-        self.assertIn("runda 1 z 1", self.stop()["reason"])
-        self.assertIn("Limit rund wyczerpany", self.stop(active=True)["reason"])
+        self.assertIn("round 1 of 1", self.stop()["reason"])
+        self.assertIn("Round limit reached", self.stop(active=True)["reason"])
 
     def test_module_escalates_early(self):
         self.installed()
         (self.root / "ESCALATE").write_text("x", encoding="utf-8")
-        self.assertIn("decyzja człowieka", self.stop()["reason"])
+        self.assertIn("human decision", self.stop()["reason"])
         self.assertIsNone(self.stop(active=True))
 
     def test_crash_blocks_once_then_passes(self):
         self.installed()
         (self.root / "CRASH").write_text("x", encoding="utf-8")
-        self.assertIn("błędem", self.stop()["reason"])
+        self.assertIn("ended with an error", self.stop()["reason"])
         self.assertIsNone(self.stop(active=True))
 
     def test_tampered_script_blocks(self):
         self.installed()
         script = self.root / ".ck-adlc/modules/module-gate/hooks/stop.py"
         script.write_text("print('{}')\n", encoding="utf-8")
-        self.assertIn("zmieniony po instalacji", self.stop()["reason"])
+        self.assertIn("changed after installation", self.stop()["reason"])
         r = self.ck(self.root, "info")
         self.assertNotEqual(r.returncode, 0)
-        self.assertIn("hook modułu module-gate (stop)", r.stdout)
+        self.assertIn("hook of module module-gate (stop)", r.stdout)
 
     def test_info_lists_hooks(self):
         self.installed()
         r = self.ok("info")
-        self.assertIn("hooki:    stop (module-gate), pre-tool [shell,write] (module-gate)", r.stdout)
-        self.assertIn("codex: hooki modułów (bramki)", r.stdout)
+        self.assertIn("hooks:    stop (module-gate), pre-tool [shell,write] (module-gate)", r.stdout)
+        self.assertIn("codex: module hooks (gates)", r.stdout)
 
     def test_codex_and_gemini_payloads(self):
         self.installed()
@@ -230,15 +230,15 @@ class HookLifecycleTest(TempDirMixin, unittest.TestCase):
 
     def test_pre_tool_blocks_out_of_scope(self):
         self.installed()
-        bad = self.hook("pre-tool", {"tool_name": "Write", "tool_input": {"file_path": "zakazane/a.txt",
+        bad = self.hook("pre-tool", {"tool_name": "Write", "tool_input": {"file_path": "forbidden/a.txt",
                                                                           "content": "x"}})
         self.assertEqual(bad.returncode, 2)
-        self.assertIn("poza zakresem", bad.stderr)
+        self.assertIn("outside the task scope", bad.stderr)
         ok = self.hook("pre-tool", {"tool_name": "Write", "tool_input": {"file_path": "src/a.txt", "content": "x"}})
         self.assertEqual((ok.returncode, ok.stderr), (0, ""))
-        read = self.hook("pre-tool", {"tool_name": "Read", "tool_input": {"file_path": "zakazane/a.txt"}})
-        self.assertEqual(read.returncode, 0)                       # moduł nie zgłosił odczytu
-        shell = self.hook("pre-tool", {"tool_name": "run_shell_command", "tool_input": {"command": "rm zakazane"}},
+        read = self.hook("pre-tool", {"tool_name": "Read", "tool_input": {"file_path": "forbidden/a.txt"}})
+        self.assertEqual(read.returncode, 0)                       # the module did not register reads
+        shell = self.hook("pre-tool", {"tool_name": "run_shell_command", "tool_input": {"command": "rm forbidden"}},
                           "gemini")
         self.assertEqual(shell.returncode, 2)
 
@@ -251,10 +251,10 @@ class HookLifecycleTest(TempDirMixin, unittest.TestCase):
     def test_bad_input_blocks_pre_tool(self):
         env = dict(os.environ, PYTHONPATH=str(SRC))
         r = subprocess.run([sys.executable, "-m", "ck", "hook", "pre-tool", "--host", "claude"], cwd=self.root,
-                           env=env, input="nie json", capture_output=True, text=True)
+                           env=env, input="not json", capture_output=True, text=True)
         self.assertEqual(r.returncode, 2)
         r = subprocess.run([sys.executable, "-m", "ck", "hook", "stop", "--host", "claude"], cwd=self.root,
-                           env=env, input="nie json", capture_output=True, text=True)
+                           env=env, input="not json", capture_output=True, text=True)
         self.assertEqual(json.loads(r.stdout)["decision"], "block")
 
 

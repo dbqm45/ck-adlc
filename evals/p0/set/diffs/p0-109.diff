@@ -1,4 +1,4 @@
-Opis zmiany: feat(spec): an Unchanged item may not keep what a breaks domain example calls a bug (#574)
+Change description: feat(spec): an Unchanged item may not keep what a breaks domain example calls a bug (#574)
 
 --- a/core/factory/spec_check.py
 +++ b/core/factory/spec_check.py

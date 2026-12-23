@@ -2,7 +2,7 @@
   "dir": {
     "type": "string",
     "default": "docs/ck/tasks",
-    "help": "katalog plików zadań (DoD, opis buga, dowód repro i weryfikacji); trafiają do commita"
+    "help": "directory of the task files (DoD, bug description, repro and verification evidence); they go into the commit"
   },
   "quick.limits": {
     "type": "object",
@@ -10,12 +10,12 @@
       "lines": 100,
       "files": 5
     },
-    "help": "progi szybkiej zmiany (ADR-0012): zmienione linie i pliki; ponad nimi zadanie idzie do człowieka po plan"
+    "help": "limits of a quick change (ADR-0012): changed lines and files; above them the task goes to the human for a plan"
   },
   "quick.ignore": {
     "type": "list",
     "default": [],
-    "help": "wzorce plików pomijanych w progach szybkiej zmiany (np. pliki generowane)"
+    "help": "patterns of files skipped in the quick change limits (e.g. generated files)"
   },
   "riskPaths": {
     "type": "list",
@@ -34,24 +34,24 @@
       "**/secrets/**"
     ],
     "grow": true,
-    "help": "ścieżki o dużym zasięgu skutków: zmiana w nich zawsze wymaga planu (router i szybka zmiana); projekt i osoba mogą dodać, nie mogą usunąć"
+    "help": "paths with a large reach of effects: a change in them always needs a plan (router and quick change); the project and the person can add, not remove"
   },
   "domainDocs": {
     "type": "list",
     "default": [],
     "grow": true,
-    "help": "wzorce dokumentów domeny (reguły biznesu, słownik); puste: DOMAIN.md, CONTEXT.md, GLOSSARY.md, docs/domena*.md, docs/domain*.md i podobne. Specyfikacja feature musi się do nich odwołać"
+    "help": "patterns of the domain documents (business rules, glossary); empty: DOMAIN.md, CONTEXT.md, GLOSSARY.md, docs/domena*.md, docs/domain*.md and similar. A feature spec must refer to them"
   },
   "effort": {
     "type": "object",
     "default": {},
-    "help": "effort per ścieżka i faza (low, medium, high, max), ustawiany przy starcie sesji; puste: quick low, bug medium, feature.spec high, feature.impl medium, review medium"
+    "help": "effort per path and phase (low, medium, high, max), set when starting the session; empty: quick low, bug medium, feature.spec high, feature.impl medium, review medium"
   },
   "phase.warn": {
     "type": "object",
     "default": {
       "tokens": 80000
     },
-    "help": "próg kontekstu sesji (tokeny), po którym koniec tury raz proponuje zamknięcie fazy i nową sesję; 0 wyłącza"
+    "help": "session context threshold (tokens) after which the end of a turn suggests once to close the phase and start a new session; 0 turns it off"
   }
 }

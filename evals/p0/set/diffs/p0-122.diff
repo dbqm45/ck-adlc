@@ -1,4 +1,4 @@
-Opis zmiany: Ilość może przyjść jako tekst z formularza.
+Change description: The quantity may arrive as text from a form.
 
 --- a/sklep/koszyk.py
 +++ b/sklep/koszyk.py

@@ -1,12 +1,12 @@
 ---
-description: "ck-adlc: pomoc, czyli komendy harnessu i jak ich używać w tym narzędziu"
+description: "ck-adlc: help, the harness commands and how to use them in this tool"
 ---
-Pokaż użytkownikowi pomoc ck-adlc w tym narzędziu.
+Show the user the ck-adlc help for this tool.
 
-1. Komendy: {{commands}}.
-2. Komendy terminala (uruchamia je człowiek): `ck install`, `ck update`, `ck info`, `ck init`, `ck config`, `ck module`, `ck uninstall`. Opis: `ck --help`.
-3. Skille harnessu i modułów mają prefiks `ck-` i są w `.agents/skills/`; moduły pokazuje `ck module list`.
+1. Commands: {{commands}}.
+2. Terminal commands (run by the human): `ck install`, `ck update`, `ck info`, `ck init`, `ck config`, `ck module`, `ck uninstall`. Description: `ck --help`.
+3. Skills of the harness and modules have the `ck-` prefix and are in `.agents/skills/`; `ck module list` shows the modules.
 
-Argumenty użytkownika: {{args}}
+User arguments: {{args}}
 
-Jeśli są argumenty, odpowiedz na pytanie o harness według skilla `ck-harness`.
+If there are arguments, answer the question about the harness following the `ck-harness` skill.

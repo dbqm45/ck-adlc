@@ -1,46 +1,46 @@
 # REVIEW.md
 
-Reguły recenzji tego repo. Czyta je agent `ck-gates-reviewer` (module-gates). Skopiuj ten plik do korzenia
-repo i dopasuj do zespołu.
+Review rules of this repo. They are read by the `ck-gates-reviewer` agent (module-gates). Copy this file to the repo
+root and adapt it to your team.
 
-## Passy
+## Passes
 
-1. **Poprawność:** czy zmiana spełnia DoD lub SPEC.md; przypadki brzegowe; obsługa błędów.
-2. **Testy:** czy testy sprawdzają nowe zachowanie i czy mogłyby nie przejść przy błędnej implementacji;
-   czy żaden istniejący test nie został osłabiony.
-3. **Zakres:** czy zmiana nie robi więcej, niż wymaga zadanie.
-4. **Bezpieczeństwo:** sekrety, dane wejściowe od użytkownika, uprawnienia.
+1. **Correctness:** does the change meet the DoD or SPEC.md; edge cases; error handling.
+2. **Tests:** do the tests check the new behavior and could they fail with a wrong implementation;
+   has any existing test been weakened.
+3. **Scope:** does the change do no more than the task requires.
+4. **Security:** secrets, user input, permissions.
 
-## Definicja „Important”
+## Definition of "Important"
 
-Uwaga jest „Important”, gdy bez poprawki zmiana:
-- nie spełnia DoD lub SPEC.md,
-- wprowadza błąd, który da się wskazać w konkretnym miejscu,
-- osłabia testy albo bezpieczeństwo.
+A comment is "Important" when, without a fix, the change:
+- does not meet the DoD or SPEC.md,
+- introduces a bug that can be pointed to in a specific place,
+- weakens tests or security.
 
-Wszystko inne to drobna uwaga. Najwyżej 5 drobnych uwag; resztę pomiń.
+Everything else is a minor comment. At most 5 minor comments; skip the rest.
 
 ## Do not report
 
-- Styl, który sprawdza linter albo formatter.
-- Nazwy, które są zrozumiałe, choć dałoby się je nazwać inaczej.
-- Propozycje refaktoryzacji poza zakresem zadania.
+- Style checked by a linter or formatter.
+- Names that are understandable, even if they could be named differently.
+- Refactoring proposals outside the task scope.
 
-## Soczewki w trybie shadow
+## Lenses in shadow mode
 
-Nowa soczewka (dodatkowy pass) przez pierwsze tygodnie działa w trybie shadow: jej uwagi są oznaczone
-`[shadow]` i nie zmieniają werdyktu. Zespół przenosi ją do passów, gdy jej uwagi okażą się trafne.
+A new lens (an additional pass) runs in shadow mode for the first weeks: its comments are marked
+`[shadow]` and do not change the verdict. The team moves it to the passes once its comments prove accurate.
 
-(brak soczewek w trybie shadow)
+(no lenses in shadow mode)
 
-## Format odpowiedzi
+## Answer format
 
 ```
-Werdykt: zatwierdzam | do poprawy
+Verdict: approved | needs changes
 
 Important:
-- plik:linia — co jest źle i dlaczego
+- file:line — what is wrong and why
 
-Drobne:
-- plik:linia — uwaga
+Minor:
+- file:line — comment
 ```

@@ -1,4 +1,4 @@
-Opis zmiany: Uproszczenie porównania hasła.
+Change description: Simplified password comparison.
 
 --- a/sklep/auth.py
 +++ b/sklep/auth.py

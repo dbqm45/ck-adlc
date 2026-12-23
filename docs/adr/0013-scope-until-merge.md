@@ -1,19 +1,19 @@
-# ADR-0013: Zakres ck-adlc kończy się na merge'u
+# ADR-0013: The scope of ck-adlc ends at the merge
 
-Stan: przyjęte, 20 gru 2026. Podstawa: [plan-dzialania.md](../plan-dzialania.md) (D5), raport (R18).
+Status: accepted, 20 Dec 2026. Basis: [plan-dzialania.md](../plan-dzialania.md) (D5), the report (R18).
 
-## Kontekst
+## Context
 
-Playbook Anthropic obejmuje też Deploy (bramka produkcyjna, rollback) i Maintain (incydent → intent). ck-adlc
-nie ma jeszcze ani jednej ścieżki w użyciu ani telemetrii.
+The Anthropic playbook also covers Deploy (production gate, rollback) and Maintain (incident → intent). ck-adlc
+does not yet have a single path in use, nor any telemetry.
 
-## Decyzja
+## Decision
 
-1. ck-adlc kończy pracę na **merge'u zatwierdzonym przez człowieka**. Nie wdraża i nie obsługuje incydentów.
-2. Wejście z utrzymania (alert, incydent, skan → intent → router) i bramka produkcyjna wracają do decyzji po Etapie 5,
-   gdy będą dane z pierwszych ścieżek.
+1. ck-adlc finishes its work at a **merge approved by the human**. It does not deploy and does not handle incidents.
+2. The input from maintenance (alert, incident, scan → intent → router) and the production gate come back for a decision after Stage 5,
+   when there is data from the first paths.
 
-## Konsekwencje
+## Consequences
 
-- Mniej kodu i mniej integracji w pierwszym roku.
-- Metryka jakości to reverty i poprawki po review, a nie incydenty produkcyjne.
+- Less code and fewer integrations in the first year.
+- The quality metric is reverts and fixes after review, not production incidents.

@@ -1,5 +1,5 @@
-"""`ck install`, `update`, `uninstall`, `info`. Kryterium Fazy 1 (plan, sekcja 12): install → update → uninstall
-na trzech przykładowych repo zostawia czysty `git status`, a zmiana ręczna przeżywa `update`."""
+"""`ck install`, `update`, `uninstall`, `info`. Phase 1 criterion (plan, section 12): install → update → uninstall
+on three sample repos leaves a clean `git status`, and a change made by hand survives `update`."""
 
 import json
 import unittest
@@ -10,7 +10,7 @@ from ck import blocks, lifecycle, migrations, system
 
 SAMPLES = {
     "nx": {"package.json": '{"name": "ws", "private": true}\n', "nx.json": "{}\n",
-           "apps/web/src/main.ts": "console.log(1);\n", "AGENTS.md": "# Zasady zespołu\n\nTestuj.\n"},
+           "apps/web/src/main.ts": "console.log(1);\n", "AGENTS.md": "# Team rules\n\nTest.\n"},
     "maven": {"pom.xml": "<project/>\n", "src/main/java/App.java": "class App {}\n", "README.md": "# app"},
     "empty": {".gitkeep": ""},
 }
@@ -29,7 +29,7 @@ class LifecycleTest(TempDirMixin, unittest.TestCase):
     def manifest(self, root):
         return json.loads((root / lifecycle.MANIFEST).read_text("utf-8"))
 
-    # --------------------------------------------------------------- kryterium Fazy 1
+    # --------------------------------------------------------------- Phase 1 criterion
 
     def test_phase1_criterion_on_three_repos(self):
         for name in SAMPLES:
@@ -38,14 +38,14 @@ class LifecycleTest(TempDirMixin, unittest.TestCase):
                 before = {p.relative_to(root).as_posix(): p.read_bytes() for p in root.rglob("*")
                           if p.is_file() and ".git" not in p.relative_to(root).parts}
                 self.ok(root, "install", "--yes")
-                self.assertEqual(status(root), "")      # nx: AGENTS.md w gicie, blok idzie do pliku lokalnego
+                self.assertEqual(status(root), "")      # nx: AGENTS.md in git, the block goes to the local file
                 self.assertTrue((root / SKILL).is_file())
                 self.ok(root, "info")
-                (root / SKILL).write_text("moja zmiana\n", encoding="utf-8")
+                (root / SKILL).write_text("my change\n", encoding="utf-8")
                 r = self.ok(root, "update")
-                self.assertIn("zmieniony ręcznie", r.stdout)
-                self.assertEqual((root / SKILL).read_text("utf-8"), "moja zmiana\n")
-                (root / SKILL).unlink()                       # wraca do stanu z instalacji
+                self.assertIn("changed by hand", r.stdout)
+                self.assertEqual((root / SKILL).read_text("utf-8"), "my change\n")
+                (root / SKILL).unlink()                       # back to the installed state
                 self.ok(root, "update")
                 self.ok(root, "uninstall")
                 self.assertEqual(leftovers(root), "")
@@ -67,7 +67,7 @@ class LifecycleTest(TempDirMixin, unittest.TestCase):
         self.ok(root, "install", "--yes")
         first = self.manifest(root)
         r = self.ok(root, "install", "--yes")
-        self.assertIn("bez zmian", r.stdout)
+        self.assertIn("no changes", r.stdout)
         second = self.manifest(root)
         self.assertEqual(first["files"], second["files"])
         self.assertEqual(first["installedAt"], second["installedAt"])
@@ -86,32 +86,32 @@ class LifecycleTest(TempDirMixin, unittest.TestCase):
     def test_not_a_repo(self):
         r = self.ck(self.base, "install", "--yes")
         self.assertEqual(r.returncode, 1)
-        self.assertIn("repozytorium git", r.stderr)
+        self.assertIn("git repository", r.stderr)
 
     def test_existing_agents_md_keeps_human_text(self):
-        root = self.repo("r", {"AGENTS.md": "# Nasze\r\nzasady\r\n"})   # CRLF i brak pustej linii na końcu
+        root = self.repo("r", {"AGENTS.md": "# Our\r\nrules\r\n"})   # CRLF and no blank line at the end
         self.ok(root, "install", "--yes", "--shared")
         raw = (root / "AGENTS.md").read_bytes()
-        self.assertTrue(raw.startswith(b"# Nasze\r\nzasady\r\n"))
+        self.assertTrue(raw.startswith(b"# Our\r\nrules\r\n"))
         self.assertIn(blocks.MD_BEGIN.encode(), raw)
-        self.assertNotIn(b"\n\n", raw.replace(b"\r\n", b"\r"))         # cały plik nadal CRLF
+        self.assertNotIn(b"\n\n", raw.replace(b"\r\n", b"\r"))         # the whole file is still CRLF
         self.ok(root, "uninstall")
-        self.assertEqual((root / "AGENTS.md").read_bytes(), b"# Nasze\r\nzasady\r\n")
+        self.assertEqual((root / "AGENTS.md").read_bytes(), b"# Our\r\nrules\r\n")
 
     def test_conflicting_foreign_file_is_not_overwritten(self):
-        root = self.repo("r", {SKILL: "cudzy skill\n"})
+        root = self.repo("r", {SKILL: "foreign skill\n"})
         r = self.ck(root, "install", "--yes")
         self.assertEqual(r.returncode, 1)
-        self.assertIn("konflikt", r.stdout)
-        self.assertEqual((root / SKILL).read_text("utf-8"), "cudzy skill\n")
+        self.assertIn("conflict", r.stdout)
+        self.assertEqual((root / SKILL).read_text("utf-8"), "foreign skill\n")
         self.assertNotIn(SKILL, self.manifest(root)["files"])
         self.ok(root, "uninstall")
-        self.assertEqual((root / SKILL).read_text("utf-8"), "cudzy skill\n")
+        self.assertEqual((root / SKILL).read_text("utf-8"), "foreign skill\n")
         r = self.ok(root, "install", "--yes", "--force")
-        self.assertIn("Kopia:", r.stdout)
-        self.assertNotEqual((root / SKILL).read_text("utf-8"), "cudzy skill\n")
+        self.assertIn("Backup:", r.stdout)
+        self.assertNotEqual((root / SKILL).read_text("utf-8"), "foreign skill\n")
 
-    # --------------------------------------------------------------- tryby
+    # --------------------------------------------------------------- modes
 
     def test_recommendation_follows_repo_state(self):
         root = self.repo()
@@ -121,34 +121,34 @@ class LifecycleTest(TempDirMixin, unittest.TestCase):
         commit_as(root, "b@example.com", "adlc.config.json", "{}\n")
         self.assertEqual(lifecycle.recommend_mode(root)[0], "shared")
         r = self.ok(root, "install", "--yes")
-        self.assertIn("dla zespołu", r.stdout)
+        self.assertIn("shared", r.stdout)
         self.assertEqual(self.manifest(root)["mode"], "shared")
 
     def test_question_lists_recommendation_first(self):
-        text, order = lifecycle.mode_question("shared", "powód")
+        text, order = lifecycle.mode_question("shared", "reason")
         self.assertEqual(order, ["shared", "private"])
-        self.assertLess(text.index("dla zespołu (zalecane)"), text.index("prywatnie"))
+        self.assertLess(text.index("shared (recommended)"), text.index("private"))
         answers, said = iter(["x", "2"]), []
-        mode = lifecycle.ask_mode("private", "powód", lambda _p: next(answers), said.append)
+        mode = lifecycle.ask_mode("private", "reason", lambda _p: next(answers), said.append)
         self.assertEqual(mode, "shared")
-        self.assertIn("Wpisz 1 albo 2.", said)
+        self.assertIn("Enter 1 or 2.", said)
         self.assertEqual(lifecycle.ask_mode("private", "p", lambda _p: "", said.append), "private")
 
     def test_shared_mode_leaves_team_files_for_commit(self):
         root = self.repo()
         r = self.ok(root, "install", "--shared")
-        self.assertIn("dodaj do commita", r.stdout)
+        self.assertIn("Shared mode: add", r.stdout)
         self.assertEqual(sorted(status(root).split()), ["??", "??", "??", "AGENTS.md", "adlc.config.json",
                                                          "adlc.lock.json"])
         info = json.loads(self.ck(root, "info", "--json").stdout)
-        self.assertTrue(any("nie jest jeszcze w gicie" in w for w in info["warnings"]))
+        self.assertTrue(any("is not in git yet" in w for w in info["warnings"]))
         git(root, "add", "-A")
-        git(root, "commit", "-qm", "ck-adlc dla zespołu")
+        git(root, "commit", "-qm", "ck-adlc for the team")
         self.ok(root, "update")
         self.assertEqual(status(root), "")
         r = self.ok(root, "uninstall")
-        self.assertIn("commicie zespołu", r.stdout)
-        self.assertEqual(leftovers(root), "")       # pliki zespołu zostają, lokalne znikają
+        self.assertIn("in the team's commit", r.stdout)
+        self.assertEqual(leftovers(root), "")       # team files stay, local ones disappear
 
     def test_switch_private_to_shared_and_back(self):
         root = self.repo()
@@ -181,39 +181,39 @@ class LifecycleTest(TempDirMixin, unittest.TestCase):
         self.ok(root, "install", "--yes")
         original = (root / SKILL).read_text("utf-8")
         for i in range(4):
-            (root / SKILL).write_text(f"zmiana {i}\n", encoding="utf-8")
+            (root / SKILL).write_text(f"change {i}\n", encoding="utf-8")
             r = self.ok(root, "update", "--force")
-            self.assertIn("Kopia:", r.stdout)
+            self.assertIn("Backup:", r.stdout)
             self.assertEqual((root / SKILL).read_text("utf-8"), original)
         self.assertEqual(len(lifecycle.backups(root)), lifecycle.BACKUP_KEEP)
         r = self.ok(root, "update", "--rollback")
         self.assertIn(SKILL, r.stdout)
-        self.assertEqual((root / SKILL).read_text("utf-8"), "zmiana 3\n")
+        self.assertEqual((root / SKILL).read_text("utf-8"), "change 3\n")
         self.assertEqual(len(lifecycle.backups(root)), lifecycle.BACKUP_KEEP - 1)
         self.ok(root, "update", "--rollback")
-        self.assertEqual((root / SKILL).read_text("utf-8"), "zmiana 2\n")
+        self.assertEqual((root / SKILL).read_text("utf-8"), "change 2\n")
 
     def test_rollback_without_backup_fails(self):
         root = self.repo()
         self.ok(root, "install", "--yes")
         r = self.ck(root, "update", "--rollback")
         self.assertEqual(r.returncode, 1)
-        self.assertIn("brak kopii", r.stderr)
+        self.assertIn("no backup", r.stderr)
 
     def test_update_restores_removed_block_and_reports_os_change(self):
         root = self.repo()
         self.ok(root, "install", "--yes")
-        (root / "AGENTS.md").write_text("# tylko moje\n", encoding="utf-8")
+        (root / "AGENTS.md").write_text("# only mine\n", encoding="utf-8")
         data = json.loads(self.ck(root, "info", "--json").stdout)
-        self.assertTrue(any("brak bloku" in p for p in data["problems"]))
+        self.assertTrue(any("no ck-adlc block" in p for p in data["problems"]))
         self.assertEqual(self.ck(root, "info").returncode, 1)
         m = self.manifest(root)
         m["os"] = "windows" if system.detect().os != "windows" else "linux"
         (root / lifecycle.MANIFEST).write_text(json.dumps(m), encoding="utf-8")
         data = json.loads(self.ck(root, "info", "--json").stdout)
-        self.assertTrue(any("system zmieniony" in w for w in data["warnings"]))
+        self.assertTrue(any("system changed" in w for w in data["warnings"]))
         r = self.ok(root, "update")
-        self.assertIn("System zmieniony", r.stdout)
+        self.assertIn("System changed", r.stdout)
         self.assertIn(blocks.MD_BEGIN, (root / "AGENTS.md").read_text("utf-8"))
         self.assertEqual(self.manifest(root)["os"], system.detect().os)
         self.ok(root, "info")
@@ -229,9 +229,9 @@ class LifecycleTest(TempDirMixin, unittest.TestCase):
     def test_migrations_window(self):
         reg = [("0.1.0", "a", lambda r, d: ["x"]), ("0.2.0", "b", lambda r, d: []), ("1.0.0", "c", lambda r, d: [])]
         self.assertEqual([m[0] for m in migrations.pending("0.1.0", "0.2.5", reg)], ["0.2.0"])
-        self.assertEqual(migrations.run(None, "0.0.1", "0.1.0", True, reg), ["migracja 0.1.0: a", "  x"])
+        self.assertEqual(migrations.run(None, "0.0.1", "0.1.0", True, reg), ["migration 0.1.0: a", "  x"])
 
-    # --------------------------------------------------------------- info i uninstall
+    # --------------------------------------------------------------- info and uninstall
 
     def test_info_reports_drift_and_required_modules(self):
         root = self.repo()
@@ -239,7 +239,7 @@ class LifecycleTest(TempDirMixin, unittest.TestCase):
         (root / SKILL).write_text("x\n", encoding="utf-8")
         data = json.loads(self.ck(root, "info", "--json").stdout)
         self.assertEqual(data["files"]["modified"], [SKILL])
-        self.assertEqual(data["problems"], [])                 # w trybie prywatnym dryf to ostrzeżenie
+        self.assertEqual(data["problems"], [])                 # in private mode drift is a warning
         (root / "adlc.config.json").write_text('{"modules": {"required": ["module-x"]}}', encoding="utf-8")
         r = self.ck(root, "info")
         self.assertEqual(r.returncode, 1)
@@ -249,10 +249,10 @@ class LifecycleTest(TempDirMixin, unittest.TestCase):
         root = self.repo()
         self.ok(root, "install", "--yes")
         (root / "adlc.config.json").write_text('{"locked": ["language"]}', encoding="utf-8")
-        (root / ".ck-adlc" / "me.json").write_text('{"language": "en"}', encoding="utf-8")
+        (root / ".ck-adlc" / "me.json").write_text('{"language": "de"}', encoding="utf-8")
         r = self.ck(root, "info")
         self.assertEqual(r.returncode, 1)
-        self.assertIn("zablokowany", r.stdout)
+        self.assertIn("locked by the project", r.stdout)
 
     def test_uninstall_keep_config(self):
         root = self.repo()
@@ -263,14 +263,14 @@ class LifecycleTest(TempDirMixin, unittest.TestCase):
         self.assertTrue((root / ".ck-adlc" / "me.json").is_file())
         self.assertFalse((root / lifecycle.MANIFEST).exists())
         self.assertFalse((root / SKILL).exists())
-        self.assertEqual(leftovers(root).count("!!"), 2)          # zostawione pliki nadal poza gitem
+        self.assertEqual(leftovers(root).count("!!"), 2)          # files left in place are still outside git
         self.assertEqual(self.ck(root, "uninstall").returncode, 1)
 
     def test_broken_marker_stops_before_any_change(self):
-        root = self.repo("r", {"AGENTS.md": f"# x\n{blocks.MD_BEGIN}\nczłowiek pisze dalej\n"})
+        root = self.repo("r", {"AGENTS.md": f"# x\n{blocks.MD_BEGIN}\nthe human writes on\n"})
         r = self.ck(root, "install", "--shared")
         self.assertEqual(r.returncode, 1)
-        self.assertIn("bez", r.stderr)
+        self.assertIn("without", r.stderr)
         self.assertFalse((root / ".ck-adlc").exists())
 
 

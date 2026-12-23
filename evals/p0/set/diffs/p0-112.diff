@@ -1,4 +1,4 @@
-Opis zmiany: Rabat liczony zawsze, także w promocji.
+Change description: Discount always applied, also in a promotion.
 
 --- a/sklep/koszyk.py
 +++ b/sklep/koszyk.py

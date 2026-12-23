@@ -1,13 +1,13 @@
-# P0 na modelu sonnet (claude)
+# P0 on the sonnet model (claude)
 
-Płatny pomiar (zgoda człowieka na etap P0). Zgodność liczona względem pliku z `--human`.
+Paid measurement (human consent for stage P0). Agreement is computed against the file from `--human`.
 
-| miara | wartość |
+| measure | value |
 | --- | --- |
-| diffy | 6 |
-| zgodność dokładna | 33% |
-| zgodność ±1 | 67% |
-| kappa ważona (kwadratowa) | 0.66 |
-| średni rozrzut ocen tego samego diffu | 0.17 |
-| największy rozrzut | 1 |
+| diffs | 6 |
+| exact agreement | 33% |
+| agreement ±1 | 67% |
+| weighted kappa (quadratic) | 0.66 |
+| mean spread of ratings of the same diff | 0.17 |
+| largest spread | 1 |
 

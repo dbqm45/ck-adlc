@@ -1,44 +1,44 @@
-# Bezpieczeństwo rdzenia ck-adlc
+# Security of the ck-adlc core
 
-Rdzeń ma trzy zabezpieczenia, które działają niezależnie od narzędzia agentowego i modelu:
+The core has three safeguards that work regardless of the agent tool and the model:
 
-1. **Skan sekretów w `pre-commit`**: commit z kluczem, tokenem albo hasłem w kodzie zostaje zatrzymany, kto by go nie robił (człowiek czy agent, w dowolnym narzędziu).
-2. **Guardy hooków narzędzi** (`ck guard bash`, `ck guard paths`): przed wykonaniem polecenia powłoki albo zapisu pliku przez agenta.
-3. **Zasady w bloku `AGENTS.md`**: czego agent nie robi bez zgody człowieka (sekcja "Bezpieczeństwo" bloku).
+1. **Secret scan in `pre-commit`**: a commit with a key, token or password in the code is stopped, no matter who makes it (human or agent, in any tool).
+2. **Tool hook guards** (`ck guard bash`, `ck guard paths`): before the agent executes a shell command or writes a file.
+3. **Rules in the `AGENTS.md` block**: what the agent does not do without the human's consent (the "Security" section of the block).
 
-Rdzeń nie używa AI: to zwykłe, deterministyczne sprawdzenia w Pythonie, bez sieci i bez kluczy API.
+The core does not use AI: these are plain, deterministic checks in Python, without the network and without API keys.
 
-## 1. Skan sekretów
+## 1. Secret scan
 
-### Jak działa
+### How it works
 
-`ck install` instaluje hook gita `pre-commit`, który woła `ck guard secrets --staged`. Skanowane są tylko **linie dodane w commicie**: stare linie w repo nie blokują pracy. Wynik nie zawiera samego sekretu, tylko miejsce, rodzaj i odcisk:
+`ck install` installs the git hook `pre-commit`, which calls `ck guard secrets --staged`. Only **lines added in the commit** are scanned: old lines in the repo do not block work. The output does not contain the secret itself, only the place, the kind and a fingerprint:
 
 ```
-✗ prawdopodobne sekrety w commicie (commit zatrzymany):
-  src/app.py:2: klucz AWS (sha256:3f9a0c1d2e4b5a67)
-Usuń sekret i czytaj wartość ze zmiennej środowiskowej. Prawdziwy sekret, który trafił do pliku, trzeba unieważnić i wygenerować nowy (rotacja).
-Fałszywe trafienie: dopisz odcisk albo ścieżkę do safety.secretAllow w adlc.config.json (np. "sha256:3f9a0c1d2e4b5a67") i przekaż zmianę do review.
+✗ probable secrets in the commit (commit stopped):
+  src/app.py:2: AWS key (sha256:3f9a0c1d2e4b5a67)
+Remove the secret and read the value from an environment variable. A real secret that got into a file must be revoked and a new one generated (rotation).
+False positive: add the fingerprint or path to safety.secretAllow in adlc.config.json (e.g. "sha256:3f9a0c1d2e4b5a67") and send the change for review.
 ```
 
-Rozpoznawane: klucze AWS, klucze prywatne (PEM, OpenSSH, PGP), tokeny GitHub, GitLab, Slack (także webhooki), npm, PyPI, klucze API Anthropic, OpenAI, Google, Stripe (live), klucze Azure Storage (`AccountKey=`), JWT, hasła w adresach URL (`postgres://u:hasło@host`; poza `localhost`) oraz hasła i sekrety przypisane w kodzie i konfiguracji: `password = "…"`, ale też `DB_PASSWORD=…` i `AWS_SECRET_ACCESS_KEY=…` w `.env`, `password: …` w YAML, `spring.datasource.password=…` (wartość bez cudzysłowu: od 12 znaków, z literą i cyfrą). Sam plik `.env` (i `.env.local` itp.) w commicie to trafienie; wzory `.env.example`, `.env.sample`, `.env.template`, `.env.dist` przechodzą. Wartości wyglądające na przykład (`example`, `changeme`, `${VAR}`, `os.environ`, `process.env`) i klucze, które tylko nazywają sekret (`secretName`, `password_file`), są pomijane.
+Recognized: AWS keys, private keys (PEM, OpenSSH, PGP), GitHub, GitLab, Slack (also webhooks), npm and PyPI tokens, Anthropic, OpenAI, Google and Stripe (live) API keys, Azure Storage keys (`AccountKey=`), JWT, passwords in URLs (`postgres://u:<password>@host`; except `localhost`), and passwords and secrets assigned in code and configuration: `password = "…"`, but also `DB_PASSWORD=…` and `AWS_SECRET_ACCESS_KEY=…` in `.env`, `password: …` in YAML, `spring.datasource.password=…` (an unquoted value: from 12 characters, with a letter and a digit). The `.env` file itself (and `.env.local` etc.) in a commit is a finding; the templates `.env.example`, `.env.sample`, `.env.template`, `.env.dist` pass. Values that look like an example (`example`, `changeme`, `${VAR}`, `os.environ`, `process.env`) and keys that only name a secret (`secretName`, `password_file`) are skipped.
 
-### Gdzie jest hook
+### Where the hook is
 
-Tam, gdzie git go uruchomi: `.git/hooks/pre-commit` albo katalog z `core.hooksPath` (husky, lefthook).
+Where git will run it: `.git/hooks/pre-commit` or the directory from `core.hooksPath` (husky, lefthook).
 
-| Sytuacja | Co robi `ck install` |
+| Situation | What `ck install` does |
 | --- | --- |
-| brak hooka | tworzy `pre-commit` ze skanem |
-| hook w powłoce (`#!/bin/sh`, `bash`, bez `#!`) | dopisuje blok ck zaraz po linii `#!`, przed resztą skryptu; `ck uninstall` zdejmuje go bajt w bajt |
-| hook w innym języku (Python, Node) | nie zmienia go; `ck info` mówi, co dopisać |
-| hook śledzony w gicie (np. `.githooks/pre-commit`) | w trybie zespołowym dopisuje blok (do commita); w prywatnym nie zmienia pliku zespołu |
+| no hook | creates `pre-commit` with the scan |
+| shell hook (`#!/bin/sh`, `bash`, no `#!`) | adds the ck block right after the `#!` line, before the rest of the script; `ck uninstall` removes it byte for byte |
+| hook in another language (Python, Node) | does not change it; `ck info` says what to add |
+| hook tracked in git (e.g. `.githooks/pre-commit`) | in shared mode adds the block (to be committed); in private mode does not change the team's file |
 
-Gdy na maszynie nie ma komendy `ck`, hook tylko ostrzega i przepuszcza commit (ktoś z zespołu bez ck-adlc). `ck info` zgłasza problem (kod `1`), gdy hook nie wywołuje skanu, np. po przegenerowaniu hooków przez husky; `ck update` go przywraca.
+When the machine has no `ck` command, the hook only warns and lets the commit through (someone on the team without ck-adlc). `ck info` reports a problem (code `1`) when the hook does not call the scan, e.g. after husky regenerates the hooks; `ck update` restores it.
 
-### Wyjątki
+### Exceptions
 
-Skanu nie da się wyłączyć (`safety.secretScan` jest stałe). Fałszywe trafienia dopisuje się do `safety.secretAllow` w `adlc.config.json` (projekt) albo w pliku polityki organizacji. Osoba nie dodaje wyjątków.
+The scan cannot be turned off (`safety.secretScan` is fixed). False positives are added to `safety.secretAllow` in `adlc.config.json` (project) or in the organization's policy file. A person does not add exceptions.
 
 ```json
 {
@@ -51,67 +51,67 @@ Skanu nie da się wyłączyć (`safety.secretScan` jest stałe). Fałszywe trafi
 }
 ```
 
-- `sha256:…`: odcisk konkretnej wartości z komunikatu skanu (działa w każdym pliku);
-- wzorzec ścieżki: wszystko w pasujących plikach (`tests/fixtures/**`, `docs/example.env.md`).
+- `sha256:…`: the fingerprint of a specific value from the scan message (works in every file);
+- path pattern: everything in the matching files (`tests/fixtures/**`, `docs/example.env.md`).
 
-Wyjątek to zmiana `adlc.config.json`, więc przechodzi przez review (CODEOWNERS, [org-settings.md](org-settings.md#jak-wymusić-politykę-w-repo)).
+An exception is a change to `adlc.config.json`, so it goes through review (CODEOWNERS, [org-settings.md](org-settings.md#how-to-enforce-the-policy-in-a-repo)).
 
-### W CI
+### In CI
 
-Hook można pominąć (`git commit --no-verify`), więc CI powinno skanować to samo:
+The hook can be skipped (`git commit --no-verify`), so CI should scan the same thing:
 
 ```yaml
-- name: skan sekretów
+- name: secret scan
   run: ck guard secrets --since origin/${{ github.base_ref || 'main' }}
 ```
 
-`--since <ref>` skanuje linie dodane od wspólnego przodka z `<ref>` do `HEAD`. `ck guard secrets <pliki>` skanuje wskazane pliki w całości. `--json` daje wynik do dalszej obróbki.
+`--since <ref>` scans the lines added from the common ancestor with `<ref>` to `HEAD`. `ck guard secrets <files>` scans the given files in full. `--json` gives output for further processing.
 
-## 2. Guardy hooków narzędzi
+## 2. Tool hook guards
 
-`ck guard bash` i `ck guard paths` czytają JSON hooka ze standardowego wejścia. Rozpoznają formaty Claude Code, Codex (edycja jako `apply_patch`), Gemini CLI (ścieżki względne wobec `cwd`) i Copilot (`toolName`/`toolArgs`).
+`ck guard bash` and `ck guard paths` read the hook's JSON from standard input. They recognize the formats of Claude Code, Codex (an edit as `apply_patch`), Gemini CLI (paths relative to `cwd`) and Copilot (`toolName`/`toolArgs`).
 
-### Polecenia powłoki (`ck guard bash`)
+### Shell commands (`ck guard bash`)
 
-| Kategoria | Przykłady | Decyzja |
+| Category | Examples | Decision |
 | --- | --- | --- |
-| niebezpieczne | `rm -rf /`, `~`, `.`, `.git`; `git push --force`; `curl … \| sh`, `irm … \| iex`, `base64 -d \| sh`; odczyt `.env`, kluczy, `~/.ssh`, `~/.aws`, także przez `. .env`, edytor (`vim .env`) i historię gita (`git show HEAD:.env`, `git log -p -- .env`) (`cp .env.example .env` i `node --env-file=.env` przechodzą); `printenv`; metadane chmury; `--no-verify` (też `-nm`, skróty `--no-veri`, `HUSKY=0`), zmiana `core.hooksPath` (sam odczyt, np. `git config --get core.hooksPath`, przechodzi), zmiana `.git/hooks`; `git config --global`; `chmod 777`; czyszczenie historii | zawsze odmowa |
-| `git commit` | przed wykonaniem guard skanuje to, co commit obejmie: indeks; z `-a` także zmiany w plikach śledzonych; z `git add` w tym samym poleceniu także nowe pliki; znaleziony sekret = odmowa. Potrzebne, bo Gemini CLI wyłącza hooki gita w poleceniach agenta (`core.hooksPath` pusty), więc `pre-commit` tam nie działa | odmowa |
-| zmiana harnessu przez `ck` | `ck install`, `ck update`, `ck uninstall`, `ck module add/remove/update`, `ck config set/unset` (bez `--dry-run`) | zawsze pytanie człowieka, bez człowieka odmowa; `safety.guards.bash` tego nie zmienia (to ta sama zmiana co zapis `adlc.config.json` albo `.ck-adlc/`) |
-| ryzykowne (słowa w treści napisów, np. w komunikacie commita, się nie liczą) | `sudo`, `git push`, `git reset --hard`, `git clean -f`, usuwanie gałęzi, publikacja pakietu, `terraform apply`, `kubectl apply/delete`, niszczący SQL, wysyłanie plików (`curl -d @plik`), cron/systemd/LaunchAgent, polecenia z `prod` | według `safety.guards.bash`: `allow` przepuszcza, `ask` pyta człowieka (domyślnie), `deny` odmawia |
-| zapis przez powłokę | `>`, `>>`, `tee`, `sed -i`, `cp`, `mv`, `rm`, `touch`, `mkdir`, `chmod`/`chown`, `ln`, `dd of=`, `curl -o`, `wget -O`, `tar -C`, `unzip -d`, `rsync`, `find -delete`, PowerShell i cmd (`Remove-Item`, `New-Item`, `Copy-Item`, `del`, `rd`), zapis i usuwanie w kodzie podanym w poleceniu (`open(…, "w")`, `shutil.rmtree`, `os.remove`, `fs.rmSync`, `Path.home()…write_text`); polecenia dla innej powłoki (`bash -c "…"`, `eval`, `pwsh -Command`, `cmd /c`) sprawdzane jak zwykłe; ścieżki z `$HOME`, `${HOME}`, `%USERPROFILE%` i po `cd`/`pushd` w tym samym poleceniu | te same reguły co zapis pliku (niżej) |
+| dangerous | `rm -rf /`, `~`, `.`, `.git`; `git push --force`; `curl … \| sh`, `irm … \| iex`, `base64 -d \| sh`; reading `.env`, keys, `~/.ssh`, `~/.aws`, also through `. .env`, an editor (`vim .env`) and git history (`git show HEAD:.env`, `git log -p -- .env`) (`cp .env.example .env` and `node --env-file=.env` pass); `printenv`; cloud metadata; `--no-verify` (also `-nm`, the abbreviations `--no-veri`, `HUSKY=0`), changing `core.hooksPath` (only reading it, e.g. `git config --get core.hooksPath`, passes), changing `.git/hooks`; `git config --global`; `chmod 777`; clearing history | always refusal |
+| `git commit` | before execution the guard scans what the commit will include: the index; with `-a` also changes in tracked files; with `git add` in the same command also new files; a secret found = refusal. Needed because Gemini CLI disables git hooks in agent commands (`core.hooksPath` empty), so `pre-commit` does not work there | refusal |
+| harness change through `ck` | `ck install`, `ck update`, `ck uninstall`, `ck module add/remove/update`, `ck config set/unset` (without `--dry-run`) | always a question to the human, without a human a refusal; `safety.guards.bash` does not change this (it is the same change as writing `adlc.config.json` or `.ck-adlc/`) |
+| risky (words inside string content, e.g. in a commit message, do not count) | `sudo`, `git push`, `git reset --hard`, `git clean -f`, deleting branches, publishing a package, `terraform apply`, `kubectl apply/delete`, destructive SQL, sending files (`curl -d @file`), cron/systemd/LaunchAgent, commands with `prod` | according to `safety.guards.bash`: `allow` lets through, `ask` asks the human (default), `deny` refuses |
+| write through the shell | `>`, `>>`, `tee`, `sed -i`, `cp`, `mv`, `rm`, `touch`, `mkdir`, `chmod`/`chown`, `ln`, `dd of=`, `curl -o`, `wget -O`, `tar -C`, `unzip -d`, `rsync`, `find -delete`, PowerShell and cmd (`Remove-Item`, `New-Item`, `Copy-Item`, `del`, `rd`), writing and deleting in code given in the command (`open(…, "w")`, `shutil.rmtree`, `os.remove`, `fs.rmSync`, `Path.home()…write_text`); commands for another shell (`bash -c "…"`, `eval`, `pwsh -Command`, `cmd /c`) checked like ordinary ones; paths with `$HOME`, `${HOME}`, `%USERPROFILE%` and after `cd`/`pushd` in the same command | the same rules as for writing a file (below) |
 
-Polecenia są sprawdzane także po zdjęciu cudzysłowów i ukośników (`r''m -rf /`, `\rm`) i bez globalnych opcji gita (`git -C x push -f`).
+Commands are also checked after removing quotes and backslashes (`r''m -rf /`, `\rm`) and without git's global options (`git -C x push -f`).
 
-### Ścieżki i zapisy (`ck guard paths`)
+### Paths and writes (`ck guard paths`)
 
-| Cel | Decyzja |
+| Target | Decision |
 | --- | --- |
-| pliki z sekretami, po całej nazwie pliku (`.env`, `.env.local` poza wzorami `.env.example` itp., `*.pem`, `*.key`, `*.p12`, `*.jks`, `*.tfstate`, `id_rsa`, `credentials`, `credentials.json`, `secrets.json`, `.npmrc`, `.netrc`) i katalogi poświadczeń (`~/.ssh/`, `~/.aws/`, `~/.azure/`, `~/.config/gcloud/`); `credentials.ts` czy `CredentialsProvider.java` to zwykły kod | odmowa odczytu i zapisu |
-| zapisywana treść z sekretem (Write, Edit, `apply_patch`) | odmowa |
-| konfiguracja zabezpieczeń i harnessu: `.git/`, `.ck-adlc/`, `adlc.config.json`, `adlc.lock.json`, plik polityki z `extends`, ustawienia hooków narzędzi (`.claude/settings*.json`, `.codex/`, `.gemini/settings.json`, `.github/hooks/`), `.husky/`, `lefthook.yml`, `.pre-commit-config.yaml`, `CODEOWNERS`; w domu: ustawienia narzędzi i `~/.gitconfig`. Bez względu na wielkość liter (`.Claude/` na macOS i Windows to ten sam katalog) | pytanie człowieka |
-| zapis poza repo | według `safety.guards.paths`: `deny-outside-repo` (domyślnie) odmawia, `allow` przepuszcza. Zawsze wolno pisać w katalogu tymczasowym systemu i w katalogach narzędzi w domu (`~/.claude`, `~/.codex`, `~/.gemini`, `~/.copilot`), poza ich plikami ustawień |
+| files with secrets, by the whole file name (`.env`, `.env.local` except the templates `.env.example` etc., `*.pem`, `*.key`, `*.p12`, `*.jks`, `*.tfstate`, `id_rsa`, `credentials`, `credentials.json`, `secrets.json`, `.npmrc`, `.netrc`) and credential directories (`~/.ssh/`, `~/.aws/`, `~/.azure/`, `~/.config/gcloud/`); `credentials.ts` or `CredentialsProvider.java` is ordinary code | refusal of read and write |
+| written content with a secret (Write, Edit, `apply_patch`) | refusal |
+| configuration of safeguards and the harness: `.git/`, `.ck-adlc/`, `adlc.config.json`, `adlc.lock.json`, the policy file from `extends`, tool hook settings (`.claude/settings*.json`, `.codex/`, `.gemini/settings.json`, `.github/hooks/`), `.husky/`, `lefthook.yml`, `.pre-commit-config.yaml`, `CODEOWNERS`; in the home directory: tool settings and `~/.gitconfig`. Case-insensitive (`.Claude/` on macOS and Windows is the same directory) | question to the human |
+| write outside the repo | according to `safety.guards.paths`: `deny-outside-repo` (default) refuses, `allow` lets through. Writing is always allowed in the system's temporary directory and in the tools' directories in the home directory (`~/.claude`, `~/.codex`, `~/.gemini`, `~/.copilot`), except their settings files |
 
-### Odpowiedź guarda
+### The guard's answer
 
-- **odmowa:** kod `2` i powód na stderr; tak blokują wszystkie cztery narzędzia;
-- **pytanie:** JSON w formacie narzędzia (`permissionDecision: "ask"`, w Gemini `decision: "ask"`);
-- **brak zastrzeżeń:** kod `0` bez wyjścia, czyli zwykłe uprawnienia narzędzia (guard niczego nie zatwierdza za człowieka).
+- **refusal:** code `2` and the reason on stderr; this is how all four tools block;
+- **question:** JSON in the tool's format (`permissionDecision: "ask"`, in Gemini `decision: "ask"`);
+- **no objections:** code `0` with no output, i.e. the tool's usual permissions (the guard approves nothing for the human).
 
-Bez człowieka (`--headless`, zmienna `CK_GUARD_HEADLESS=1` albo `CI`) pytanie staje się odmową, bo w trybie bez okna `ask` wiesza sesję (Gemini) albo i tak jest odrzucane. Każdy błąd guarda (uszkodzone wejście, wyjątek) to odmowa: guard zamyka się przy błędzie. Uszkodzone ustawienia albo polityka organizacji, której nie da się wczytać (brak kopii, uszkodzony `adlc.lock.json`), nie luzują guarda: ryzykowne polecenia są wtedy odrzucane (`deny`), a zapis poza repo zabroniony.
+Without a human (`--headless`, the variable `CK_GUARD_HEADLESS=1` or `CI`) a question becomes a refusal, because in a mode without a window `ask` hangs the session (Gemini) or is rejected anyway. Every guard error (broken input, exception) is a refusal: the guard fails closed. Broken settings or an organization policy that cannot be loaded (missing copy, broken `adlc.lock.json`) do not loosen the guard: risky commands are then rejected (`deny`), and writing outside the repo is forbidden.
 
-### Podpięcie do narzędzi
+### Hooking into the tools
 
-`ck install` z adapterami dopisuje te wpisy sam ([adapters.md](adapters.md)): Claude Code w
+`ck install` with adapters adds these entries itself ([adapters.md](adapters.md)): Claude Code in
 `.claude/settings.local.json` (`Bash` → `ck guard bash`, `Read|Write|Edit|MultiEdit|NotebookEdit|Grep|Glob` → `ck guard paths`),
-Codex w `.codex/hooks.json` (`Bash`, `apply_patch|Edit|Write`), Gemini w `.gemini/settings.json` (`BeforeTool`:
-`^run_shell_command$`, `^(write_file|replace|read_file|read_many_files|grep_search|search_file_content|glob)$`), Copilot w `.github/hooks/ck.json` (także `grep` i `glob`).
-Wpisy człowieka zostają; `ck uninstall` usuwa tylko nasze. Szczegóły formatów: [research/adapters](research/adapters/README.md).
+Codex in `.codex/hooks.json` (`Bash`, `apply_patch|Edit|Write`), Gemini in `.gemini/settings.json` (`BeforeTool`:
+`^run_shell_command$`, `^(write_file|replace|read_file|read_many_files|grep_search|search_file_content|glob)$`), Copilot in `.github/hooks/ck.json` (also `grep` and `glob`).
+The human's entries stay; `ck uninstall` removes only ours. Format details: [research/adapters](research/adapters/README.md).
 
-Hooki działają dopiero w zaufanym folderze narzędzia (`ck info` pokazuje stan); Codex wymaga też zgody na każdy hook (`/hooks`).
+Hooks work only in a folder the tool trusts (`ck info` shows the state); Codex also requires consent for each hook (`/hooks`).
 
-## 3. Czego rdzeń nie zabezpiecza
+## 3. What the core does not protect against
 
-- **Skrypt uruchomiony z pliku** (`./deploy.sh`, `npm run x`) nie jest sprawdzany przed wykonaniem: guard widzi tylko polecenie. Przed tym chroni piaskownica narzędzia.
-- **Maszyna developera nie jest granicą zaufania**: człowiek może zmienić pliki i pominąć hook. Gwarancję daje repo: review, CODEOWNERS i skan w CI (`--since`).
-- **Wzorce są heurystyką**: rozpoznają typowe sekrety i polecenia, nie każde możliwe. Fałszywe alarmy usuwa się wyjątkami, a zasady w `AGENTS.md` mówią agentowi, czego nie robić, także gdy guard czegoś nie rozpozna.
+- **A script run from a file** (`./deploy.sh`, `npm run x`) is not checked before execution: the guard sees only the command. The tool's sandbox protects against this.
+- **A developer's machine is not a trust boundary**: a human can change files and skip the hook. The repo gives the guarantee: review, CODEOWNERS and the scan in CI (`--since`).
+- **The patterns are a heuristic**: they recognize typical secrets and commands, not every possible one. False alarms are removed with exceptions, and the rules in `AGENTS.md` tell the agent what not to do, also when the guard does not recognize something.

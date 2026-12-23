@@ -1,4 +1,4 @@
-"""Wspólne narzędzia testów: tymczasowe repo git i uruchamianie `ck` jako osobnego procesu."""
+"""Shared test tools: a temporary git repo and running `ck` as a separate process."""
 
 import os
 import subprocess
@@ -39,12 +39,12 @@ def commit_as(root: Path, author: str, rel: str, text: str) -> None:
 
 
 def status(root: Path) -> str:
-    """To, co człowiek widzi w `git status` (pliki w exclude są pominięte)."""
+    """What a human sees in `git status` (files in exclude are left out)."""
     return git(root, "status", "--porcelain", "--untracked-files=all").stdout
 
 
 def leftovers(root: Path) -> str:
-    """Wszystko poza commitem, także pliki ignorowane przez exclude: po `uninstall` ma być puste."""
+    """Everything outside the commit, also files ignored by exclude: must be empty after `uninstall`."""
     return git(root, "status", "--porcelain", "--ignored", "--untracked-files=all").stdout
 
 
@@ -75,10 +75,10 @@ class TempDirMixin:
 
 
 def symlink_or_skip(test, target, link) -> None:
-    """Link symboliczny albo pominięcie testu: zwykłe konto Windows bez trybu dewelopera nie może tworzyć linków
-    (WinError 1314). Przypadek z `tf` (test_windows_paths)."""
+    """A symbolic link, or the test is skipped: a regular Windows account without developer mode cannot create links
+    (WinError 1314). Case from `tf` (test_windows_paths)."""
     import os
     try:
         os.symlink(target, link)
     except OSError as e:
-        test.skipTest(f"brak prawa do linków symbolicznych: {e}")
+        test.skipTest(f"no permission to create symbolic links: {e}")

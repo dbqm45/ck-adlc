@@ -1,4 +1,4 @@
-Opis zmiany: fix: small review findings (exclude, JSON errors, hints, trust)
+Change description: fix: small review findings (exclude, JSON errors, hints, trust)
 
 --- a/src/ck/config.py
 +++ b/src/ck/config.py

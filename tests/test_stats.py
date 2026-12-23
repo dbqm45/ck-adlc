@@ -1,4 +1,4 @@
-"""Telemetria: `ck info --stats` z dziennika hooków i historii git (Etap 5)."""
+"""Telemetry: `ck info --stats` from the hook log and git history (Stage 5)."""
 from __future__ import annotations
 
 import json
@@ -74,17 +74,17 @@ class StatsTest(unittest.TestCase):
         self.assertEqual(bug["preTool"], {"scope": 1})
         self.assertEqual(bug["deescalated"], 1)
         self.assertEqual(bug["gateWaitMinMedian"], 2.0)
-        self.assertEqual((bug["reviews"], bug["reviewVetoes"]), (1, 1))   # bez etykiety: ostatnie zadanie
+        self.assertEqual((bug["reviews"], bug["reviewVetoes"]), (1, 1))   # no label: the last task
         self.assertEqual(data["paths"]["feature"]["routed"], 1)
         self.assertEqual((quick["escalate"], quick["pathEscalated"]), (1, 1))
-        self.assertEqual(quick["turns"], 2)                              # tura bez etykiety: bieżące zadanie
+        self.assertEqual(quick["turns"], 2)                              # turn without a label: the current task
         text = "\n".join(stats.render(data))
-        self.assertIn("rundy weryfikatorów: 2", text)
-        self.assertIn("deeskalacje 1", text)
-        self.assertIn("z uwagami Important 1", text)
+        self.assertIn("verifier rounds: 2", text)
+        self.assertIn("de-escalations 1", text)
+        self.assertIn("with Important findings 1", text)
         self.assertEqual((quick["started"], quick["abandoned"]), (2, 1))
-        self.assertEqual(quick["pair"]["tasks"], 1)                      # porzucone c.md poza parą główną
-        self.assertIn("porzucone 1", text)
+        self.assertEqual(quick["pair"]["tasks"], 1)                      # the abandoned c.md is outside the main pair
+        self.assertIn("abandoned 1", text)
 
     def test_time_to_merge_and_followups(self):
         day = 86400
@@ -93,7 +93,7 @@ class StatsTest(unittest.TestCase):
                     "labels": {"path": "bug", "task": "docs/ck/tasks/a.md"}},
                    {"t": start + 10, "event": "module", "action": "start",
                     "labels": {"path": "bug", "task": "docs/ck/tasks/b.md"}})
-        # zadanie a: gałąź, merge po 3 h, potem fix w tym samym pliku po 2 dniach
+        # task a: branch, merge after 3 h, then a fix in the same file after 2 days
         git(self.root, "checkout", "-qb", "fa")
         (self.root / "docs/ck/tasks").mkdir(parents=True)
         (self.root / "docs/ck/tasks/a.md").write_text("a\n")
@@ -104,8 +104,8 @@ class StatsTest(unittest.TestCase):
                "GIT_COMMITTER_DATE": f"@{start + 3 * 3600} +0000"}
         git(self.root, "merge", "-q", "--no-ff", "-m", "merge a", "fa", env=env)
         (self.root / "app.py").write_text("x = 3\n")
-        self.commit("fix(app): popraw a", at=start + 2 * day)
-        # zadanie b: merge po 1 h, później tylko feat w innym pliku
+        self.commit("fix(app): correct a", at=start + 2 * day)
+        # task b: merge after 1 h, later only a feat in another file
         (self.root / "docs/ck/tasks/b.md").write_text("b\n")
         (self.root / "b.py").write_text("y = 1\n")
         self.commit("feat: b", at=start + 2 * day + 3600)
@@ -122,7 +122,7 @@ class StatsTest(unittest.TestCase):
         r = subprocess.run([sys.executable, "-m", "ck", "info", "--stats"], cwd=self.root, capture_output=True,
                            text=True, encoding="utf-8", env=env, stdin=subprocess.DEVNULL)
         self.assertEqual(r.returncode, 0, r.stderr)
-        self.assertIn("dziennik hooków jest pusty", r.stdout)
+        self.assertIn("the hook log is empty", r.stdout)
         self.write({"t": int(time.time()), "event": "stop", "result": "pass", "ms": 5})
         r = subprocess.run([sys.executable, "-m", "ck", "info", "--stats", "--json", "--days", "1"], cwd=self.root,
                            capture_output=True, text=True, encoding="utf-8", env=env, stdin=subprocess.DEVNULL)

@@ -1,29 +1,29 @@
-# ADR-0010: Router i ścieżki zadań jako moduł `module-paths`; moduły dystrybucji w repo ck-adlc
+# ADR-0010: Router and task paths as the `module-paths` module; distribution modules in the ck-adlc repo
 
-Stan: przyjęte, 20 gru 2026. Podstawa: [plan-dzialania.md](../plan-dzialania.md) (D2), raport (R4, R5, sekcja 7).
+Status: accepted, 20 Dec 2026. Basis: [plan-dzialania.md](../plan-dzialania.md) (D2), the report (R4, R5, section 7).
 
-## Kontekst
+## Context
 
-Ścieżki (szybka zmiana, bug, feature, refaktor/migracja, spike, epik) mają różną siłę dowodów: bug mocną, szybka
-i feature średnią, reszta słabą. Wiązanie ich z rdzeniem wiązałoby cykl wydań rdzenia z najmniej zmierzonymi
-częściami. Jednocześnie ścieżki mają działać od razu po instalacji, a nie po ręcznym szukaniu modułu.
+The paths (quick change, bug, feature, refactor/migration, spike, epic) differ in strength of evidence: strong for bug, medium for quick
+and feature, weak for the rest. Tying them to the core would tie the core's release cycle to the least measured
+parts. At the same time the paths should work right after installation, not after searching for a module by hand.
 
-## Decyzja
+## Decision
 
-1. Router `/ck:work` i ścieżki to moduł **`module-paths`**. Wymaga `module-gates` (`requires`).
-2. Ścieżki uruchamia komenda albo router, **nigdy samodzielny wybór modelu**. Skille ścieżek mają
-   `invocation: path` (nie trafiają na listę opisów, Etap 1.5).
-3. Zespół nadpisuje i rozszerza kroki przez ustawienia modułu (`provides.config`, schemat z 0.4.0).
-4. Ścieżki refaktor, spike i epik mają status eksperymentalny, widoczny w `/ck:work` i w dokumentacji.
-5. **Moduły dystrybucji** (`module-gates`, `module-paths`) żyją w repo ck-adlc w katalogu `modules/`.
-   - Są testowane w tym samym CI co rdzeń i wydawane z tagiem rdzenia.
-   - Wskazuje je istniejący schemat źródła: `github:dbqm45/ck-adlc/modules/module-paths@vX.Y.Z`.
-   - Rdzeń nie zna ich nazw w kodzie. Włącza je polityka org (`modules.enabled`, `modules.required`) albo
-     `ck install`, który proponuje je jako zalecane.
+1. The `/ck:work` router and the paths are the **`module-paths`** module. It requires `module-gates` (`requires`).
+2. Paths are started by a command or the router, **never by the model's own choice**. Path skills have
+   `invocation: path` (they do not go on the list of descriptions, Stage 1.5).
+3. A team overrides and extends the steps through module settings (`provides.config`, schema from 0.4.0).
+4. The refactor, spike and epic paths have experimental status, visible in `/ck:work` and in the documentation.
+5. **Distribution modules** (`module-gates`, `module-paths`) live in the ck-adlc repo in the `modules/` directory.
+   - They are tested in the same CI as the core and released with the core's tag.
+   - The existing source scheme points to them: `github:dbqm45/ck-adlc/modules/module-paths@vX.Y.Z`.
+   - The core does not know their names in code. They are enabled by the org policy (`modules.enabled`, `modules.required`) or
+     by `ck install`, which proposes them as recommended.
 
-## Konsekwencje
+## Consequences
 
-- Nowa wersja ścieżek wymaga wydania ck-adlc; to cena wspólnego CI z rdzeniem. Jeśli rytmy się rozjadą, moduły
-  przejdą do `ck-adlc-modules` (ADR-0008) bez zmiany formatu.
-- Moduły organizacji zostają we wspólnym repo modułów (ADR-0008); moduły dystrybucji są wyjątkiem z powodu
-  ścisłej zależności od rdzenia (`provides.hooks`).
+- A new version of the paths requires a ck-adlc release; that is the price of sharing CI with the core. If the rhythms drift apart, the modules
+  will move to `ck-adlc-modules` (ADR-0008) without a format change.
+- Organization modules stay in the shared module repo (ADR-0008); distribution modules are an exception because of
+  their tight dependency on the core (`provides.hooks`).

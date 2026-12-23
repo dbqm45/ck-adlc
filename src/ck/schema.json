@@ -1,48 +1,48 @@
 {
   "adapters": {
     "type": "list", "items": ["claude", "codex", "gemini", "copilot"], "default": ["claude"],
-    "help": "adaptery do wygenerowania"
+    "help": "adapters to generate"
   },
-  "language": {"type": "string", "default": "pl", "help": "język odpowiedzi w komendach /ck*"},
-  "modules.enabled": {"type": "list", "default": [], "help": "włączone moduły"},
+  "language": {"type": "string", "default": "en", "help": "language of the replies in /ck* commands"},
+  "modules.enabled": {"type": "list", "default": [], "help": "enabled modules"},
   "modules.required": {
     "type": "list", "default": [], "projectOnly": true, "grow": true,
-    "help": "moduły wymagane (organizacja, projekt); po wymuszeniu organizacji można tylko dopisać"
+    "help": "required modules (organization, project); after enforcement by the organization you can only append"
   },
   "modules.catalog": {
     "type": "list", "default": [], "grow": true,
-    "help": "repo z modułami do przeglądania (github:<właściciel>/<repo>): ck module available, /ck:module"
+    "help": "repos with modules to browse (github:<owner>/<repo>): ck module available, /ck:module"
   },
   "modules.sources": {
     "type": "list", "default": ["git:github.com/circlek-global/*"], "narrow": true,
-    "help": "dozwolone źródła modułów (wzorce); niższa warstwa tylko zawęża"
+    "help": "allowed module sources (patterns); a lower layer only narrows"
   },
-  "skills.nameOnlyPrefixes": {"type": "list", "default": [], "help": "skille widoczne tylko z nazwy"},
-  "models.tiers": {"type": "object", "default": {}, "help": "mapowanie poziomów fast/std/deep na modele per adapter"},
+  "skills.nameOnlyPrefixes": {"type": "list", "default": [], "help": "skills visible by name only"},
+  "models.tiers": {"type": "object", "default": {}, "help": "mapping of the fast/std/deep tiers to models per adapter"},
   "models.allowed": {
     "type": "list", "default": ["*"], "narrow": true,
-    "help": "dozwolone modele (wzorce, * = wszystkie); niższa warstwa tylko zawęża"
+    "help": "allowed models (patterns, * = all); a lower layer only narrows"
   },
-  "safety.secretScan": {"type": "bool", "default": true, "fixed": true, "help": "skan sekretów w pre-commit"},
+  "safety.secretScan": {"type": "bool", "default": true, "fixed": true, "help": "secret scan in pre-commit"},
   "safety.secretAllow": {
     "type": "list", "default": [], "projectOnly": true,
-    "help": "wyjątki skanu sekretów: odcisk sha256:… albo wzorzec ścieżki (organizacja, projekt)"
+    "help": "secret scan exceptions: fingerprint sha256:… or a path pattern (organization, project)"
   },
   "safety.guards.bash": {
     "type": "string", "choices": ["allow", "ask", "deny"], "default": "ask", "tighten": true,
-    "help": "guard poleceń; osoba może tylko zaostrzyć, organizacja wyznacza minimum"
+    "help": "command guard; a person can only tighten, the organization sets the minimum"
   },
   "safety.guards.paths": {
     "type": "string", "choices": ["allow", "deny-outside-repo"], "default": "deny-outside-repo",
-    "tighten": true, "help": "guard ścieżek; osoba może tylko zaostrzyć, organizacja wyznacza minimum"
+    "tighten": true, "help": "path guard; a person can only tighten, the organization sets the minimum"
   },
   "context.budget": {
     "type": "object", "default": {"rulesLines": 200, "skillChars": {"claude": 8000, "codex": 8000}},
-    "help": "budżet warstwy zawsze ładowanej: linie AGENTS.md i znaki listy skilli per narzędzie (plan działania 1.3)"
+    "help": "budget of the always-loaded layer: AGENTS.md lines and skill list characters per tool (action plan 1.3)"
   },
   "hooks.maxAttempts": {
     "type": "string", "choices": ["3", "2", "1"], "default": "2", "tighten": true,
-    "help": "ile razy z rzędu hook modułu może zablokować zakończenie tury, zanim sprawa trafi do człowieka (ADR-0011)"
+    "help": "how many times in a row a module hook can block the end of turn before it goes to the human (ADR-0011)"
   },
-  "locked": {"type": "list", "default": [], "projectOnly": true, "help": "klucze, których osoba nie zmienia"}
+  "locked": {"type": "list", "default": [], "projectOnly": true, "help": "keys the person does not change"}
 }

@@ -1,15 +1,15 @@
-"""Metryki z lokalnego dziennika hooków (`ck info --stats`, Etap 5).
+"""Metrics from the local hook log (`ck info --stats`, Stage 5).
 
-Źródła, oba lokalne (nic nie jest wysyłane):
+Sources, both local (nothing is sent):
 
-- `.git/ck-adlc/hooks/log.jsonl` (i poprzedni `log.1.jsonl`): każde zakończenie tury z wynikiem, czasem i
-  rodzajem blokady, blokady przed narzędziem, zdarzenia modułów (route, start, spec-review, approve, handoff,
-  werdykt recenzji). Ścieżkę zadania podaje moduł w etykiecie `labels.path`; zdarzenie bez etykiety należy do
-  ostatnio rozpoczętego zadania.
-- historia git (para główna): czas od startu zadania do merge'a jego pliku zadania na gałąź główną oraz odsetek
-  zmian, po których w ciągu `FIX_DAYS` dni przyszedł revert albo commit `fix` w tych samych plikach.
+- `.git/ck-adlc/hooks/log.jsonl` (and the previous `log.1.jsonl`): every end of turn with its result, time and
+    kind of block, blocks before a tool, module events (route, start, spec-review, approve, handoff,
+    review verdict). The module gives the task path in the `labels.path` label; an event without a label belongs to
+    the most recently started task.
+- git history (main pair): time from the task start to the merge of its task file into the main branch, and the share
+    of changes followed within `FIX_DAYS` days by a revert or a `fix` commit in the same files.
 
-Rdzeń nie zna ścieżek: grupuje po etykietach, jakie dały moduły.
+The core does not know the paths: it groups by the labels the modules gave.
 """
 from __future__ import annotations
 
@@ -21,7 +21,7 @@ from pathlib import Path
 
 from ck import repo
 
-NONE = "(bez ścieżki)"
+NONE = "(no path)"
 WEIGHT = {"quick": 0, "bug": 1, "feature": 2, "human": 3}
 FIX_DAYS = 14
 FIX_SUBJECT = re.compile(r"^(fix(\([^)]*\))?!?:|Revert \")")
@@ -61,10 +61,10 @@ def _bucket() -> dict:
 
 
 def summarize(records: list[dict]) -> dict:
-    """Metryki per ścieżka z rekordów dziennika."""
+    """Metrics per path from the log records."""
     by: dict[str, dict] = {}
-    current = NONE                                  # ścieżka ostatnio rozpoczętego zadania
-    reviewed: dict[str, int] = {}                   # zadanie → czas pierwszej recenzji ok (feature) albo repro (bug)
+    current = NONE                                  # path of the most recently started task
+    reviewed: dict[str, int] = {}                   # task → time of the first ok review (feature) or repro (bug)
 
     def b(path: str) -> dict:
         return by.setdefault(path or NONE, _bucket())
@@ -127,7 +127,7 @@ def summarize(records: list[dict]) -> dict:
                 x = b(path)
                 x["abandoned"] += 1
                 task = labels.get("task")
-                x["tasks"] = [t for t in x["tasks"] if t["task"] != task]   # porzucone nie liczy się do pary
+                x["tasks"] = [t for t in x["tasks"] if t["task"] != task]   # abandoned does not count towards the pair
             elif action == "review":
                 x = b(path)
                 x["reviews"] += 1
@@ -136,7 +136,7 @@ def summarize(records: list[dict]) -> dict:
     return by
 
 
-# ---------------------------------------------------------------- para główna z historii git
+# ---------------------------------------------------------------- main pair from git history
 
 
 def _git(root: Path, *args: str) -> str:
@@ -153,13 +153,13 @@ def main_ref(root: Path) -> str:
 
 
 def merged(root: Path, ref: str, task: str) -> tuple[str, int] | None:
-    """Commit gałęzi głównej (pierwszy rodzic), który wniósł plik zadania, i jego czas."""
+    """The main branch commit (first parent) that brought in the task file, and its time."""
     out = _git(root, "log", ref, "--first-parent", "--diff-filter=A", "--format=%H %ct", "--", task).split()
     return (out[-2], int(out[-1])) if len(out) >= 2 else None
 
 
 def followups(root: Path, ref: str, commit: str, at: int) -> bool:
-    """Czy w ciągu FIX_DAYS dni po merge'u przyszedł revert albo `fix` w plikach tej zmiany."""
+    """Whether a revert or a `fix` in the files of this change came within FIX_DAYS days after the merge."""
     parent = _git(root, "rev-parse", "--verify", "--quiet", f"{commit}^1").strip()
     files = _git(root, "diff", "--name-only", parent, commit).splitlines() if parent else \
         _git(root, "show", "--name-only", "--format=", commit).splitlines()
@@ -175,11 +175,11 @@ def followups(root: Path, ref: str, commit: str, at: int) -> bool:
 
 
 def pair(root: Path, tasks: list[dict]) -> dict:
-    """Czas do merge'a (mediana, godziny) i odsetek revertów albo poprawek po merge'u dla zadań ścieżki."""
+    """Time to merge (median, hours) and the share of reverts or fixes after the merge for the path's tasks."""
     ref = main_ref(root)
     hours, followed, done = [], 0, 0
     now = time.time()
-    for t in {t["task"]: t for t in tasks}.values():      # zadanie liczy się raz (ostatni start)
+    for t in {t["task"]: t for t in tasks}.values():      # a task counts once (last start)
         m = merged(root, ref, t["task"]) if ref else None
         if m is None:
             continue
@@ -219,43 +219,43 @@ def _kinds(d: dict) -> str:
 
 
 def render(data: dict) -> list[str]:
-    span = f"z ostatnich {data['days']} dni" if data.get("days") else "z całego dziennika"
+    span = f"last {data['days']} days" if data.get("days") else "whole log"
     if not data["records"]:
-        return [f"Telemetria ({span}): dziennik hooków jest pusty. Metryki pojawią się po pierwszych turach "
-                "z modułami, które mają hooki (np. module-gates, module-paths)."]
-    out = [f"Telemetria ({span}, {data['records']} wpisów; lokalnie, nic nie jest wysyłane):"]
+        return [f"Telemetry ({span}): the hook log is empty. Metrics will appear after the first turns "
+                "with modules that have hooks (e.g. module-gates, module-paths)."]
+    out = [f"Telemetry ({span}, {data['records']} entries; local, nothing is sent):"]
     for name, x in data["paths"].items():
         out.append("")
         out.append(f"{name}:")
-        out.append(f"  tury: {x['turns']} (przeszły {x['pass']}, blokady {x['block']}, eskalacje {x['escalate']}"
-                   + (f", błędy hooków {x['errors']}" if x["errors"] else "") + ")"
-                   + (f"; czas hooków przy końcu tury: mediana {x['stopMsMedian']:.0f} ms"
+        out.append(f"  turns: {x['turns']} (passed {x['pass']}, blocks {x['block']}, escalations {x['escalate']}"
+                   + (f", hook errors {x['errors']}" if x["errors"] else "") + ")"
+                   + (f"; hook time at end of turn: median {x['stopMsMedian']:.0f} ms"
                       if x["stopMsMedian"] is not None else ""))
         if x["turns"]:
-            out.append(f"  rundy weryfikatorów: {x['verifierRounds']}"
-                       + (f"; blokad na zakończoną turę: {x['roundsPerTurnEnd']}"
+            out.append(f"  verifier rounds: {x['verifierRounds']}"
+                       + (f"; blocks per finished turn: {x['roundsPerTurnEnd']}"
                           if x["roundsPerTurnEnd"] is not None else ""))
-            out.append(f"  blokady: {_kinds(x['blocks'])}")
-            out.append(f"  eskalacje: {_kinds(x['escalations'])}")
+            out.append(f"  blocks: {_kinds(x['blocks'])}")
+            out.append(f"  escalations: {_kinds(x['escalations'])}")
         if x["preTool"]:
-            out.append(f"  odmowy przed narzędziem: {_kinds(x['preTool'])}")
+            out.append(f"  refusals before a tool: {_kinds(x['preTool'])}")
         if x["started"] or x["routed"]:
-            out.append(f"  zadania: rozpoczęte {x['started']}, porzucone {x['abandoned']}, przydziały routera {x['routed']}, deeskalacje "
-                       f"{x['deescalated']}, eskalacje ścieżki {x['pathEscalated']}, przekazania {x['handoffs']}")
+            out.append(f"  tasks: started {x['started']}, abandoned {x['abandoned']}, router assignments {x['routed']}, de-escalations "
+                       f"{x['deescalated']}, path escalations {x['pathEscalated']}, handoffs {x['handoffs']}")
         if x["specConflicts"] or x["gateWaitMinMedian"] is not None:
-            out.append(f"  bramka: konflikty specyfikacji {x['specConflicts']}"
-                       + (f"; czekanie na bramce: mediana {x['gateWaitMinMedian']:.0f} min"
+            out.append(f"  gate: specification conflicts {x['specConflicts']}"
+                       + (f"; waiting at the gate: median {x['gateWaitMinMedian']:.0f} min"
                           if x["gateWaitMinMedian"] is not None else ""))
         if x["reviews"]:
-            out.append(f"  recenzje: {x['reviews']}, z uwagami Important {x['reviewVetoes']}")
+            out.append(f"  reviews: {x['reviews']}, with Important findings {x['reviewVetoes']}")
         p = x.get("pair")
         if p:
             if not p["ref"]:
-                out.append("  para główna: brak gałęzi głównej (origin/HEAD, main, master)")
+                out.append("  main pair: no main branch (origin/HEAD, main, master)")
             else:
-                out.append(f"  para główna ({p['ref']}): scalone {p['merged']} z {p['tasks']}"
-                           + (f"; czas do merge'a: mediana {p['merge_h']:.1f} h" if p["merge_h"] is not None else "")
-                           + (f"; revert albo fix w {FIX_DAYS} dni: {p['followup']} z {p['merged']}"
+                out.append(f"  main pair ({p['ref']}): merged {p['merged']} of {p['tasks']}"
+                           + (f"; time to merge: median {p['merge_h']:.1f} h" if p["merge_h"] is not None else "")
+                           + (f"; revert or fix within {FIX_DAYS} days: {p['followup']} of {p['merged']}"
                               if p["merged"] else "")
-                           + (f" ({p['window_open']} w oknie)" if p["window_open"] else ""))
+                           + (f" ({p['window_open']} in window)" if p["window_open"] else ""))
     return out

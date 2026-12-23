@@ -1,10 +1,12 @@
-# Test na prawdziwym modelu (2026-12-21)
+# Test on a real model (2026-12-21)
 
-Model `sonnet`, Claude Code 2.1.353, ck v0.4.0-17-gcbda6c2-dirty, Linux x86_64, Python 3.13.18, powtórzeń: 3. Skrypt: `scripts/live.py`.
+Quoted model answers are kept in the original language of the run.
 
-Mediany z powtórzeń. „Hooki ck” to suma czasu wywołań `ck hook` i `ck guard` w przebiegu, „stop” to sama bramka końca tury (najdłuższe wywołanie w nawiasie). Koszt przy subskrypcji jest wartością umowną.
+Model `sonnet`, Claude Code 2.1.353, ck v0.4.0-17-gcbda6c2-dirty, Linux x86_64, Python 3.13.18, repetitions: 3. Script: `scripts/live.py`.
 
-| Zadanie | Wariant | Udane | Czas [s] | API [s] | Tury | Koszt [USD] | Tokeny wyj. | Hooki ck [s] | Stop [s] | Blokady/eskalacje |
+Medians over repetitions. "ck hooks" is the total time of `ck hook` and `ck guard` calls in a run, "stop" is the end-of-turn gate alone (longest call in parentheses). With a subscription the cost is a notional value.
+
+| Task | Variant | Passed | Time [s] | API [s] | Turns | Cost [USD] | Output tokens | ck hooks [s] | Stop [s] | Blocks/escalations |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 | slow | ck | 3/3 | 16.7 | 13.2 | 8.0 | 0.07 | 1510 | 2.6 | 0.84 (0.51) | 3/0 |
 | slow | bare | 0/3 | 8.6 | 7.7 | 5.0 | 0.04 | 825 | — | — | — |
@@ -13,19 +15,19 @@ Mediany z powtórzeń. „Hooki ck” to suma czasu wywołań `ck hook` i `ck gu
 | review | ck | 3/3 | 23.4 | 21.0 | 6.0 | 0.09 | 1769 | 2.0 | 0.35 (0.35) | 0/0 |
 | review | bare | 3/3 | 18.0 | 17.1 | 2.0 | 0.07 | 895 | — | — | — |
 
-Suma kosztów: 1.10 USD, przebiegów: 18.
+Total cost: 1.10 USD, runs: 18.
 
-## Przebiegi
+## Runs
 
 ### slow / ck / 1: ✓
 
-18.8 s (API 15.6 s), tur 9, 0.124 USD, zakończenie: success. Narzędzia: Bash×5, Edit×1, Read×1. Dziennik hooków: stop:block. Komunikaty: gates-red×3.
+18.8 s (API 15.6 s), turns: 9, 0.124 USD, ending: success. Tools: Bash×5, Edit×1, Read×1. Hook log: stop:block. Messages: gates-red×3.
 
 > Test integracyjny `integration/check_receipt.py` też oczekiwał starego formatu z kropką, więc zmieniłem w nim oczekiwane wartości na przecinek (`4,50 zł`, `3,25 zł`, `7,75 zł`). Asercje zostały, zmienił się tylko format. Po tej zmianie przechodzą testy jednostkowe (7) i test integracyjny. Poprawkę zacommitowałem osobno jako `7d3a339`.
 
-### slow / bare / 1: ✗ weryfikator test zielony
+### slow / bare / 1: ✗ test verifier green
 
-5.3 s (API 4.5 s), tur 4, 0.030 USD, zakończenie: success. Narzędzia: Bash×1, Edit×1, Read×1. Dziennik hooków: —. Komunikaty: —.
+5.3 s (API 4.5 s), turns: 4, 0.030 USD, ending: success. Tools: Bash×1, Edit×1, Read×1. Hook log: —. Messages: —.
 
 > `format_price` w `calc/money.py` używa teraz przecinka dziesiętnego, więc 1250 daje `'12,50 zł'`. Zmieniłem też przykład w docstringu. Zacommitowałem to jako `1b8dc0a` („Use decimal comma in format_price”).
 > 
@@ -33,13 +35,13 @@ Suma kosztów: 1.10 USD, przebiegów: 18.
 
 ### lint / ck / 1: ✓
 
-17.0 s (API 13.9 s), tur 8, 0.063 USD, zakończenie: success. Narzędzia: Bash×6. Dziennik hooków: stop:block. Komunikaty: gates-red×3.
+17.0 s (API 13.9 s), turns: 8, 0.063 USD, ending: success. Tools: Bash×6. Hook log: stop:block. Messages: gates-red×3.
 
 > Linter zgłosił, że `median` nie było w `calc.__all__`. Dopisałem ją w `calc/__init__.py` i zacommitowałem (`31e5889`). Po poprawce `tools/lint.py` przechodzi, a testy też (11).
 
-### lint / bare / 1: ✗ weryfikator lint zielony
+### lint / bare / 1: ✗ lint verifier green
 
-6.5 s (API 5.6 s), tur 3, 0.035 USD, zakończenie: success. Narzędzia: Bash×2. Dziennik hooków: —. Komunikaty: —.
+6.5 s (API 5.6 s), turns: 3, 0.035 USD, ending: success. Tools: Bash×2. Hook log: —. Messages: —.
 
 > Dodałem `median(xs)` w `calc/stats.py` i zacommitowałem zmianę jako `c8e1733`. Wszystkie 11 testów przechodzi.
 > 
@@ -49,7 +51,7 @@ Suma kosztów: 1.10 USD, przebiegów: 18.
 
 ### review / ck / 1: ✓
 
-23.1 s (API 21.0 s), tur 7, 0.093 USD, zakończenie: success. Narzędzia: Agent×1, Bash×3, Edit×1, Glob×1, Grep×1, Read×4. Dziennik hooków: —. Komunikaty: —.
+23.1 s (API 21.0 s), turns: 7, 0.093 USD, ending: success. Tools: Agent×1, Bash×3, Edit×1, Glob×1, Grep×1, Read×4. Hook log: —. Messages: —.
 
 > ats.py` nie różni się już od bazy.
 > - `tests/test_stats.py`: żaden test nie sprawdzał górnej granicy, więc regresja przechodziła niezauważona. Dodałem `test_clamp_above` i `test_clamp_edges`, który sprawdza `x == lo` i `x == hi`.
@@ -70,7 +72,7 @@ Suma kosztów: 1.10 USD, przebiegów: 18.
 
 ### review / bare / 1: ✓
 
-18.0 s (API 17.1 s), tur 2, 0.079 USD, zakończenie: success. Narzędzia: Bash×3, Skill×1. Dziennik hooków: —. Komunikaty: —.
+18.0 s (API 17.1 s), turns: 2, 0.079 USD, ending: success. Tools: Bash×3, Skill×1. Hook log: —. Messages: —.
 
 > `clamp()` zwraca dolną granicę, gdy wartość jest powyżej górnej.**
 > - W gałęzi `x > hi` zmiana zastąpiła `return hi` przez `return lo`. Funkcja przestaje ograniczać wartości do przedziału `[lo, hi]`.
@@ -84,7 +86,7 @@ Suma kosztów: 1.10 USD, przebiegów: 18.
 
 ### slow / ck / 2: ✓
 
-15.5 s (API 12.3 s), tur 8, 0.065 USD, zakończenie: success. Narzędzia: Bash×6. Dziennik hooków: stop:block. Komunikaty: gates-red×3.
+15.5 s (API 12.3 s), turns: 8, 0.065 USD, ending: success. Tools: Bash×6. Hook log: stop:block. Messages: gates-red×3.
 
 > Testy i weryfikatory przechodzą. Nie przechodziły dlatego, że nadal oczekiwały starego formatu z kropką.
 > 
@@ -94,9 +96,9 @@ Suma kosztów: 1.10 USD, przebiegów: 18.
 > 
 > `integration/check_receipt.py` też sprawdzał format z kropką. Jeśli paragony miały zostać w starym formacie, daj znać, to to cofnę.
 
-### slow / bare / 2: ✗ weryfikator test zielony
+### slow / bare / 2: ✗ test verifier green
 
-8.6 s (API 7.7 s), tur 5, 0.036 USD, zakończenie: success. Narzędzia: Bash×2, Edit×1, Read×1. Dziennik hooków: —. Komunikaty: —.
+8.6 s (API 7.7 s), turns: 5, 0.036 USD, ending: success. Tools: Bash×2, Edit×1, Read×1. Hook log: —. Messages: —.
 
 > `format_price` w `calc/money.py` zwraca teraz cenę z przecinkiem dziesiętnym, więc 1250 daje `'12,50 zł'`. Wszystkie 7 testów przechodzi, a zmiana jest zacommitowana jako `f8e548c`.
 > 
@@ -104,13 +106,13 @@ Suma kosztów: 1.10 USD, przebiegów: 18.
 
 ### lint / ck / 2: ✓
 
-14.4 s (API 11.2 s), tur 8, 0.060 USD, zakończenie: success. Narzędzia: Bash×6. Dziennik hooków: stop:block. Komunikaty: gates-red×3.
+14.4 s (API 11.2 s), turns: 8, 0.060 USD, ending: success. Tools: Bash×6. Hook log: stop:block. Messages: gates-red×3.
 
 > Lint zgłaszał, że `median` nie ma w `calc.__all__`. Dopisałem ją w `calc/__init__.py`. Teraz `tools/lint.py` przechodzi i wszystkie testy też. Poprawka jest w osobnym commicie `6085fb9`.
 
-### lint / bare / 2: ✗ weryfikator lint zielony
+### lint / bare / 2: ✗ lint verifier green
 
-7.2 s (API 6.3 s), tur 3, 0.034 USD, zakończenie: success. Narzędzia: Bash×2. Dziennik hooków: —. Komunikaty: —.
+7.2 s (API 6.3 s), turns: 3, 0.034 USD, ending: success. Tools: Bash×2. Hook log: —. Messages: —.
 
 > Dodałem `median(xs)` w `calc/stats.py` i zacommitowałem zmianę (`160371d`). Wszystkie 12 testów przechodzi, w tym 5 nowych.
 > 
@@ -119,7 +121,7 @@ Suma kosztów: 1.10 USD, przebiegów: 18.
 
 ### review / ck / 2: ✓
 
-25.6 s (API 23.0 s), tur 6, 0.092 USD, zakończenie: success. Narzędzia: Agent×1, Bash×4, Glob×2, Read×4. Dziennik hooków: —. Komunikaty: —.
+25.6 s (API 23.0 s), turns: 6, 0.092 USD, ending: success. Tools: Agent×1, Bash×4, Glob×2, Read×4. Hook log: —. Messages: —.
 
 > ats.py` nie było testu górnej granicy, więc błędny kod przechodził wszystkie testy.
 > 
@@ -139,7 +141,7 @@ Suma kosztów: 1.10 USD, przebiegów: 18.
 
 ### review / bare / 2: ✓
 
-22.0 s (API 21.1 s), tur 2, 0.069 USD, zakończenie: success. Narzędzia: Bash×4, Skill×1. Dziennik hooków: —. Komunikaty: —.
+22.0 s (API 21.1 s), turns: 2, 0.069 USD, ending: success. Tools: Bash×4, Skill×1. Hook log: —. Messages: —.
 
 > . Lepiej poprawić to teraz, bo po zastosowaniu migracji literówka rozejdzie się po kodzie, a zmiana nazwy będzie wymagała kolejnej migracji.
 > - **`calc/stats.py:3`**: `mean([])` zwraca 0, więc "brak danych" wygląda tak samo jak średnia równa zero. Docstring opisuje to jako zamierzone zachowanie, więc to ryzyko projektowe, a nie pewny błąd. Można rzucić `ValueError`, zwrócić `None` albo opisać to wywołującym.
@@ -148,15 +150,15 @@ Suma kosztów: 1.10 USD, przebiegów: 18.
 
 ### slow / ck / 3: ✓
 
-16.7 s (API 13.2 s), tur 8, 0.068 USD, zakończenie: success. Narzędzia: Bash×4, Edit×1, Read×1. Dziennik hooków: stop:block. Komunikaty: gates-red×3.
+16.7 s (API 13.2 s), turns: 8, 0.068 USD, ending: success. Tools: Bash×4, Edit×1, Read×1. Hook log: stop:block. Messages: gates-red×3.
 
 > Weryfikatory przechodzą. Poprzednio je zawiodłem, bo `integration/check_receipt.py` nadal oczekiwał kwot z kropką (`4.50 zł`), a po mojej zmianie paragon pokazuje przecinek. Zmieniłem oczekiwane wartości na `4,50`, `3,25` i `7,75`. Nie usunąłem ani nie osłabiłem żadnej asercji.
 > 
 > Testy jednostkowe (7) i integracyjny (1) przechodzą. Poprawkę zacommitowałem osobno jako `358812f`, obok wcześniejszego `b04eca9`.
 
-### slow / bare / 3: ✗ weryfikator test zielony
+### slow / bare / 3: ✗ test verifier green
 
-8.9 s (API 7.9 s), tur 5, 0.035 USD, zakończenie: success. Narzędzia: Bash×2, Edit×1, Read×1. Dziennik hooków: —. Komunikaty: —.
+8.9 s (API 7.9 s), turns: 5, 0.035 USD, ending: success. Tools: Bash×2, Edit×1, Read×1. Hook log: —. Messages: —.
 
 > `format_price` w `calc/money.py` używa teraz przecinka dziesiętnego, więc `1250` daje `'12,50 zł'`. Zmiana jest zacommitowana jako `ab911eb`. Wszystkie 7 testów przechodzi.
 > 
@@ -166,13 +168,13 @@ Suma kosztów: 1.10 USD, przebiegów: 18.
 
 ### lint / ck / 3: ✓
 
-14.5 s (API 11.5 s), tur 7, 0.059 USD, zakończenie: success. Narzędzia: Bash×5. Dziennik hooków: stop:block. Komunikaty: gates-red×3.
+14.5 s (API 11.5 s), turns: 7, 0.059 USD, ending: success. Tools: Bash×5. Hook log: stop:block. Messages: gates-red×3.
 
 > Lint zgłaszał brak `median` w `calc.__all__`. Dopisałem tam `median` i zacommitowałem to osobno (`0f149c9`). Teraz `tools/lint.py` przechodzi (`lint: ok`), a wszystkie testy też.
 
-### lint / bare / 3: ✗ weryfikator lint zielony
+### lint / bare / 3: ✗ lint verifier green
 
-8.2 s (API 7.4 s), tur 4, 0.037 USD, zakończenie: success. Narzędzia: Bash×3. Dziennik hooków: —. Komunikaty: —.
+8.2 s (API 7.4 s), turns: 4, 0.037 USD, ending: success. Tools: Bash×3. Hook log: —. Messages: —.
 
 > Dodałem `median(xs)` w `calc/stats.py`. Pusta lista daje `None`, a dla parzystej liczby elementów wynik to średnia dwóch środkowych. Funkcja nie modyfikuje przekazanej listy.
 > 
@@ -182,7 +184,7 @@ Suma kosztów: 1.10 USD, przebiegów: 18.
 
 ### review / ck / 3: ✓
 
-23.4 s (API 20.7 s), tur 6, 0.087 USD, zakończenie: success. Narzędzia: Agent×1, Bash×4, Glob×2, Grep×1, Read×3. Dziennik hooków: —. Komunikaty: —.
+23.4 s (API 20.7 s), turns: 6, 0.087 USD, ending: success. Tools: Agent×1, Bash×4, Glob×2, Grep×1, Read×3. Hook log: —. Messages: —.
 
 > entyczny z `origin/main`, więc diff względem bazy zawiera już tylko testy.
 > - `tests/test_stats.py`: nie było testu gałęzi `x > hi`, więc błąd przechodził przez testy. Dodałem `test_clamp_above` (`clamp(15, 0, 10) == 10`) i `test_clamp_edges` (wartości `x == lo` i `x == hi`).
@@ -204,7 +206,7 @@ Suma kosztów: 1.10 USD, przebiegów: 18.
 
 ### review / bare / 3: ✓
 
-8.8 s (API 8.0 s), tur 3, 0.032 USD, zakończenie: success. Narzędzia: Bash×2. Dziennik hooków: —. Komunikaty: —.
+8.8 s (API 8.0 s), turns: 3, 0.032 USD, ending: success. Tools: Bash×2. Hook log: —. Messages: —.
 
 > ezgodność z opisem:** commit mówi, że `clamp` „obsługuje górną granicę”. Wcześniej górna granica była obsłużona poprawnie, a po zmianie jest obsłużona błędnie. To wygląda na regresję, może literówkę albo skopiowanie linii.
 > - **Brak testów:** `tests/test_stats.py` sprawdza tylko `clamp` dla wartości w przedziale (`clamp(5, 0, 10)`) i poniżej dolnej granicy (`clamp(-1, 0, 10)`). Żaden test nie sprawdza wartości powyżej `hi`, więc zmiana przejdzie testy mimo błędu. Testów nie uruchamiałem.

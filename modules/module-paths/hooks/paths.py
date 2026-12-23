@@ -1,23 +1,23 @@
-"""module-paths: ścieżki zadań szybka zmiana, bug i feature oraz reguły routera (ADR-0010, ADR-0012, ADR-0015).
+"""module-paths: the task paths quick change, bug and feature, and the router rules (ADR-0010, ADR-0012, ADR-0015).
 
-Jeden skrypt w dwóch rolach:
+One script in two roles:
 
-- **hook** (`ck hook stop|pre-tool` woła go bez argumentów, JSON na stdin): pilnuje ścieżki aktywnego zadania;
-- **polecenie dla agenta** (`python .ck-adlc/modules/module-paths/hooks/paths.py <polecenie>`): `route`, `start`,
-  `repro`, `verify`, `spec-check`, `spec-review`, `approve` (tylko człowiek), `finish`, `handoff`, `status`, `clear`.
+- **hook** (`ck hook stop|pre-tool` calls it without arguments, JSON on stdin): guards the path of the active task;
+- **command for the agent** (`python .ck-adlc/modules/module-paths/hooks/paths.py <command>`): `route`, `start`,
+  `repro`, `verify`, `spec-check`, `spec-review`, `approve` (human only), `finish`, `handoff`, `status`, `clear`.
 
-Stan aktywnego zadania leży w `.git/ck-adlc/paths/task.json` (poza drzewem gita), a plik zadania z dowodem
-w `paths.dir` (domyślnie `docs/ck/tasks/`, trafia do commita).
+The state of the active task is in `.git/ck-adlc/paths/task.json` (outside the git tree), and the task file with
+the evidence is in `paths.dir` (default `docs/ck/tasks/`, goes into the commit).
 
-Szybka zmiana: DoD w jednym zdaniu, bez planu. Zmiana ponad `paths.quick.limits` (linie, pliki), w ścieżkach
-ryzyka (`paths.riskPaths`, `gates.scope.protectedPaths`) albo w zależnościach idzie raz do człowieka: zadanie
-wymaga planu.
+Quick change: DoD in one sentence, no plan. A change above `paths.quick.limits` (lines, files), in risk paths
+(`paths.riskPaths`, `gates.scope.protectedPaths`) or in dependencies goes to the human once: the task needs
+a plan.
 
-Bug: Current / Expected / Unchanged, potem test repro, który pada z podanego powodu, zanim zmieni się kod
-(`repro` odmawia, gdy kod już zmieniono; hook `pre-tool` odrzuca zapis kodu przed repro), poprawka i `verify`
-(ten sam test przechodzi). Para uruchomień trafia do pliku zadania. Tylko status `verified` kończy ścieżkę.
+Bug: Current / Expected / Unchanged, then a repro test that fails for the given reason before the code changes
+(`repro` refuses when the code has already changed; the `pre-tool` hook rejects code writes before repro), the fix
+and `verify` (the same test passes). The pair of runs goes into the task file. Only status `verified` ends the path.
 
-Feature: intent, specyfikacja, recenzja, zatwierdzenie przez człowieka, przekazanie, implementacja (`feature.py`).
+Feature: intent, specification, review, approval by the human, handoff, implementation (`feature.py`).
 """
 
 from __future__ import annotations
@@ -40,8 +40,8 @@ DEFAULTS = {
     "quick.ignore": [],
     "riskPaths": ["**/auth/**", "**/security/**", "**/migrations/**", "**/*.sql", "infra/**", "terraform/**",
                   "deploy/**", "k8s/**", "helm/**", ".github/**", "**/.env*", "**/secrets/**"],
-    "domainDocs": [],                       # pusta lista: wzorce domyślne z feature.DOMAIN_DEFAULT
-    "effort": {},                           # puste: feature.EFFORT_DEFAULT
+    "domainDocs": [],                       # empty list: default patterns from feature.DOMAIN_DEFAULT
+    "effort": {},                           # empty: feature.EFFORT_DEFAULT
     "phase.warn": {"tokens": 80000},
 }
 PATHS = ("quick", "bug", "feature")
@@ -57,7 +57,7 @@ DEP_FILE = re.compile(
 ENV_PROBLEM = re.compile(r"command not found|is not recognized as an internal or external command|"
                          r"No module named (pytest|unittest)\b|ModuleNotFoundError: No module named '(pytest|jest)'|"
                          r"Cannot find module|ENOENT|not found: ", re.I)
-# Artefakty budowania i uruchamiania (repo bez .gitignore): nie są zmianą kodu ani rozmiarem zmiany
+# Build and run artifacts (repo without .gitignore): neither a code change nor part of the change size
 GENERATED = re.compile(r"(^|/)(__pycache__|\.pytest_cache|\.mypy_cache|\.ruff_cache|node_modules|\.venv|venv|"
                        r"\.tox|\.gradle|\.next|\.nuxt|coverage|htmlcov)/|\.(pyc|pyo|class|o|obj)$")
 RUN_TIMEOUT = 300
@@ -65,7 +65,7 @@ EXCERPT_LINES = 30
 SELF = ".ck-adlc/modules/module-paths/hooks/paths.py"
 
 
-# ---------------------------------------------------------------- wspólne
+# ---------------------------------------------------------------- common
 
 
 def git(root: Path, *args: str) -> str | None:
@@ -80,7 +80,7 @@ def repo_root(cwd: Path) -> Path | None:
 
 
 def event(root: Path, action: str, **fields) -> None:
-    """Zdarzenie modułu w dzienniku hooków rdzenia (`ck info --stats`); lokalnie, błąd zapisu niczego nie zmienia."""
+    """Module event in the core hook log (`ck info --stats`); local, a write error changes nothing."""
     out = (git(root, "rev-parse", "--git-path", "ck-adlc/hooks/log.jsonl") or "").strip()
     p = Path(out or ".git/ck-adlc/hooks/log.jsonl")
     p = p if p.is_absolute() else root / p
@@ -114,7 +114,7 @@ def save_state(root: Path, data: dict) -> None:
 
 
 def settings_from_ck(root: Path) -> dict:
-    """Ustawienia modułu po scaleniu warstw (`ck config paths --json`); bez `ck` wartości domyślne."""
+    """Module settings after merging the layers (`ck config paths --json`); without `ck` the defaults."""
     out = dict(DEFAULTS)
     ck = shutil.which("ck")
     if not ck:
@@ -132,12 +132,12 @@ def settings_from_ck(root: Path) -> dict:
 
 
 def protected_paths(root: Path) -> list[str]:
-    """`gates.scope.protectedPaths` z module-gates (ścieżki chronione też wymagają planu)."""
+    """`gates.scope.protectedPaths` from module-gates (protected paths need a plan too)."""
     try:
         from ck import config
         value = config.load(root).value("gates.scope.protectedPaths")
         return [p for p in value or [] if isinstance(p, str)]
-    except Exception:          # noqa: BLE001 - bez rdzenia albo bez module-gates: brak ścieżek chronionych
+    except Exception:          # noqa: BLE001 - without the core or module-gates: no protected paths
         return []
 
 
@@ -170,7 +170,7 @@ def is_task_file(rel: str, settings: dict) -> bool:
 
 
 def changes(root: Path, base: str) -> tuple[dict[str, int], list[str]]:
-    """{plik: zmienione linie} względem bazy (commity, indeks, drzewo, nowe pliki) i lista nowych plików."""
+    """{file: changed lines} against the base (commits, index, tree, new files) and the list of new files."""
     counts: dict[str, int] = {}
     for line in (git(root, "diff", "--numstat", "--no-renames", base) or "").splitlines():
         parts = line.split("\t")
@@ -188,7 +188,7 @@ def changes(root: Path, base: str) -> tuple[dict[str, int], list[str]]:
 
 
 def code_files(counts: dict[str, int], settings: dict) -> list[str]:
-    """Zmienione pliki poza testami i plikami zadań."""
+    """Changed files other than tests and task files."""
     return sorted(f for f in counts if not TEST_FILE.search(f) and not is_task_file(f, settings))
 
 
@@ -213,7 +213,7 @@ def excerpt(text: str) -> str:
     try:
         from ck import secrets
         return secrets.mask("\n".join(lines[-EXCERPT_LINES:]))[-3000:]
-    except Exception:          # noqa: BLE001 - bez rdzenia: bez maskowania
+    except Exception:          # noqa: BLE001 - without the core: no masking
         return "\n".join(lines[-EXCERPT_LINES:])[-3000:]
 
 
@@ -221,7 +221,7 @@ def run_cmd(cmd: str, root: Path) -> tuple[int, str]:
     try:
         r = subprocess.run(cmd, shell=True, cwd=root, capture_output=True, timeout=RUN_TIMEOUT)
     except subprocess.TimeoutExpired:
-        return -1, f"przekroczony czas {RUN_TIMEOUT} s"
+        return -1, f"timed out after {RUN_TIMEOUT} s"
     return r.returncode, (r.stdout + b"\n" + r.stderr).decode("utf-8", "replace")
 
 
@@ -231,7 +231,7 @@ def now() -> str:
 
 def slug(text: str) -> str:
     s = unicodedata.normalize("NFKD", text.replace("ł", "l").replace("Ł", "L")).encode("ascii", "ignore").decode().lower()
-    return re.sub(r"[^a-z0-9]+", "-", s).strip("-")[:48] or "zadanie"
+    return re.sub(r"[^a-z0-9]+", "-", s).strip("-")[:48] or "task"
 
 
 # ---------------------------------------------------------------- router
@@ -239,42 +239,43 @@ def slug(text: str) -> str:
 
 def route(kind: str, unclear: bool, oracle: bool, paths: list[str], lines: int, settings: dict,
           protected: list[str]) -> dict:
-    """Reguły routera (R4): typ zgłoszenia to tylko wartość startowa. Zasięg sprawdza się deterministycznie
-    (ścieżki ryzyka, chronione, zależności), niejasność i wyrocznię ocenia agent."""
+    """Router rules (R4): the ticket type is only a starting value. Reach is checked deterministically
+    (risk paths, protected paths, dependencies); ambiguity and the oracle are judged by the agent."""
     max_lines, max_files = limits(settings)
     risky = [p for p in paths if glob_match(p, list(settings.get("riskPaths") or []) + protected)]
     deps = [p for p in paths if DEP_FILE.search(p)]
     if kind == "epic":
-        return {"path": "human", "reason": "epik nie jest wykonywany w całości: rozbij go z człowiekiem na "
-                                           "niezależne, testowalne i odwracalne zadania"}
+        return {"path": "human", "reason": "an epic is not done as a whole: split it with the human into "
+                                           "independent, testable and reversible tasks"}
     if kind == "spike":
-        return {"path": "human", "reason": "spike (wynikiem jest dokument decyzji) nie ma jeszcze ścieżki: "
-                                           "uzgodnij z człowiekiem pytanie i limit czasu"}
+        return {"path": "human", "reason": "a spike (its result is a decision document) has no path yet: "
+                                           "agree on the question and the time limit with the human"}
     if risky or deps:
         what = ", ".join((risky + deps)[:5])
-        return {"path": "feature", "reason": f"zasięg wymaga specyfikacji i planu zatwierdzonych przez człowieka ({what})"}
+        return {"path": "feature", "reason": f"the reach requires a spec and a plan approved by the human ({what})"}
     if unclear:
-        return {"path": "ask", "reason": "nie da się napisać DoD bez pytań: zadaj jedno pytanie z rekomendacją"}
+        return {"path": "ask", "reason": "the DoD cannot be written without questions: ask one question with "
+                                         "a recommendation"}
     if kind == "bug" and paths and all(TEST_FILE.search(p) for p in paths) \
             and len(paths) <= max_files and lines <= max_lines:
-        return {"path": "quick", "reason": "błąd w samym teście: ścieżka bug wymaga poprawki kodu, więc szybka "
-                                           "zmiana z DoD „test przechodzi i nadal sprawdza to samo”"}
+        return {"path": "quick", "reason": "bug in the test itself: the bug path requires a code fix, so a quick "
+                                           "change with the DoD \"the test passes and still checks the same thing\""}
     if kind == "bug":
         if oracle:
-            return {"path": "bug", "reason": "błąd z wyrocznią: test repro, poprawka, ten sam test zielony"}
-        return {"path": "feature", "reason": "błąd bez wyroczni (brak testów albo nie da się go odtworzyć testem): "
-                                             "specyfikacja i plan do zatwierdzenia"}
+            return {"path": "bug", "reason": "bug with an oracle: repro test, fix, the same test green"}
+        return {"path": "feature", "reason": "bug without an oracle (no tests, or it cannot be reproduced with one): "
+                                             "spec and plan for approval"}
     if len(paths) <= max_files and lines <= max_lines:
-        return {"path": "quick", "reason": f"jasne i małe (do {max_lines} linii i {max_files} plików)"}
-    return {"path": "feature", "reason": f"większe niż szybka zmiana ({lines} linii, {len(paths)} plików): "
-                                         "specyfikacja i plan do zatwierdzenia"}
+        return {"path": "quick", "reason": f"clear and small (up to {max_lines} lines and {max_files} files)"}
+    return {"path": "feature", "reason": f"larger than a quick change ({lines} lines, {len(paths)} files): "
+                                         "spec and plan for approval"}
 
 
-# ---------------------------------------------------------------- polecenia agenta
+# ---------------------------------------------------------------- agent commands
 
 
 def last_route(root: Path) -> str:
-    """Ścieżka z ostatniego `route` w ciągu godziny (do liczenia deeskalacji: start łagodniejszy niż route)."""
+    """Path from the last `route` within the hour (to count de-escalations: a start milder than the route)."""
     out = (git(root, "rev-parse", "--git-path", "ck-adlc/hooks/log.jsonl") or "").strip()
     p = Path(out or ".git/ck-adlc/hooks/log.jsonl")
     p = p if p.is_absolute() else root / p
@@ -309,32 +310,32 @@ def cmd_route(args, root: Path) -> int:
 
 
 def section(title: str, body: str) -> str:
-    return f"## {title}\n\n{body.strip() or '(uzupełnij)'}\n"
+    return f"## {title}\n\n{body.strip() or '(fill in)'}\n"
 
 
 def cmd_start(args, root: Path) -> int:
     settings = settings_from_ck(root)
     old = load_state(root)
     if old and old.get("status") not in DONE and not args.replace:
-        print(f"Aktywne zadanie: {old['file']} ({old['path']}, status {old.get('status')}). Dokończ je "
-              f"(`finish`) albo podaj --replace.", file=sys.stderr)
+        print(f"Active task: {old['file']} ({old['path']}, status {old.get('status')}). Finish it "
+              f"(`finish`) or pass --replace.", file=sys.stderr)
         return 1
     if old and old.get("status") not in DONE:
         abandon(root, old, "replace")
     title = " ".join(args.title.split())
     if not title:
-        print("podaj --title", file=sys.stderr)
+        print("pass --title", file=sys.stderr)
         return 2
     head = (git(root, "rev-parse", "HEAD") or "").strip()
     if not head:
-        print("repo bez commitów: zacommituj stan wyjściowy", file=sys.stderr)
+        print("repo without commits: commit the initial state", file=sys.stderr)
         return 1
     if args.path == "quick":
         dod = " ".join((args.dod or "").split())
         if not dod or len(dod) > 300:
-            print("szybka zmiana wymaga DoD w jednym zdaniu (--dod, do 300 znaków)", file=sys.stderr)
+            print("a quick change requires the DoD in one sentence (--dod, up to 300 characters)", file=sys.stderr)
             return 2
-        body = f"# Szybka zmiana: {title}\n\nŚcieżka: quick\nStatus: open\nStart: {now()}\n\n" + section("DoD", dod)
+        body = f"# Quick change: {title}\n\nPath: quick\nStatus: open\nStart: {now()}\n\n" + section("DoD", dod)
         status = "open"
     elif args.path == "feature":
         import feature
@@ -345,14 +346,14 @@ def cmd_start(args, root: Path) -> int:
     else:
         missing = [n for n in ("current", "expected", "unchanged") if not (getattr(args, n) or "").strip()]
         if missing:
-            print("bug wymaga --current, --expected i --unchanged (brak: " + ", ".join(missing) + ")",
+            print("bug requires --current, --expected and --unchanged (missing: " + ", ".join(missing) + ")",
                   file=sys.stderr)
             return 2
-        body = (f"# Bug: {title}\n\nŚcieżka: bug\nStatus: open\nStart: {now()}\n\n"
+        body = (f"# Bug: {title}\n\nPath: bug\nStatus: open\nStart: {now()}\n\n"
                 + section("Current", args.current) + "\n" + section("Expected", args.expected) + "\n"
-                + section("Unchanged", args.unchanged) + "\n" + section("Repro", "(test repro: `paths.py repro`)")
-                + "\n" + section("Przed poprawką", "(wpisuje `paths.py repro`)") + "\n"
-                + section("Po poprawce", "(wpisuje `paths.py verify`)"))
+                + section("Unchanged", args.unchanged) + "\n" + section("Repro", "(repro test: `paths.py repro`)")
+                + "\n" + section("Before the fix", "(written by `paths.py repro`)") + "\n"
+                + section("After the fix", "(written by `paths.py verify`)"))
         status = "open"
     rel = f"{task_dir(settings)}/{dt.date.today().isoformat()}-{slug(title)}.md"
     target = root / rel
@@ -367,12 +368,12 @@ def cmd_start(args, root: Path) -> int:
     event(root, "start", labels={"path": args.path, "task": rel}, routed=last_route(root))
     print(json.dumps({"path": args.path, "file": rel, "base": head[:12]}, ensure_ascii=False))
     if args.path == "bug":
-        print("Następny krok: test repro, który pada z podanego powodu, i "
-              f"`python {SELF} repro --cmd '<komenda testu>' --expect '<fragment komunikatu błędu>'`. "
-              "Kodu nie zmieniaj przed repro.")
+        print("Next step: a repro test that fails for the given reason, and "
+              f"`python {SELF} repro --cmd '<test command>' --expect '<error message fragment>'`. "
+              "Do not change the code before repro.")
     if args.path == "feature":
-        print(f"Następny krok: uzupełnij specyfikację {rel} (Wymagania, Unchanged z odwołaniami, Plan), potem "
-              f"`python {SELF} spec-check`. Poza plikiem specyfikacji nic nie zmieniaj przed zatwierdzeniem.")
+        print(f"Next step: complete the spec {rel} (Requirements, Unchanged with references, Plan), then "
+              f"`python {SELF} spec-check`. Change nothing outside the spec file before approval.")
     return 0
 
 
@@ -388,35 +389,37 @@ def set_status(text: str, status: str) -> str:
 
 
 def run_record(cmd: str, code: int, out: str) -> str:
-    return f"{now()}, kod wyjścia {code}\n\n```\n$ {cmd}\n{excerpt(out)}\n```"
+    return f"{now()}, exit code {code}\n\n```\n$ {cmd}\n{excerpt(out)}\n```"
 
 
 def cmd_repro(args, root: Path) -> int:
     state = load_state(root)
     if state.get("path") != "bug":
-        print("brak aktywnego zadania bug (najpierw `start bug`)", file=sys.stderr)
+        print("no active bug task (run `start bug` first)", file=sys.stderr)
         return 1
     settings = settings_from_ck(root)
     counts, _ = changes(root, state["base"])
     code_changed = code_files(counts, settings)
     if code_changed:
-        print("Kod zmieniono przed testem repro: " + ", ".join(code_changed[:8]) + ". Cofnij zmiany kodu "
-              "(zostaw test), uruchom repro na niezmienionym kodzie, potem popraw.", file=sys.stderr)
+        print("Code was changed before the repro test: " + ", ".join(code_changed[:8]) + ". Revert the code changes "
+              "(keep the test), run repro on the unchanged code, then fix.", file=sys.stderr)
         return 1
     if not args.expect.strip():
-        print("podaj --expect: fragment komunikatu, po którym widać, że test pada z właściwego powodu",
+        print("pass --expect: a message fragment that shows the test fails for the right reason",
               file=sys.stderr)
         return 2
     code, out = run_cmd(args.cmd, root)
     if code == 0:
-        print("Test repro przechodzi na niezmienionym kodzie: nie odtwarza błędu. Popraw test.\n" + excerpt(out),
+        print("The repro test passes on the unchanged code: it does not reproduce the bug. Fix the test.\n"
+              + excerpt(out),
               file=sys.stderr)
         return 1
     if code in (126, 127) or (ENV_PROBLEM.search(out) and args.expect not in out):
-        print("Test się nie uruchomił (środowisko, nie błąd): " + excerpt(out), file=sys.stderr)
+        print("The test did not run (environment, not the bug): " + excerpt(out), file=sys.stderr)
         return 1
     if args.expect not in out:
-        print(f"Test pada, ale nie z podanego powodu (brak {args.expect!r} w wyniku). Popraw test albo --expect.\n"
+        print(f"The test fails, but not for the given reason (no {args.expect!r} in the output). "
+              "Fix the test or --expect.\n"
               + excerpt(out), file=sys.stderr)
         return 1
     state.update({"status": "reproduced", "repro": {"cmd": args.cmd, "expect": args.expect, "code": code,
@@ -424,11 +427,11 @@ def cmd_repro(args, root: Path) -> int:
     save_state(root, state)
     p = root / state["file"]
     text = p.read_text(encoding="utf-8") if p.exists() else ""
-    text = replace_section(text, "Repro", f"`{args.cmd}`; oczekiwany powód: `{args.expect}`")
-    text = replace_section(text, "Przed poprawką", run_record(args.cmd, code, out))
+    text = replace_section(text, "Repro", f"`{args.cmd}`; expected reason: `{args.expect}`")
+    text = replace_section(text, "Before the fix", run_record(args.cmd, code, out))
     p.write_text(set_status(text, "reproduced"), encoding="utf-8")
     event(root, "repro", labels={"path": "bug", "task": state["file"]})
-    print(f"Repro zapisane w {state['file']}: test pada z podanego powodu. Teraz popraw kod i uruchom "
+    print(f"Repro saved in {state['file']}: the test fails for the given reason. Now fix the code and run "
           f"`python {SELF} verify`.")
     return 0
 
@@ -436,29 +439,29 @@ def cmd_repro(args, root: Path) -> int:
 def cmd_verify(args, root: Path) -> int:
     state = load_state(root)
     if state.get("path") != "bug" or not state.get("repro"):
-        print("brak zapisanego testu repro (najpierw `repro`)", file=sys.stderr)
+        print("no saved repro test (run `repro` first)", file=sys.stderr)
         return 1
     cmd = state["repro"]["cmd"]
     code, out = run_cmd(cmd, root)
     if code != 0:
-        print(f"Test repro nadal nie przechodzi (kod {code}).\n" + excerpt(out), file=sys.stderr)
+        print(f"The repro test still fails (code {code}).\n" + excerpt(out), file=sys.stderr)
         return 1
     settings = settings_from_ck(root)
     counts, _ = changes(root, state["base"])
     if not code_files(counts, settings):
-        print("Test przechodzi, ale kod się nie zmienił: test repro mógł zostać zmieniony zamiast poprawki. "
-              "Jeśli błąd jest w samym teście, to nie jest ścieżka bug: `clear`, potem `start quick` z DoD "
-              "„test przechodzi i nadal sprawdza to samo”.",
+        print("The test passes but the code did not change: the repro test may have been changed instead of a fix. "
+              "If the bug is in the test itself, this is not the bug path: `clear`, then `start quick` with the DoD "
+              "\"the test passes and still checks the same thing\".",
               file=sys.stderr)
         return 1
     state.update({"status": "verified", "verified": now()})
     save_state(root, state)
     p = root / state["file"]
     text = p.read_text(encoding="utf-8") if p.exists() else ""
-    text = replace_section(text, "Po poprawce", run_record(cmd, code, out))
+    text = replace_section(text, "After the fix", run_record(cmd, code, out))
     p.write_text(set_status(text, "verified"), encoding="utf-8")
     event(root, "verify", labels={"path": "bug", "task": state["file"]})
-    print(f"Zweryfikowane: ten sam test przechodzi. Dołącz {state['file']} i test do commita.")
+    print(f"Verified: the same test passes. Add {state['file']} and the test to the commit.")
     return 0
 
 
@@ -469,11 +472,11 @@ def cmd_feature(args, root: Path) -> int:
 
 
 def cmd_handoff(args, root: Path) -> int:
-    """Zamknięcie fazy: plik przekazania obok pliku zadania; następna faza zaczyna się w nowej sesji."""
+    """Closing a phase: a handoff file next to the task file; the next phase starts in a new session."""
     import feature
     state = load_state(root)
     if not state:
-        print("brak aktywnego zadania", file=sys.stderr)
+        print("no active task", file=sys.stderr)
         return 1
     rel, text = feature.handoff_text(root, state, settings_from_ck(root), args.note or "")
     target = root / rel
@@ -482,7 +485,7 @@ def cmd_handoff(args, root: Path) -> int:
     state.setdefault("handoffs", []).append({"file": rel, "status": state.get("status"), "at": now()})
     save_state(root, state)
     event(root, "handoff", labels={"path": state["path"], "task": state["file"]}, status=state.get("status"))
-    print(f"Plik przekazania: {rel}. Zakończ turę; następną fazę zacznij w nowej sesji od tego pliku.")
+    print(f"Handoff file: {rel}. End the turn; start the next phase in a new session from this file.")
     return 0
 
 
@@ -492,20 +495,20 @@ def cmd_status(args, root: Path) -> int:
 
 
 def abandon(root: Path, state: dict, how: str) -> None:
-    """Zadanie porzucone przed końcem: zdarzenie dla telemetrii (nie liczy się do pary głównej)."""
+    """Task abandoned before the end: an event for telemetry (does not count towards the main pair)."""
     event(root, "abandon", labels={"path": state.get("path", ""), "task": state.get("file", "")}, how=how,
           status=str(state.get("status", "")))
 
 
 def cmd_finish(args, root: Path) -> int:
-    """finish: feature po implementacji (feature.py); quick po zmianie i weryfikatorach."""
+    """finish: feature after the implementation (feature.py); quick after the change and the verifiers."""
     state = load_state(root)
     if state.get("path") != "quick":
         return cmd_feature(args, root)
     settings = settings_from_ck(root)
     counts, _ = changes(root, state["base"])
     if not [f for f in counts if not is_task_file(f, settings)]:
-        print("brak zmian względem bazy zadania (poza plikiem zadania)", file=sys.stderr)
+        print("no changes against the task base (other than the task file)", file=sys.stderr)
         return 1
     state.update({"status": "done", "done": now()})
     save_state(root, state)
@@ -515,7 +518,7 @@ def cmd_finish(args, root: Path) -> int:
     except OSError:
         pass
     event(root, "finish", labels={"path": "quick", "task": state["file"]})
-    print(f"Szybka zmiana zakończona. Dołącz {state['file']} do commita.")
+    print(f"Quick change finished. Add {state['file']} to the commit.")
     return 0
 
 
@@ -527,17 +530,17 @@ def cmd_clear(args, root: Path) -> int:
         state_file(root).unlink()
     except OSError:
         pass
-    print("aktywne zadanie wyczyszczone (plik zadania zostaje)")
+    print("active task cleared (the task file stays)")
     return 0
 
 
-# ---------------------------------------------------------------- hooki
+# ---------------------------------------------------------------- hooks
 
 
-EXIT_QUICK = ("Nie rozwijaj zmiany dalej. Zakończ turę raportem dla człowieka: co zrobiłeś i dlaczego zadanie "
-              "wymaga planu (ścieżka feature). Plan i zgoda należą do człowieka.")
-EXIT_REPRO = (f"Ścieżka bug: najpierw test repro na niezmienionym kodzie (`python {SELF} repro --cmd '…' "
-              "--expect '…'`), dopiero potem poprawka.")
+EXIT_QUICK = ("Do not develop the change further. End the turn with a report for the human: what you did and why the "
+              "task needs a plan (feature path). The plan and the consent belong to the human.")
+EXIT_REPRO = (f"Bug path: first the repro test on the unchanged code (`python {SELF} repro --cmd '…' "
+              "--expect '…'`), only then the fix.")
 
 
 def acked(root: Path, state: dict, key: str) -> bool:
@@ -562,14 +565,14 @@ def hook_pre(data: dict, root: Path, state: dict, settings: dict) -> dict:
             continue
         bad.append(rel)
     if bad:
-        return {"block": True, "kind": "bug-order", "reason": f"zmiana kodu ({', '.join(bad[:5])}) przed testem repro. " + EXIT_REPRO}
+        return {"block": True, "kind": "bug-order", "reason": f"code change ({', '.join(bad[:5])}) before the repro test. " + EXIT_REPRO}
     return {}
 
 
 def hook_stop(data: dict, root: Path, state: dict, settings: dict) -> dict:
     base = state.get("base") or ""
     if not base or git(root, "cat-file", "-e", f"{base}^{{commit}}") is None:
-        return {}                    # baza zniknęła (np. przepisana historia): bez sprawdzeń ścieżki
+        return {}                    # the base is gone (e.g. rewritten history): no path checks
     counts, _ = changes(root, base)
     if state["path"] == "feature":
         import feature
@@ -586,46 +589,46 @@ def hook_stop(data: dict, root: Path, state: dict, settings: dict) -> dict:
         deps = sorted(f for f in counted if DEP_FILE.search(f))
         why = []
         if lines > max_lines:
-            why.append(f"{lines} zmienionych linii (limit {max_lines})")
+            why.append(f"{lines} changed lines (limit {max_lines})")
         if files > max_files:
-            why.append(f"{files} plików (limit {max_files})")
+            why.append(f"{files} files (limit {max_files})")
         if risky:
-            why.append("ścieżki wymagające planu: " + ", ".join(risky[:5]))
+            why.append("paths that need a plan: " + ", ".join(risky[:5]))
         if deps:
-            why.append("zależności: " + ", ".join(deps[:5]))
+            why.append("dependencies: " + ", ".join(deps[:5]))
         if why and not acked(root, state, "quick:" + "|".join(why)):
             state["status"] = "escalated"
             save_state(root, state)
-            return {"escalate": True, "kind": "quick-limit", "reason": "zmiana przekroczyła szybką ścieżkę: " + "; ".join(why) + ". "
+            return {"escalate": True, "kind": "quick-limit", "reason": "the change exceeded the quick path: " + "; ".join(why) + ". "
                     + EXIT_QUICK}
         return {}
     # bug
     code = code_files(counts, settings)
     if not state.get("repro"):
         if code:
-            return {"block": True, "kind": "bug-order", "reason": f"zmiana kodu ({', '.join(code[:5])}) bez testu repro. Cofnij ją, "
-                    "zapisz repro, potem popraw. " + EXIT_REPRO}
-        return {}                    # sama analiza albo pytanie do człowieka
+            return {"block": True, "kind": "bug-order", "reason": f"code change ({', '.join(code[:5])}) without a repro test. Revert "
+                    "it, save the repro, then fix. " + EXIT_REPRO}
+        return {}                    # analysis only or a question to the human
     if state.get("status") != "verified":
         if code:
-            return {"block": True, "kind": "bug-verify", "reason": f"poprawka bez weryfikacji: uruchom `python {SELF} verify` (ten sam "
-                    "test repro musi przejść). Tylko status verified kończy ścieżkę bug."}
+            return {"block": True, "kind": "bug-verify", "reason": f"fix without verification: run `python {SELF} verify` (the same "
+                    "repro test must pass). Only status verified ends the bug path."}
         return {}
     committed = [f for f in (git(root, "diff", "--name-only", f"{base}..HEAD") or "").splitlines() if f]
     if committed and code_files({f: 1 for f in committed}, settings):
         missing = []
         if state["file"] not in committed:
-            missing.append(f"plik zadania {state['file']}")
+            missing.append(f"the task file {state['file']}")
         if not any(TEST_FILE.search(f) for f in committed):
-            missing.append("test repro")
+            missing.append("the repro test")
         if missing:
-            return {"block": True, "kind": "bug-artifacts", "reason": "commit z poprawką nie zawiera: " + ", ".join(missing)
-                    + ". Dołącz je do commita (artefakty zostają w repo jako dowód)."}
+            return {"block": True, "kind": "bug-artifacts", "reason": "the commit with the fix does not contain: " + ", ".join(missing)
+                    + ". Add them to the commit (the artifacts stay in the repo as evidence)."}
     return context_warning(data, root, state, settings)
 
 
 def context_warning(data: dict, root: Path, state: dict, settings: dict) -> dict:
-    """Ok. 60–100 tys. tokenów kontekstu to sygnał zamknięcia fazy (R8): raz na zadanie i próg."""
+    """About 60–100k tokens of context is a signal to close the phase (R8): once per task and threshold."""
     import feature
     if state.get("status") in DONE:
         return {}
@@ -636,9 +639,9 @@ def context_warning(data: dict, root: Path, state: dict, settings: dict) -> dict
     tokens = feature.context_tokens(data.get("transcript") or "")
     if not tokens or limit <= 0 or tokens < limit or acked(root, state, f"context:{limit}"):
         return {}
-    return {"escalate": True, "kind": "context", "reason": f"kontekst sesji ma ok. {tokens // 1000} tys. tokenów (próg {limit // 1000} "
-            f"tys.): jakość spada z długością kontekstu. Zamknij fazę: `python {SELF} handoff --note '…'`, potem "
-            "nowa sesja od pliku przekazania."}
+    return {"escalate": True, "kind": "context", "reason": f"the session context has about {tokens // 1000}k tokens "
+            f"(threshold {limit // 1000}k): quality drops with context length. Close the phase: `python {SELF} handoff --note '…'`, then "
+            "a new session from the handoff file."}
 
 
 def hook(raw: str) -> int:
@@ -660,59 +663,60 @@ def hook(raw: str) -> int:
     settings = {**DEFAULTS, **(data.get("settings") or {})}
     res = hook_stop(data, root, state, settings) if data.get("event") == "stop" else \
         hook_pre(data, root, state, settings)
-    # etykiety do telemetrii rdzenia (ck info --stats liczy metryki per ścieżka)
+    # labels for core telemetry (ck info --stats counts metrics per path)
     res = {**res, "labels": {"path": state.get("path", ""), "status": str(state.get("status", "")),
                              "task": state.get("file", "")}}
     print(json.dumps(res, ensure_ascii=False))
     return 0
 
 
-# ---------------------------------------------------------------- wejście
+# ---------------------------------------------------------------- entry point
 
 
 def main(argv: list[str]) -> int:
     if not argv:
         return hook(sys.stdin.read())
-    ap = argparse.ArgumentParser(prog="paths.py", description="ścieżki zadań ck-adlc (module-paths)")
+    ap = argparse.ArgumentParser(prog="paths.py", description="ck-adlc task paths (module-paths)")
     sub = ap.add_subparsers(dest="command", required=True)
-    r = sub.add_parser("route", help="reguły routera: którą ścieżką iść")
+    r = sub.add_parser("route", help="router rules: which path to take")
     r.add_argument("--kind", choices=["bug", "task", "story", "feature", "epic", "spike"], default="task")
-    r.add_argument("--unclear", choices=["yes", "no"], required=True, help="czy DoD wymaga pytań")
-    r.add_argument("--oracle", choices=["yes", "no"], required=True, help="czy jest test albo CI, które to sprawdzi")
-    r.add_argument("--paths", default="", help="pliki, których zmiana dotyczy (po przecinku)")
-    r.add_argument("--lines", type=int, default=0, help="szacunek zmienionych linii")
-    s = sub.add_parser("start", help="zacznij zadanie: plik zadania i stan")
+    r.add_argument("--unclear", choices=["yes", "no"], required=True, help="does the DoD need questions")
+    r.add_argument("--oracle", choices=["yes", "no"], required=True, help="is there a test or CI that will check it")
+    r.add_argument("--paths", default="", help="files the change concerns (comma-separated)")
+    r.add_argument("--lines", type=int, default=0, help="estimated number of changed lines")
+    s = sub.add_parser("start", help="start a task: task file and state")
     s.add_argument("path", choices=PATHS)
     s.add_argument("--title", required=True)
-    s.add_argument("--dod", help="quick: DoD w jednym zdaniu")
-    s.add_argument("--current", help="bug: co się dzieje")
-    s.add_argument("--expected", help="bug: co powinno się dziać")
-    s.add_argument("--unchanged", help="bug: co ma zostać bez zmian")
+    s.add_argument("--dod", help="quick: DoD in one sentence")
+    s.add_argument("--current", help="bug: what happens")
+    s.add_argument("--expected", help="bug: what should happen")
+    s.add_argument("--unchanged", help="bug: what must stay unchanged")
     s.add_argument("--problem", help="feature: problem (intent)")
-    s.add_argument("--outcome", help="feature: oczekiwany wynik (intent)")
-    s.add_argument("--affected", help="feature: kogo i co dotyczy")
-    s.add_argument("--constraints", help="feature: ograniczenia")
-    s.add_argument("--questions", help="feature: otwarte pytania, po średniku")
-    s.add_argument("--replace", action="store_true", help="zastąp aktywne, niedokończone zadanie")
-    p = sub.add_parser("repro", help="bug: zapisz test repro, który pada z podanego powodu")
-    p.add_argument("--cmd", required=True, help="komenda uruchamiająca test repro")
-    p.add_argument("--expect", required=True, help="fragment komunikatu błędu")
-    sub.add_parser("verify", help="bug: ten sam test repro przechodzi po poprawce")
-    sub.add_parser("spec-check", help="feature: kompletność specyfikacji, odwołania Unchanged, dokumenty domeny")
-    v = sub.add_parser("spec-review", help="feature: zapisz wynik recenzji specyfikacji")
+    s.add_argument("--outcome", help="feature: expected outcome (intent)")
+    s.add_argument("--affected", help="feature: who and what is affected")
+    s.add_argument("--constraints", help="feature: constraints")
+    s.add_argument("--questions", help="feature: open questions, separated by semicolons")
+    s.add_argument("--replace", action="store_true", help="replace the active, unfinished task")
+    p = sub.add_parser("repro", help="bug: save a repro test that fails for the given reason")
+    p.add_argument("--cmd", required=True, help="command that runs the repro test")
+    p.add_argument("--expect", required=True, help="error message fragment")
+    sub.add_parser("verify", help="bug: the same repro test passes after the fix")
+    sub.add_parser("spec-check", help="feature: spec completeness, Unchanged references, domain documents")
+    v = sub.add_parser("spec-review", help="feature: save the spec review result")
     v.add_argument("--verdict", choices=["ok", "conflict"], required=True)
     v.add_argument("--notes", default="")
-    a = sub.add_parser("approve", help="feature: zatwierdzenie specyfikacji i planu (tylko człowiek)")
-    a.add_argument("--despite-conflict", action="store_true", help="zatwierdź mimo konfliktu z domeną")
-    sub.add_parser("finish", help="quick albo feature: zadanie zakończone")
-    h = sub.add_parser("handoff", help="zamknij fazę: plik przekazania dla nowej sesji")
-    h.add_argument("--note", default="", help="co ustalono i co zostało")
-    sub.add_parser("status", help="aktywne zadanie")
-    sub.add_parser("clear", help="wyczyść aktywne zadanie")
+    a = sub.add_parser("approve", help="feature: approve the spec and the plan (human only)")
+    a.add_argument("--despite-conflict", action="store_true", help="approve despite the conflict with the domain")
+    sub.add_parser("finish", help="quick or feature: task finished")
+    h = sub.add_parser("handoff", help="close the phase: handoff file for a new session")
+    h.add_argument("--note", default="", help="what was settled and what is left")
+    sub.add_parser("status", help="active task")
+    sub.add_parser("clear", help="clear the active task")
     args = ap.parse_args(argv)
     root = repo_root(Path.cwd())
     if root is None:
-        print("poza repo gita", file=sys.stderr)
+        print("not in a git repo", file=sys.stderr)
+
         return 1
     return {"route": cmd_route, "start": cmd_start, "repro": cmd_repro, "verify": cmd_verify,
             "spec-check": cmd_feature, "spec-review": cmd_feature, "approve": cmd_feature, "finish": cmd_finish,

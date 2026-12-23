@@ -9,7 +9,7 @@ from pathlib import Path
 SRC = Path(__file__).resolve().parents[1] / "src"
 
 
-HOME = tempfile.mkdtemp(prefix="ck-home-")      # warstwa osoby z dala od prawdziwego ~/.ck-adlc
+HOME = tempfile.mkdtemp(prefix="ck-home-")      # person layer away from the real ~/.ck-adlc
 
 
 def run_ck(*args, cwd=None):
@@ -43,14 +43,14 @@ class CliTest(unittest.TestCase):
             self.assertEqual(Path(data["repo"]).resolve(), Path(d).resolve())
 
     def test_module_usage_errors(self):
-        r = run_ck("module", "nieznana")
+        r = run_ck("module", "unknown")
         self.assertEqual(r.returncode, 2)
-        self.assertIn("użycie: ck module", r.stderr)
+        self.assertIn("usage: ck module", r.stderr)
 
     def test_guard_without_hook_input_denies(self):
-        r = run_ck("guard", "bash")                      # stdin pusty: guard zamyka się, nie przepuszcza
+        r = run_ck("guard", "bash")                      # empty stdin: the guard fails closed, it does not let through
         self.assertEqual(r.returncode, 2)
-        self.assertIn("odmowa", r.stderr)
+        self.assertIn("refused", r.stderr)
 
     def test_install_modes_are_exclusive(self):
         self.assertEqual(run_ck("install", "--private", "--shared").returncode, 2)

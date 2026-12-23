@@ -1,4 +1,4 @@
-Opis zmiany: Rabat procentowy: cena pomniejszona o procent ceny.
+Change description: Percentage discount: the price reduced by a percentage of the price.
 
 --- a/sklep/ceny.py
 +++ b/sklep/ceny.py

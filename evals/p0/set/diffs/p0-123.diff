@@ -1,4 +1,4 @@
-Opis zmiany: fix(gates): match repo paths through symlinks and 8.3 names
+Change description: fix(gates): match repo paths through symlinks and 8.3 names
 
 --- a/modules/module-gates/hooks/stop.py
 +++ b/modules/module-gates/hooks/stop.py

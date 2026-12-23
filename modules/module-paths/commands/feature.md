@@ -1,7 +1,7 @@
 ---
-description: "ck-adlc: feature: intent, specyfikacja, recenzja, zatwierdzenie przez człowieka, implementacja w nowej sesji"
+description: "ck-adlc: feature: intent, specification, review, approval by the human, implementation in a new session"
 ---
-Zadanie: {{args}}
+Task: {{args}}
 
-Przeczytaj `.ck-adlc/modules/module-paths/skills/ck-path-feature/SKILL.md` i wykonaj kroki fazy, w której jest zadanie
-(`python .ck-adlc/modules/module-paths/hooks/paths.py status`; gdy `python` nie istnieje: `python3`).
+Read `.ck-adlc/modules/module-paths/skills/ck-path-feature/SKILL.md` and follow the steps of the phase the task is in
+(`python .ck-adlc/modules/module-paths/hooks/paths.py status`; if `python` does not exist: `python3`).

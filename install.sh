@@ -1,7 +1,7 @@
 #!/bin/sh
-# ck-adlc: instalacja na Linux i macOS. Na Windows użyj install.ps1.
-# Źródło pakietu: pierwszy argument albo CK_SOURCE (repo git z tagiem, indeks, ścieżka lokalna).
-# Bez nich: najnowsze wydanie vX.Y.Z z repo (bez wydania albo bez gita: gałąź główna).
+# ck-adlc: installation on Linux and macOS. On Windows use install.ps1.
+# Package source: the first argument or CK_SOURCE (git repo with a tag, index, local path).
+# Without them: the latest vX.Y.Z release from the repo (no release or no git: the main branch).
 set -eu
 
 REPO="https://github.com/dbqm45/ck-adlc"
@@ -11,19 +11,19 @@ if [ -z "$SOURCE" ]; then
         | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | sed 's/^v//' | sort -t. -k1,1n -k2,2n -k3,3n | tail -n 1 || true)
   SOURCE="git+$REPO${TAG:+@v$TAG}"
 fi
-if [ "${CK_INSTALL_PRINT_SOURCE:-}" = 1 ]; then echo "$SOURCE"; exit 0; fi   # test CI: samo źródło
+if [ "${CK_INSTALL_PRINT_SOURCE:-}" = 1 ]; then echo "$SOURCE"; exit 0; fi   # CI test: the source only
 
 case "$(uname -s)" in
   Linux)  OS=linux ;;
   Darwin) OS=macos ;;
   MINGW*|MSYS*|CYGWIN*)
-    echo "To jest Windows. Uruchom w PowerShell: irm <adres>/install.ps1 | iex" >&2
+    echo "This is Windows. Run in PowerShell: irm <address>/install.ps1 | iex" >&2
     exit 2 ;;
-  *) echo "Nieobsługiwany system: $(uname -s)" >&2; exit 2 ;;
+  *) echo "Unsupported system: $(uname -s)" >&2; exit 2 ;;
 esac
 
 if ! command -v uv >/dev/null 2>&1; then
-  echo "Instaluję uv (menedżer pakietów Pythona; sam pobierze Pythona, jeśli go brak)..."
+  echo "Installing uv (Python package manager; it downloads Python itself if missing)..."
   if command -v curl >/dev/null 2>&1; then
     curl -LsSf https://astral.sh/uv/install.sh | sh
   else
@@ -33,9 +33,9 @@ if ! command -v uv >/dev/null 2>&1; then
   export PATH
 fi
 
-echo "Instaluję ck-adlc ($OS) z: $SOURCE"
+echo "Installing ck-adlc ($OS) from: $SOURCE"
 uv tool install --force --python ">=3.10" "$SOURCE"
 uv tool update-shell >/dev/null 2>&1 || true
 
 ck --version
-echo "Gotowe. W repozytorium projektu uruchom: ck install"
+echo "Done. In the project repository run: ck install"

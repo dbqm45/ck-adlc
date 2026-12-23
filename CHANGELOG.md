@@ -3,148 +3,157 @@
 All notable changes to ck-adlc. Format: Keep a Changelog; versions: SemVer.
 
 ## [Unreleased]
+English everywhere: messages, commands, skills, docs and file names (ADR-0016).
+### Breaking
+- **core, modules:** the whole harness is in English: `ck` messages, commands, skills, agents, the `AGENTS.md` block and the default `language` (`en`, was `pl`). A project that wants answers in Polish sets `ck config set language pl`. Run `ck update` to replace the installed texts.
+- **paths:** (`module-paths` 0.4.0) the default task folder is `docs/ck/tasks` (was `docs/ck/zadania`) and the headings of task and spec files are in English. Finish features in progress before the update: a spec with Polish headings does not pass `spec-check` and its approval is no longer valid. To keep the old folder: `ck config set paths.dir docs/ck/zadania`.
+- **evals:** files and keys renamed: `evals/p0/set`, `human-ratings.json`, `ratings` (was `oceny`), judge answers with `rating` and `reason`, `scripts/p0_set.py`.
 ### Fixed
+- **gates:** (`module-gates` 0.5.0) patterns that start with a dot (`.github/workflows/**` in `gates.scope.protectedPaths` and other path settings) now match; the leading dot was dropped, so such paths were not protected.
+- **paths:** references in Unchanged to files in folders that start with a dot (`.github/…`) are found.
 - **release:** `scripts/release.py` ignores ck task files when it checks for a clean tree; other uncommitted changes still stop the release.
 ### Changed
+- **core:** the block marker in `.git/info/exclude` and the `pre-commit` hook is in English; blocks written by an older `ck` are recognised, replaced on update and removed on uninstall.
+- **tests:** `tests/test_language.py` rejects Polish text outside a list of exceptions.
 - **verify:** `scripts/verify.py test` and `quick` run test classes in parallel (one process per core, at most 8) and check that as many tests ran as were found.
 
 ## [0.10.0] — 2026-12-23
-Ścieżki i telemetria po pierwszym dogfoodingu, wyjątek ff-only dla merge'a agenta.
+Paths and telemetry after the first dogfooding, ff-only exception for the agent's merge.
 ### Added
-- **gates:** (`module-gates` 0.4.0) wyjątek `gates.merge.agent = "ff-only"`: agent może scalić na gałąź główną fast-forwardem i wypchnąć ją bez wymuszenia; `gh pr merge`, zwykły merge i nadpisanie historii dalej są blokowane. Domyślnie `deny`.
+- **gates:** (`module-gates` 0.4.0) exception `gates.merge.agent = "ff-only"`: the agent may merge into the main branch with a fast-forward and push it without force; `gh pr merge`, a regular merge and rewriting history are still blocked. Default: `deny`.
 ### Fixed
-- **paths:** (`module-paths` 0.3.1) błąd w samym teście (zgłoszenie `bug`, same pliki testów) router kieruje do szybkiej zmiany zamiast do ścieżki bug, która wymaga poprawki kodu; szybka zmiana ma `finish`; `clear` i `start --replace` zapisują porzucenie niezakończonego zadania; polskie „ł” w nazwie pliku zadania zamienia się na „l” zamiast znikać.
-- **core:** `ck info --stats` liczy porzucone zadania osobno i pomija je w parze głównej.
-- **tests:** testy na Windows: ścieżka z literą dysku w teście zapisów i dekodowanie wyjścia `ck` jako UTF-8.
+- **paths:** (`module-paths` 0.3.1) the router sends a bug in the test itself (`bug` ticket, only test files) to the quick change instead of the bug path, which requires a code fix; the quick change has `finish`; `clear` and `start --replace` record an unfinished task as abandoned; the Polish "ł" in a task file name becomes "l" instead of disappearing.
+- **core:** `ck info --stats` counts abandoned tasks separately and leaves them out of the main pair.
+- **tests:** tests on Windows: a path with a drive letter in the write test and decoding `ck` output as UTF-8.
 
 ## [0.9.0] — 2026-12-22
-Telemetria lokalna, para główna i płatne pomiary za zgodą (Etap 5).
+Local telemetry, the main pair and paid measurements with consent (Stage 5).
 ### Added
-- **core:** telemetria lokalna `ck info --stats [--days N] [--json]`: metryki per ścieżka zadania z dziennika hooków (tury, rundy weryfikatorów, blokady i eskalacje według rodzaju, odmowy przed narzędziem, czas hooków, deeskalacje, konflikty i czekanie na bramce, weta recenzenta, przekazania) oraz para główna z historii git: czas do merge'a i odsetek revertów albo poprawek `fix:` w 14 dni. Dziennik notuje każde zakończenie tury (wynik, czas, rodzaj blokady, etykiety modułu) i rotuje się po 5 MB.
-- **paths, gates:** (`module-paths` i `module-gates` 0.3.0) rodzaje blokad (`kind`), etykieta ścieżki zadania i zdarzenia modułów w dzienniku (route, start, repro, verify, spec-review, approve, handoff, finish); `/ck:review` zapisuje werdykt recenzenta.
-- **evals:** pilot P0 na Claude Sonnet (6 diffów × 3, ok. 1 USD): oceny spójne (rozrzut 0,17), zgodność z człowiekiem czeka na prawdziwe oceny.
-- **evals:** zestaw 40 zmian do pełnego P0 (`scripts/p0_set.py`) z formularzem oceny dla człowieka i `--diffs` w `scripts/evals.py p0`.
-- **evals:** pass@1 i pass^k w raporcie `scripts/evals.py paths`; płatny pomiar na Claude Code (`--model`) tylko ze zgodą na dany etap (`--consent`) i limitem kosztu (`--budget`, `--run-budget`).
+- **core:** local telemetry `ck info --stats [--days N] [--json]`: metrics per task path from the hook log (turns, verifier rounds, blocks and escalations by kind, refusals before a tool, hook time, de-escalations, conflicts and waiting at the gate, reviewer vetoes, handoffs) and the main pair from git history: time to merge and the share of reverts or `fix:` corrections within 14 days. The log records every end of turn (result, time, kind of block, module labels) and rotates at 5 MB.
+- **paths, gates:** (`module-paths` and `module-gates` 0.3.0) kinds of blocks (`kind`), a task path label and module events in the log (route, start, repro, verify, spec-review, approve, handoff, finish); `/ck:review` records the reviewer's verdict.
+- **evals:** P0 pilot on Claude Sonnet (6 diffs × 3, about 1 USD): consistent ratings (spread 0.17), agreement with a human awaits real ratings.
+- **evals:** a set of 40 changes for the full P0 (`scripts/p0_set.py`) with a rating form for a human and `--diffs` in `scripts/evals.py p0`.
+- **evals:** pass@1 and pass^k in the `scripts/evals.py paths` report; a paid measurement on Claude Code (`--model`) only with consent for the given stage (`--consent`) and a cost limit (`--budget`, `--run-budget`).
 
 ## [0.8.0] — 2026-12-22
-Ścieżka feature, granica faz, effort i SAST (Etap 4).
+Feature path, phase boundary, effort and SAST (Stage 4).
 ### Added
-- **paths:** ścieżka feature `/ck:feature` (`module-paths` 0.2.0): intent (Problem, Outcome, Affected, Constraints, Open questions), jeden plik specyfikacji z wymaganiami, regułami Unchanged z odwołaniami do kodu albo dokumentów domeny i planem, `spec-check`, recenzja agentem `ck-paths-spec-reviewer` i jedna bramka zatwierdzana przez człowieka w jego terminalu (`approve`; agentowi hook to odrzuca). Do zatwierdzenia zapis poza specyfikacją jest odrzucany, zmiana specyfikacji po zatwierdzeniu je unieważnia. Router kieruje do feature zamiast „plan”.
-- **paths:** zamknięcie fazy `/ck:handoff` (plik przekazania z poleceniem startu nowej sesji), raz na zadanie propozycja nowej sesji po ok. 80 tys. tokenów kontekstu (`paths.phase.warn`) i effort per ścieżka i faza (`paths.effort`).
-- **gates:** SAST (`module-gates` 0.2.0): zmiana w ścieżkach auth, wejścia i logów (`gates.sast.paths`) uruchamia weryfikator `sast` z `gates.verify.commands`; bez komendy sprawa idzie raz do człowieka (`gates.sast.missing`).
-- **core:** `transcript` (ścieżka zapisu sesji) w wejściu hooków modułów, dokumenty domeny w `ck init --facts` (`domain`) i polecenie startu sesji z effortem (Claude Code `--effort`, Codex `model_reasoning_effort`).
-- **evals:** P2 (recenzja: bez review, autorecenzja, świeży recenzent), P3 (pytanie przed założeniem, test przed kodem) i P5 (nowa sesja z plikiem przekazania) na atrapie modelu (`scripts/evals.py paths`), także w CI.
+- **paths:** feature path `/ck:feature` (`module-paths` 0.2.0): intent (Problem, Outcome, Affected, Constraints, Open questions), one spec file with requirements, Unchanged rules that refer to code or domain documents, and a plan, `spec-check`, review by the `ck-paths-spec-reviewer` agent and one gate approved by the human in their terminal (`approve`; the hook refuses it to the agent). Until approval, writes outside the spec are refused; changing the spec after approval invalidates the approval. The router sends to feature instead of "plan".
+- **paths:** closing a phase with `/ck:handoff` (a handoff file with the command that starts a new session), a suggestion to start a new session once per task after about 80k tokens of context (`paths.phase.warn`) and effort per path and phase (`paths.effort`).
+- **gates:** SAST (`module-gates` 0.2.0): a change in auth, input and log paths (`gates.sast.paths`) runs the `sast` verifier from `gates.verify.commands`; without a command the matter goes to the human once (`gates.sast.missing`).
+- **core:** `transcript` (path of the session transcript) in the input of module hooks, domain documents in `ck init --facts` (`domain`) and a session start command with effort (Claude Code `--effort`, Codex `model_reasoning_effort`).
+- **evals:** P2 (review: no review, self-review, fresh reviewer), P3 (question before assumption, test before code) and P5 (new session with a handoff file) on a mock model (`scripts/evals.py paths`), also in CI.
 
 ## [0.7.0] — 2026-12-22
-Ścieżki zadań: router, szybka zmiana i bug (Etap 3).
+Task paths: router, quick change and bug (Stage 3).
 ### Added
-- **paths:** moduł `module-paths` (`github:dbqm45/ck-adlc/modules/module-paths`, wymaga `module-gates`): router `/ck:work` z regułami (niejasność, wyrocznia, zasięg; ścieżki ryzyka i zależności zawsze do planu), szybka zmiana `/ck:quick` (DoD w jednym zdaniu, progi 100 linii i 5 plików → człowiek) i bug `/ck:bug` (Current/Expected/Unchanged, test repro padający z podanego powodu przed zmianą kodu, `verify` tym samym testem, plik zadania i test w commicie). Kolejności pilnują hooki `pre-tool` i `stop`.
-- **modules:** pole `reason` w formacie agenta (po co osobny agent); brak daje uwagę, od 0.8.0 błąd.
-- **docs:** diagram architektury (`docs/architecture/diagram-ck-adlc.html`).
+- **paths:** module `module-paths` (`github:dbqm45/ck-adlc/modules/module-paths`, requires `module-gates`): router `/ck:work` with rules (ambiguity, oracle, reach; risk paths and dependencies always go to plan), quick change `/ck:quick` (DoD in one sentence, thresholds of 100 lines and 5 files → human) and bug `/ck:bug` (Current/Expected/Unchanged, a repro test failing for the stated reason before the code changes, `verify` with the same test, task file and test in the commit). The `pre-tool` and `stop` hooks enforce the order.
+- **modules:** `reason` field in the agent format (why a separate agent is needed); a missing one gives a note, from 0.8.0 an error.
+- **docs:** architecture diagram (`docs/architecture/diagram-ck-adlc.html`).
 
 ## [0.6.2] — 2026-12-22
-Poprawki bramek na macOS i Windows.
+Gate fixes on macOS and Windows.
 ### Fixed
-- **gates:** blokada zakresu i ochrona testów rozpoznają pliki repo podane przez dowiązanie (`/var` i `/private/var` na macOS), krótką nazwę 8.3 albo inną wielkością liter (Windows); wcześniej taki zapis przechodził jako plik spoza repo.
-- **gates:** błąd zastany na bazie jest rozpoznawany także wtedy, gdy wynik testów podaje ścieżkę repo po rozwiązaniu dowiązań (macOS).
-- **tests:** test konfiguracji pytesta przechodzi także bez zainstalowanego pytesta.
+- **gates:** the scope block and test protection recognize repo files given through a link (`/var` and `/private/var` on macOS), an 8.3 short name or different letter case (Windows); previously such a write passed as a file outside the repo.
+- **gates:** an error already present on the base is also recognized when the test output gives the repo path with links resolved (macOS).
+- **tests:** the pytest configuration test also passes without pytest installed.
 
 ## [0.6.1] — 2026-12-22
-Bramki oszczędniej używają kontekstu i rund, a sekrety, CI i zależności trafiają do człowieka.
+Gates use context and rounds more sparingly, and secrets, CI and dependencies go to the human.
 ### Added
-- **gates:** pełny wynik weryfikatora w `.git/ck-adlc/gates/runs/` (20 ostatnich); model dostaje wyciąg z powtórzeniami zwiniętymi do `[×N]`, początkiem i końcem oraz ścieżką do pełnego wyniku.
-- **gates:** ten sam błąd po rundzie poprawek idzie od razu do człowieka, bez wykorzystywania kolejnych rund.
-- **gates:** skan sekretów w niezacommitowanej zmianie przy zakończeniu tury; sekrety w wyniku weryfikatorów są maskowane (`secrets.mask` w rdzeniu).
-- **gates:** zmiany CI (`.github/workflows/`, GitLab, CircleCI, Jenkins i inne) zgłaszane jak konfiguracja weryfikatorów; zmiany zależności (lockfile, manifesty, sekcje zależności `package.json` i `pyproject.toml`) idą raz do człowieka (`gates.scope.dependencies`: `ask`/`off`).
+- **gates:** full verifier output in `.git/ck-adlc/gates/runs/` (the last 20); the model gets an excerpt with repetitions collapsed to `[×N]`, the beginning and the end, and the path to the full output.
+- **gates:** the same error after a round of fixes goes straight to the human, without using up further rounds.
+- **gates:** secret scan of the uncommitted change at the end of turn; secrets in verifier output are masked (`secrets.mask` in the core).
+- **gates:** CI changes (`.github/workflows/`, GitLab, CircleCI, Jenkins and others) are reported like verifier configuration; dependency changes (lockfile, manifests, dependency sections of `package.json` and `pyproject.toml`) go to the human once (`gates.scope.dependencies`: `ask`/`off`).
 
 ## [0.6.0] — 2026-12-22
-Wspólny koniec zadania: moduł `module-gates` nie pozwala agentowi skończyć tury, gdy testy albo lint nie przechodzą, pilnuje zakresu i testów oraz zostawia merge człowiekowi.
+A shared end of task: the `module-gates` module does not let the agent end the turn when tests or lint fail, guards the scope and the tests, and leaves the merge to the human.
 ### Added
-- **gates:** `module-gates` (`github:dbqm45/ck-adlc/modules/module-gates`): weryfikatory (`gates.verify.kinds`, komendy z `ck init --facts` albo `gates.verify.commands`) na koniec tury; czerwony wynik blokuje z komendą i końcem wyjścia, po `hooks.maxAttempts` rundach eskalacja. Błąd zastany (czerwone także na bazie, sprawdzane w `git worktree`) i problem środowiska (brak narzędzia, skryptu, modułu, przekroczony czas) idą raz do człowieka zamiast blokować.
-- **gates:** `gates.verify.when` (`turn`/`commit`) i `gates.verify.quick` (szybsze komendy na turę bez nowego commita); nowy commit zawsze dostaje pełne komendy, zmiana samej dokumentacji nie uruchamia weryfikatorów, stan po pełnym zestawie nie jest sprawdzany drugi raz. Czerwony test jest uruchamiany drugi raz: zielony za drugim razem nie blokuje i trafia do `flaky.jsonl`.
-- **gates:** kontrola zakresu (`gates.scope.protectedPaths`, `allowedPaths`), ochrona testów (usunięte testy liczone w całej zmianie, znaczniki wyłączenia, `gates.tests.markers`) i zmiany konfiguracji weryfikatorów zgłaszane człowiekowi.
-- **gates:** blokada merge i pushu na `main`/`master`/gałęzie z `gates.merge.branches`, także `gh pr merge` i `gh api …/merge`.
-- **gates:** `/ck:review` i agent `ck-gates-reviewer` (świeży kontekst, tylko odczyt, na pierwszym planie) z szablonem `REVIEW.md`; przykład polityki organizacji z wymaganym `module-gates`.
-- **hooks:** hooki modułów dostają swoje ustawienia (`settings`) i komendy projektu (`commands`); `permissions.env: ["*"]` daje im całe środowisko (audyt pokazuje to jako `env-all`). `ck info` ostrzega, gdy nie ma `module-gates` albo komend weryfikatorów.
-- **evals:** `scripts/live.py`: test na prawdziwym modelu (Claude Code z ck i bez), raporty w `docs/evals/live-2026-12-21*`. Na Sonnecie w zadaniach z błędem, którego nie widać w szybkich testach: z ck 6/6, bez ck 0/6.
+- **gates:** `module-gates` (`github:dbqm45/ck-adlc/modules/module-gates`): verifiers (`gates.verify.kinds`, commands from `ck init --facts` or `gates.verify.commands`) at the end of turn; a red result blocks with the command and the end of the output, after `hooks.maxAttempts` rounds an escalation. A pre-existing error (also red on the base, checked in `git worktree`) and an environment problem (missing tool, script or module, timeout) go to the human once instead of blocking.
+- **gates:** `gates.verify.when` (`turn`/`commit`) and `gates.verify.quick` (faster commands for a turn without a new commit); a new commit always gets the full commands, a documentation-only change does not run the verifiers, a state that passed the full set is not checked a second time. A red test is run a second time: green on the second run does not block and goes to `flaky.jsonl`.
+- **gates:** scope control (`gates.scope.protectedPaths`, `allowedPaths`), test protection (removed tests counted over the whole change, disabling markers, `gates.tests.markers`) and changes to verifier configuration reported to the human.
+- **gates:** block on merge and push to `main`/`master`/branches from `gates.merge.branches`, including `gh pr merge` and `gh api …/merge`.
+- **gates:** `/ck:review` and the `ck-gates-reviewer` agent (fresh context, read-only, in the foreground) with a `REVIEW.md` template; an example organization policy that requires `module-gates`.
+- **hooks:** module hooks receive their settings (`settings`) and the project commands (`commands`); `permissions.env: ["*"]` gives them the whole environment (the audit shows this as `env-all`). `ck info` warns when `module-gates` or the verifier commands are missing.
+- **evals:** `scripts/live.py`: a test on a real model (Claude Code with and without ck), reports in `docs/evals/live-2026-12-21*`. On Sonnet, in tasks with an error that the quick tests do not show: with ck 6/6, without ck 0/6.
 ### Fixed
-- **gates:** komunikat czerwonej bramki mówi wprost, że oczekiwania testu dopasowuje się do zachowania, które zadanie każe zmienić (wcześniej słabszy model uznawał to za zakazane i eskalował).
+- **gates:** the red gate message says explicitly that test expectations are to be adjusted to the behavior the task asks to change (previously a weaker model took this as forbidden and escalated).
 
 ## [0.5.0] — 2026-12-21
-Moduły mogą wymuszać kroki hookami, a `ck` pilnuje, żeby lista skilli mieściła się w tym, co model widzi.
+Modules can enforce steps with hooks, and `ck` makes sure the skill list fits in what the model sees.
 ### Added
-- **hooks:** moduł deklaruje skrypty w `provides.hooks` (`stop`, `pre-tool`), a `ck hook` uruchamia je w Claude Code, Codex, Gemini i Copilot. Blokada zakończenia tury działa przez `hooks.maxAttempts` rund (domyślnie 2), potem eskalacja do człowieka. Błąd skryptu albo skrypt zmieniony po instalacji blokuje.
-- **budget:** budżet listy skilli `context.budget` (domyślnie 8000 znaków dla Claude i Codex). `ck module add` i `update` odmawiają, gdy zmiana go przekracza; `ck info` ostrzega też o zbyt długim `AGENTS.md`.
-- **skills:** `invocation: path` — skill tylko w kopii modułu, wczytywany przez krok ścieżki, poza listą narzędzi. Uwagi o nazwach skilli bez treści.
-- **evals:** pomiary P0 i P1 na atrapie modelu, próbnik hooków zakończenia tury (`scripts/hookprobe.py`).
+- **hooks:** a module declares scripts in `provides.hooks` (`stop`, `pre-tool`), and `ck hook` runs them in Claude Code, Codex, Gemini and Copilot. The end-of-turn block works for `hooks.maxAttempts` rounds (default 2), then it escalates to the human. A script error or a script changed after installation blocks.
+- **budget:** skill list budget `context.budget` (default 8000 characters for Claude and Codex). `ck module add` and `update` refuse when a change exceeds it; `ck info` also warns about an `AGENTS.md` that is too long.
+- **skills:** `invocation: path` — a skill only in the module's copy, loaded by a path step, outside the tools' list. Notes about skill names that carry no meaning.
+- **evals:** P0 and P1 measurements on a mock model, a probe for end-of-turn hooks (`scripts/hookprobe.py`).
 ### Docs
-- ADR-0009–0014 i plan działania według rekomendacji z badań.
+- ADR-0009–0014 and an action plan based on the research recommendations.
 
 ## [0.4.0] — 2026-12-20
-Moduły mają własne ustawienia.
+Modules have their own settings.
 ### Added
-- **module:** moduł deklaruje ustawienia schematem (`provides.config`, format jak schemat rdzenia); klucze leżą w jego przestrzeni (`module-workflow` → `workflow.*`)
-- **config:** klucze modułów przechodzą przez te same warstwy i reguły co klucze rdzenia (`defaults`/`enforced` organizacji, `locked` projektu, `narrow`, `tighten`, `projectOnly`); `ck config` pokazuje je ze źródłem `moduł <nazwa>`, a moduł czyta je przez `ck config <przestrzeń> --json`
-- **config:** klucz modułu z literówką albo modułu, którego nie ma w repo, dostaje podpowiedź zamiast „nieznany klucz”
-- **module:** `ck module check` sprawdza schemat ustawień
+- **module:** a module declares settings with a schema (`provides.config`, same format as the core schema); the keys live in its namespace (`module-workflow` → `workflow.*`)
+- **config:** module keys go through the same layers and rules as core keys (organization `defaults`/`enforced`, project `locked`, `narrow`, `tighten`, `projectOnly`); `ck config` shows them with the source `module <name>`, and the module reads them with `ck config <namespace> --json`
+- **config:** a module key with a typo, or of a module that is not in the repo, gets a hint instead of "unknown key"
+- **module:** `ck module check` checks the settings schema
 
 ## [0.3.2] — 2026-12-20
-Ostatnie znaleziska z przeglądu przed pilotażem (punkty C, `docs/pre-pilot-review.md`).
+The last findings from the pre-pilot review (section C, `docs/pre-pilot-review.md`).
 ### Fixed
-- **guard:** polecenia dla innej powłoki (`bash -c "…"`, `eval`, `pwsh -Command`, `cmd /c`) sprawdzane pod kątem zapisów jak zwykłe; usuwanie i zapis w kodzie w poleceniu (`shutil.rmtree`, `os.remove`, `fs.rmSync`, `Path.home()…`) liczą się jako zapis
-- **guard:** odczyt pliku z sekretami przez `. .env`, edytor (`vim .env`) i historię gita (`git show HEAD:.env`, `git log -p -- .env`) jest blokowany
-- **update:** `--rollback` nie nadpisuje plików zmienionych po aktualizacji, tylko je wypisuje (`--rollback --force` przywraca wszystko)
-- **info:** w trybie prywatnym `AGENTS.md` zespołu przyniesiony przez `git pull` jest rozpoznany; `ck update` przenosi blok do `.ck-adlc/AGENTS.md`
-- **uninstall:** `.git/info/exclude` wraca bajt w bajt, także bez końcowego znaku nowej linii
-- **config:** klucz zapisany z kropkami w nazwie dostaje podpowiedź z postacią zagnieżdżoną; literówka w `locked` jest zgłaszana
-- **module:** uszkodzona kopia modułu w pamięci podręcznej jest zapisywana od nowa; moduł wymagany bez przypięcia odsyła do `ck module available`; `CK_GIT_BASE=file://` to źródło lokalne
-- **cli:** `ck init` i `ck config` z `--json` zwracają przy błędzie obiekt z polem `error`
-- **info:** zaufanie Claude Code czytane z `CLAUDE_CONFIG_DIR`, gdy jest ustawiony
+- **guard:** commands for another shell (`bash -c "…"`, `eval`, `pwsh -Command`, `cmd /c`) are checked for writes like ordinary ones; deleting and writing in code inside a command (`shutil.rmtree`, `os.remove`, `fs.rmSync`, `Path.home()…`) count as a write
+- **guard:** reading a secrets file through `. .env`, an editor (`vim .env`) and git history (`git show HEAD:.env`, `git log -p -- .env`) is blocked
+- **update:** `--rollback` does not overwrite files changed after the update, it only lists them (`--rollback --force` restores everything)
+- **info:** in private mode a team `AGENTS.md` brought in by `git pull` is recognized; `ck update` moves the block to `.ck-adlc/AGENTS.md`
+- **uninstall:** `.git/info/exclude` is restored byte for byte, also without a trailing newline
+- **config:** a key written with dots in its name gets a hint with the nested form; a typo in `locked` is reported
+- **module:** a corrupted copy of a module in the cache is written again; a required module without a pin points to `ck module available`; `CK_GIT_BASE=file://` is a local source
+- **cli:** `ck init` and `ck config` with `--json` return an object with an `error` field on error
+- **info:** Claude Code trust is read from `CLAUDE_CONFIG_DIR` when it is set
 
 ## [0.3.1] — 2026-12-20
-Poprawki z pilotażu zastępczego (`docs/substitute-pilot.md`): przypadki brzegowe z `tf` i droga uczestnika na dziesięciu publicznych repo, na trzech systemach.
+Fixes from the substitute pilot (`docs/substitute-pilot.md`): edge cases from `tf` and the participant's journey on ten public repos, on three systems.
 ### Fixed
-- **lifecycle:** po zgubionym manifeście (przerwana instalacja, usunięty uszkodzony manifest) `ck install` rozpoznaje swoje pliki po treści, więc `ck uninstall` nic nie zostawia; pusty manifest jest odrzucany z instrukcją
-- **install:** tryb zespołowy zapisuje adaptery w `adlc.config.json`, a `ck install` czyta ustawienie `adapters`: klon repo dostaje te same narzędzia i nie jest proszony o commit plików, które już są w gicie
-- **config:** konflikt merge'a w pliku JSON (np. `adlc.lock.json`) jest nazwany wprost, z poleceniem do przywrócenia pliku
-- **update:** uszkodzona ostatnia kopia zatrzymuje `--rollback` bez zmian (wcześniej po cichu wracał do starszej); zabłąkany plik w katalogu kopii nie przerywa aktualizacji
-- **update:** własny plik tylko do odczytu nie zatrzymuje `ck update --force`, a usuwanie zdejmuje atrybut tylko do odczytu (Windows)
+- **lifecycle:** after a lost manifest (interrupted installation, deleted corrupted manifest) `ck install` recognizes its files by content, so `ck uninstall` leaves nothing behind; an empty manifest is rejected with instructions
+- **install:** shared mode saves the adapters in `adlc.config.json`, and `ck install` reads the `adapters` setting: a clone of the repo gets the same tools and is not asked to commit files that are already in git
+- **config:** a merge conflict in a JSON file (e.g. `adlc.lock.json`) is named explicitly, with a command to restore the file
+- **update:** a corrupted latest backup stops `--rollback` without changes (previously it silently went back to an older one); a stray file in the backup directory does not interrupt the update
+- **update:** a read-only file of its own does not stop `ck update --force`, and deletion removes the read-only attribute (Windows)
 
 ## [0.3.0] — 2026-12-20
-Poprawki z przeglądu przed pilotażem (`docs/pre-pilot-review.md`, punkty A i B).
+Fixes from the pre-pilot review (`docs/pre-pilot-review.md`, sections A and B).
 ### Fixed
-- **lifecycle:** ck nie zapisuje poza repo przez link symboliczny; `--force` zachowuje oryginał w `.ck-adlc/originals/`, a `ck uninstall` go przywraca; pliki obecne przed instalacją lub zmienione przez człowieka zostają
-- **lifecycle:** działa w wielu worktree (wspólna blokada, osobne znaczniki w exclude, hook zostaje, gdy używa go inny worktree); globalny `core.hooksPath` daje ostrzeżenie; czytelny błąd bez gita; same końce linii (CRLF) to nie zmiana
-- **module:** moduł z niedozwolonymi nazwami plików (`..`, ścieżki bezwzględne) jest odrzucany
-- **config:** gdy polityki organizacji nie da się wczytać, guard blokuje ryzykowne polecenia; zmiana `extends` poza przypięciem w `adlc.lock.json` daje problem `org-pending`; ustawień `enforced` nie nadpisze pojedyncza wartość ani `null`
-- **guard:** zamknięte obejścia (cudzysłowy, `bash -c`, warianty `--no-verify`, `HUSKY=0`, `cd`, PowerShell, `curl -o`, `tar -C`, `find -delete`); pliki sekretów rozpoznawane po nazwie bez względu na wielkość liter; Grep i Glob też pod nadzorem; mniej fałszywych alarmów (np. `cp .env.example .env`)
-- **secrets:** nowe wzorce (GitLab, webhook Slacka, Azure, hasło w URL, pliki `.env`); zakres skanu przed `git commit` zależy od polecenia (indeks, pliki śledzone, wszystko przy `git add`)
-- **init:** pliki z BOM i czytelny błąd przy kodowaniu innym niż UTF-8; lepsze rozpoznanie stosu (nx/turbo, `packageManager`, poetry, `go.work`, `settings.gradle`, `.slnx`)
-- **update:** nieudane sprawdzenie najnowszego wydania jest zapamiętywane na dobę
+- **lifecycle:** ck does not write outside the repo through a symbolic link; `--force` keeps the original in `.ck-adlc/originals/`, and `ck uninstall` restores it; files present before installation or changed by a human stay
+- **lifecycle:** works in multiple worktrees (shared lock, separate markers in exclude, the hook stays when another worktree uses it); a global `core.hooksPath` gives a warning; a readable error without git; line endings alone (CRLF) are not a change
+- **module:** a module with disallowed file names (`..`, absolute paths) is rejected
+- **config:** when the organization policy cannot be loaded, guard blocks risky commands; changing `extends` outside the pin in `adlc.lock.json` gives the `org-pending` problem; neither a single value nor `null` overrides `enforced` settings
+- **guard:** closed bypasses (quotes, `bash -c`, `--no-verify` variants, `HUSKY=0`, `cd`, PowerShell, `curl -o`, `tar -C`, `find -delete`); secrets files recognized by name regardless of letter case; Grep and Glob are also supervised; fewer false alarms (e.g. `cp .env.example .env`)
+- **secrets:** new patterns (GitLab, Slack webhook, Azure, password in a URL, `.env` files); the scope of the scan before `git commit` depends on the command (index, tracked files, everything with `git add`)
+- **init:** files with a BOM and a readable error for encodings other than UTF-8; better stack detection (nx/turbo, `packageManager`, poetry, `go.work`, `settings.gradle`, `.slnx`)
+- **update:** a failed check for the latest release is remembered for a day
 
 ## [0.2.0] — 2026-12-19
 ### Added
-- **update:** `ck info` pokazuje najnowsze wydanie (raz na dobę; `--offline` bez sieci) i ostrzega, gdy jest nowsze
+- **update:** `ck info` shows the latest release (once a day; `--offline` without network) and warns when there is a newer one
 ### Fixed
-- **update:** `ck update --self` instaluje najnowszy tag; `uv tool upgrade` nie przesuwał instalacji przypiętej do tagu. Z 0.1.0 przejdź na 0.2.0 skryptem instalacyjnym (raz), dalej wystarczy `ck update --self`
+- **update:** `ck update --self` installs the latest tag; `uv tool upgrade` did not move an installation pinned to a tag. Go from 0.1.0 to 0.2.0 with the install script (once), after that `ck update --self` is enough
 
 ## [0.1.0] — 2026-12-18
 ### Added
-- **install:** skrypty startowe instalują najnowsze wydanie zamiast gałęzi głównej
-- **org:** tag głównej wersji polityki (`@v1`) jest ruchomy; `ck info --verify-org` zgłasza nowszą wersję jako ostrzeżenie
-- **module:** `/ck:module`, katalog modułów (`modules.catalog`, `ck module available`); komendy `ck` zmieniające harness wymagają zgody człowieka także z poziomu agenta
-- **init:** `ck init --facts` i `/ck:init` z sekcją projektu w `AGENTS.md`
-- **skills:** `skills.nameOnlyPrefixes` skraca opisy wybranych skilli
-- **module:** agenci modułów w Claude Code, Codex, Gemini i Copilot
+- **install:** the bootstrap scripts install the latest release instead of the main branch
+- **org:** the major version tag of the policy (`@v1`) is movable; `ck info --verify-org` reports a newer version as a warning
+- **module:** `/ck:module`, module catalog (`modules.catalog`, `ck module available`); `ck` commands that change the harness require human consent also when run by the agent
+- **init:** `ck init --facts` and `/ck:init` with a project section in `AGENTS.md`
+- **skills:** `skills.nameOnlyPrefixes` shortens the descriptions of selected skills
+- **module:** module agents in Claude Code, Codex, Gemini and Copilot
 - **module:** ck module add|remove|update|list|check
-- adaptery Claude Code, Codex, Gemini i Copilot
-- bezpieczeństwo rdzenia (skan sekretów w pre-commit, ck guard)
-- ochrona polityki organizacji z innego repo
-- polityka organizacji z innego repo (extends github:…@wersja)
-- warstwa organizacji w ustawieniach (extends, krok 1)
-- ck install, update, info, uninstall i config (Faza 1)
-- szkielet rdzenia w Pythonie (ck --version, ck info), CI na trzech systemach
+- Claude Code, Codex, Gemini and Copilot adapters
+- core security (secret scan in pre-commit, ck guard)
+- protection of the organization policy from another repo
+- organization policy from another repo (extends github:…@version)
+- organization layer in settings (extends, step 1)
+- ck install, update, info, uninstall and config (Phase 1)
+- core skeleton in Python (ck --version, ck info), CI on three systems
 ### Fixed
-- **guard:** `rm`, `touch`, `mkdir`, `chmod` i podobne poza repo traktowane jak zapis; skan sekretów przed `git commit` (Gemini CLI wyłącza hooki gita); sam odczyt `core.hooksPath` przechodzi
-- guard rozpoznaje ścieżki Windows z ukośnikiem wstecznym
-- poprawki z przeglądu Fazy 1 i utwardzenie cyklu życia
+- **guard:** `rm`, `touch`, `mkdir`, `chmod` and similar outside the repo are treated as a write; secret scan before `git commit` (Gemini CLI disables git hooks); merely reading `core.hooksPath` passes
+- guard recognizes Windows paths with a backslash
+- fixes from the Phase 1 review and hardening of the lifecycle

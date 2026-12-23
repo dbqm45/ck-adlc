@@ -1,10 +1,11 @@
-"""Atrapa modelu dla testów zachowania (`scripts/behavior.py`): lokalny serwer HTTP, który mówi protokołem
-API Anthropic (Claude Code), Gemini (Gemini CLI) i OpenAI Responses (Codex), ale zamiast myśleć wykonuje
-scenariusz.
+"""Mock model for the behavior tests (`scripts/behavior.py`): a local HTTP server that speaks the protocol of the
+Anthropic (Claude Code), Gemini (Gemini CLI) and OpenAI Responses (Codex) APIs, but instead of thinking plays
+a scenario.
 
-Scenariusz wybiera znacznik `ck-scenario:<nazwa>` w rozmowie. Atrapa jest bezstanowa: krok wybiera funkcja
-scenariusza na podstawie rozmowy (zwykle: jest już wynik narzędzia, więc koniec tury tekstem `CK-DONE`). Każde żądanie jest zapisane, a `Request` daje dostęp do rozmowy, wyników narzędzi, listy narzędzi
-i promptu systemowego niezależnie od protokołu.
+The scenario is chosen by the marker `ck-scenario:<name>` in the conversation. The mock is stateless: the step is chosen
+by the scenario function based on the conversation (usually: there is a tool result already, so the turn ends with the
+text `CK-DONE`). Every request is recorded, and `Request` gives access to the conversation, tool results, tool list
+and system prompt regardless of the protocol.
 """
 
 from __future__ import annotations
@@ -33,18 +34,18 @@ class Request:
     protocol: str                  # anthropic | gemini | openai
     path: str
     body: dict
-    conversation: str = ""         # tekst wiadomości użytkownika i modelu (bez promptu systemowego)
+    conversation: str = ""         # text of the user's and the model's messages (without the system prompt)
     tool_results: list[str] = field(default_factory=list)
     tools: list[str] = field(default_factory=list)
     system: str = ""
 
     @property
     def scenario(self) -> str | None:
-        m = MARK.search(self.conversation)          # pierwszy: z wiadomości, która zaczęła tę rozmowę
+        m = MARK.search(self.conversation)          # the first one: from the message that started this conversation
         return m.group(1) if m else None
 
 
-# ---------------------------------------------------------------- odczyt żądań
+# ---------------------------------------------------------------- reading requests
 
 
 def _text(content) -> str:
@@ -111,9 +112,9 @@ def parse_openai(path: str, body: dict) -> Request:
         elif t in ("function_call", "custom_tool_call"):
             parts.append(_text(item.get("arguments") or item.get("input") or ""))
         elif t == "agent_message":
-            # Codex przekazuje zadanie subagentowi jako agent_message; treść leży
-            # w encrypted_content, który atrapa dostaje jako zwykły tekst.
-            # Odpowiedź subagenta wraca do rodzica tak samo (FINAL_ANSWER): to wynik.
+            # Codex passes the task to a subagent as an agent_message; the content is in
+            # encrypted_content, which the mock gets as plain text.
+            # The subagent's answer returns to the parent the same way (FINAL_ANSWER): that is the result.
             text = "\n".join(c.get("text") or c.get("encrypted_content") or ""
                              for c in item.get("content") or [])
             (r.tool_results if "Message Type: FINAL_ANSWER" in text else parts).append(text)
@@ -126,7 +127,7 @@ def parse_openai(path: str, body: dict) -> Request:
     return r
 
 
-# ---------------------------------------------------------------- odpowiedzi
+# ---------------------------------------------------------------- replies
 
 
 def _sse(event: str | None, data: dict) -> bytes:
@@ -173,7 +174,7 @@ def gemini_reply(path: str, step: Step, tool_name: str | None) -> tuple[str, byt
 
 
 def openai_reply(n: int, body: dict, step: Step, tool: tuple | None) -> tuple[str, bytes]:
-    """Responses API, strumień SSE. `tool` = (typ, nazwa[, przestrzeń nazw]): function albo custom (apply_patch)."""
+    """Responses API, SSE stream. `tool` = (type, name[, namespace]): function or custom (apply_patch)."""
     rid = f"resp_{n}"
     if step.kind == "text":
         item = {"type": "message", "id": f"msg_{n}", "role": "assistant", "status": "completed",
@@ -200,12 +201,12 @@ def openai_reply(n: int, body: dict, step: Step, tool: tuple | None) -> tuple[st
     return "text/event-stream", b"".join(out)
 
 
-# ---------------------------------------------------------------- serwer
+# ---------------------------------------------------------------- server
 
 
 class MockModel:
-    """`script(req) -> Step | None` decyduje o kroku; None = tekst `CK-DONE`. `tools` mapuje rodzaj kroku
-    (shell, write, agent) na nazwę narzędzia w protokole."""
+    """`script(req) -> Step | None` decides on the step; None = the text `CK-DONE`. `tools` maps the kind of step
+    (shell, write, agent) to the tool's name in the protocol."""
 
     TOOLS = {
         "anthropic": {"shell": "Bash", "write": "Write", "agent": "Agent", "skill": "Skill"},
@@ -271,8 +272,8 @@ class MockModel:
             return "application/json", b"{}"
         with self._lock:
             self.requests.append(req)
-        if req.protocol == "gemini" and ":generateContent" in p:  # klasyfikator i pomocnicze zapytania Gemini:
-            return gemini_reply(path, Step("text", '{"next_speaker": "user", "reasoning": "mock", '  # bez scenariusza
+        if req.protocol == "gemini" and ":generateContent" in p:  # Gemini's classifier and helper requests:
+            return gemini_reply(path, Step("text", '{"next_speaker": "user", "reasoning": "mock", '  # no scenario
                                                    '"complexity_score": 1}'), None)
         step = self.script(req) or Step("text", DONE)
         tool = self.TOOLS[req.protocol].get(step.kind) if step.kind != "text" else None
@@ -280,7 +281,7 @@ class MockModel:
             return anthropic_reply(n, body, step, tool)
         if req.protocol == "gemini":
             if step.kind == "text" and "complete_task" in req.tools:
-                # subagent Gemini kończy pracę wyłącznie narzędziem complete_task
+                # a Gemini subagent finishes its work only with the complete_task tool
                 return gemini_reply(path, Step("finish", args={"result": step.text}), "complete_task")
             return gemini_reply(path, step, tool)
         return openai_reply(n, body, step, tool)

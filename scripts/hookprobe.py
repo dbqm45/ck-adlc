@@ -1,17 +1,18 @@
-"""Sonda hooków na zakończenie tury: czy narzędzie naprawdę wymusza kolejną turę, gdy hook odmawia.
+"""Probe of the end-of-turn hooks: does the tool really force another turn when a hook refuses.
 
-Prawdziwe CLI (Claude Code, Codex, Gemini), atrapa modelu (`mockmodel.py`), zero płatnych zapytań.
-Hook na zdarzenie zakończenia (Claude i Codex `Stop`, Gemini `AfterAgent`) odmawia na różne sposoby:
+The real CLIs (Claude Code, Codex, Gemini), a mock model (`mockmodel.py`), zero paid requests.
+A hook on the end event (Claude and Codex `Stop`, Gemini `AfterAgent`) refuses in different ways:
 
-- `exit2`: kod wyjścia 2 i powód na stderr;
-- `json-block` / `json-deny`: JSON `{"decision": ..., "reason": ...}` i kod 0;
-- `exit1`: kod wyjścia 1 (błąd hooka; oczekiwane: nie blokuje);
-- `always`: odmawia przy każdym wywołaniu (do `CAP` razy), żeby sprawdzić wbudowany limit pętli.
+- `exit2`: exit code 2 and the reason on stderr;
+- `json-block` / `json-deny`: JSON `{"decision": ..., "reason": ...}` and code 0;
+- `exit1`: exit code 1 (hook error; expected: does not block);
+- `always`: refuses on every call (up to `CAP` times), to check the built-in loop limit.
 
-Wynik: czy powód dotarł do modelu (druga tura), ile razy wołano hook i jakie pola dostał.
-Copilot CLI nie działa z atrapą; jego zachowanie opisuje dokumentacja (docs/adapters.md).
+Result: whether the reason reached the model (a second turn), how many times the hook was called and which fields
+it got.
+Copilot CLI does not work with the mock; its behavior is described in the documentation (docs/adapters.md).
 
-    python3 scripts/hookprobe.py                       # wszystkie narzędzia i tryby
+    python3 scripts/hookprobe.py                       # all tools and modes
     python3 scripts/hookprobe.py --only codex --modes exit2,always
 """
 
@@ -25,16 +26,16 @@ import tempfile
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
-REASON = "CK-STOP-REASON: weryfikatory czerwone"
+REASON = "CK-STOP-REASON: verifiers red"
 CAP = 12
 MODES = ["exit2", "json-block", "json-deny", "exit1", "always"]
 EVENT = {"claude": (".claude/settings.local.json", "Stop", 10),
          "codex": (".codex/hooks.json", "Stop", 10),
-         "gemini": (".gemini/settings.json", "AfterAgent", 10000)}   # Gemini: limit czasu w milisekundach
+         "gemini": (".gemini/settings.json", "AfterAgent", 10000)}   # Gemini: time limit in milliseconds
 
 
 def hook(mode: str, log: Path) -> int:
-    """Tryb hooka: zapisuje wejście i odmawia zgodnie z trybem."""
+    """Hook mode: records the input and refuses according to the mode."""
     data = sys.stdin.read()
     n = len(log.read_text(encoding="utf-8").splitlines()) if log.exists() else 0
     with log.open("a", encoding="utf-8") as f:
@@ -68,7 +69,7 @@ def probe(tool: str, mode: str, base: Path) -> dict:
 
     mock = MockModel(script)
     try:
-        r = behavior.RUNNERS[tool](repo, env, mock, "zrób zadanie ck-scenario:stop")
+        r = behavior.RUNNERS[tool](repo, env, mock, "do the task ck-scenario:stop")
     finally:
         mock.close()
     calls = [json.loads(x) for x in log.read_text(encoding="utf-8").splitlines()] if log.exists() else []
@@ -87,10 +88,10 @@ def probe(tool: str, mode: str, base: Path) -> dict:
 
 
 def render(rows: list[dict]) -> str:
-    out = ["| narzędzie | tryb | blokuje | wywołania hooka | tury modelu | `stop_hook_active` (1., 2., 3.) |",
+    out = ["| tool | mode | blocks | hook calls | model turns | `stop_hook_active` (1st, 2nd, 3rd) |",
            "| --- | --- | --- | --- | --- | --- |"]
     for r in rows:
-        out.append(f"| {r['tool']} | {r['mode']} | {'tak' if r['blocked'] else 'nie'} | {r['hook_calls']} | "
+        out.append(f"| {r['tool']} | {r['mode']} | {'yes' if r['blocked'] else 'no'} | {r['hook_calls']} | "
                    f"{r['turns']} | {r['stop_hook_active']} |")
     return "\n".join(out)
 
@@ -106,7 +107,7 @@ def main(argv: list[str]) -> int:
     rows = []
     for tool in a.only.split(","):
         if not shutil.which(tool):
-            print(f"pomijam {tool}: brak CLI", file=sys.stderr)
+            print(f"skipping {tool}: no CLI", file=sys.stderr)
             continue
         for mode in a.modes.split(","):
             with tempfile.TemporaryDirectory(prefix=f"ck-hookprobe-{tool}-") as tmp:
@@ -114,7 +115,7 @@ def main(argv: list[str]) -> int:
     print(json.dumps(rows, ensure_ascii=False, indent=2) if a.json else render(rows))
     if rows:
         fields = {r["tool"]: r["fields"] for r in rows if r["mode"] == "exit2"}
-        print("\nPola wejścia (tryb exit2):", file=sys.stderr)
+        print("\nInput fields (mode exit2):", file=sys.stderr)
         for t, f in fields.items():
             print(f"- {t}: {', '.join(f)}", file=sys.stderr)
     return 0

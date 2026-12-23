@@ -1,6 +1,6 @@
-"""Przypadki brzegowe przeniesione z testów `tf` (wersja odniesienia 25.48.0), które sprawdziły się tam w prawdziwym
-użyciu: `tests/test_install_edges.py` (IE-*) i `tests/test_windows_paths.py`. Numer w nazwie testu wskazuje przypadek
-w `tf`; zachowanie jest dopasowane do ck (np. uszkodzony manifest ck odrzuca z instrukcją zamiast zgadywać)."""
+"""Edge cases taken over from the `tf` tests (reference version 25.48.0) that proved useful there in real
+use: `tests/test_install_edges.py` (IE-*) and `tests/test_windows_paths.py`. The number in a test name is the case
+in `tf`; the behavior is adapted to ck (e.g. ck refuses a damaged manifest with instructions instead of guessing)."""
 
 import json
 import re
@@ -32,11 +32,11 @@ class InstallEdgesTest(TempDirMixin, unittest.TestCase):
         self.assertEqual(r.returncode, 0, r.out)
         return r
 
-    def touch_managed(self, text="zmiana\n"):
+    def touch_managed(self, text="change\n"):
         (self.root / ".claude" / "commands" / "ck.md").write_text(text, encoding="utf-8")
 
-    # IE-1 i IE-9: manifest ucięty przez przerwaną aktualizację albo jego brak po przerwanej instalacji. ck odmawia
-    # z instrukcją, a po usunięciu manifestu `install` rozpoznaje swoje pliki po treści: `uninstall` nic nie zostawia.
+    # IE-1 and IE-9: a manifest cut off by an interrupted update, or missing after an interrupted install. ck refuses
+    # with instructions; without the manifest `install` recognizes its files by content: `uninstall` leaves nothing.
     def test_ie1_cut_off_manifest_is_refused_and_reinstall_recognises_own_files(self):
         self.ok(*INSTALL)
         m = self.root / MANIFEST
@@ -53,12 +53,12 @@ class InstallEdgesTest(TempDirMixin, unittest.TestCase):
     def test_ie9_interrupted_install_converges(self):
         self.ok(*INSTALL)
         (self.root / MANIFEST).unlink()
-        self.assertIn("bez zmian", self.ok(*INSTALL).out)
+        self.assertIn("no changes", self.ok(*INSTALL).out)
         self.ok("uninstall")
         self.assertEqual(leftovers(self.root), "")
 
     def test_ie9_committed_identical_file_is_still_the_teams(self):
-        """Rozpoznanie po treści dotyczy tylko plików poza gitem: plik zespołu w commicie zostaje (A3)."""
+        """Recognition by content covers only files outside git: a committed team file stays (A3)."""
         self.ok(*INSTALL)
         skill = ".claude/skills/ck-harness/SKILL.md"
         data = (self.root / skill).read_bytes()
@@ -66,7 +66,7 @@ class InstallEdgesTest(TempDirMixin, unittest.TestCase):
         (self.root / skill).parent.mkdir(parents=True)
         (self.root / skill).write_bytes(data)
         git(self.root, "add", "-A")
-        git(self.root, "commit", "-qm", "skill zespołu")
+        git(self.root, "commit", "-qm", "team skill")
         self.ok(*INSTALL)
         (self.root / MANIFEST).unlink()
         self.ok(*INSTALL)
@@ -74,98 +74,98 @@ class InstallEdgesTest(TempDirMixin, unittest.TestCase):
         self.assertEqual((self.root / skill).read_bytes(), data)
         self.assertEqual(leftovers(self.root), "")
 
-    # IE-1b: pusty manifest ({}) nie udaje instalacji bez plików.
+    # IE-1b: an empty manifest ({}) does not pass for an install without files.
     def test_ie1b_empty_manifest_is_refused(self):
         self.ok(*INSTALL)
         (self.root / MANIFEST).write_text("{}", encoding="utf-8")
         for cmd in (("update",), INSTALL):
             r = self.ck(*cmd)
             self.assertEqual(r.returncode, 1, r.out)
-            self.assertIn("niepełny", r.out)
+            self.assertIn("incomplete", r.out)
 
-    # IE-2: lock z konfliktem merge'a: komunikat mówi, co się stało i co zrobić, a `info` nie odsyła do `update`,
-    # który też odmówi.
+    # IE-2: a lock with a merge conflict: the message says what happened and what to do, and `info` does not point to
+    # `update`, which would refuse as well.
     def test_ie2_lock_with_merge_conflict(self):
         self.ok("install", "--yes", "--shared", "--adapter", "claude")
         lock = self.root / "adlc.lock.json"
-        lock.write_text("<<<<<<< HEAD\n" + lock.read_text(encoding="utf-8") + "=======\n{}\n>>>>>>> inna\n",
+        lock.write_text("<<<<<<< HEAD\n" + lock.read_text(encoding="utf-8") + "=======\n{}\n>>>>>>> other\n",
                         encoding="utf-8")
         for cmd in (("update",), ("info",)):
             r = self.ck(*cmd)
             self.assertNotEqual(r.returncode, 0)
-            self.assertIn("konflikt merge'a", r.out)
+            self.assertIn("merge conflict", r.out)
             self.assertIn("git checkout -- adlc.lock.json", r.out)
-            self.assertNotIn("uruchom ck update", r.out)
+            self.assertNotIn("run ck update", r.out)
 
-    # IE-3: plik tylko do odczytu (instalacja z udziału tylko do odczytu, ręczny chmod): `update --force` go zastępuje.
+    # IE-3: a read-only file (install from a read-only share, chmod by hand): `update --force` replaces it.
     def test_ie3_read_only_managed_file_is_replaced(self):
         self.ok(*INSTALL)
         p = self.root / ".claude" / "commands" / "ck.md"
         want = p.read_bytes()
-        p.write_text("moje\n", encoding="utf-8")
+        p.write_text("mine\n", encoding="utf-8")
         p.chmod(0o444)
         self.ok("update", "--force")
         self.assertEqual(p.read_bytes(), want)
         self.assertTrue(p.stat().st_mode & stat.S_IWUSR)
 
-    # IE-4: ścieżka ze spacjami i polskimi literami.
+    # IE-4: a path with spaces and Polish letters (deliberately non-ASCII).
     def test_ie4_path_with_spaces_and_polish_letters(self):
         root = make_repo(self.base / "Mój katalog", "aplikacja ąę")
         self.ok(*INSTALL, cwd=root)
-        self.assertIn("bez problemów", self.ok("info", cwd=root).out)
+        self.assertIn("no problems", self.ok("info", cwd=root).out)
         self.ok("uninstall", cwd=root)
         self.assertEqual(leftovers(root), "")
 
-    # IE-10: drugi rollback nie cofa dalej niż jest kopia i mówi, że kopii nie ma.
+    # IE-10: a second rollback does not go back further than the backup and says there is no backup.
     def test_ie10_second_rollback_without_backup_says_so(self):
         self.ok(*INSTALL)
         self.touch_managed()
         self.ok("update", "--force")
         self.ok("update", "--rollback")
-        self.assertEqual((self.root / ".claude/commands/ck.md").read_text(encoding="utf-8"), "zmiana\n")
+        self.assertEqual((self.root / ".claude/commands/ck.md").read_text(encoding="utf-8"), "change\n")
         r = self.ck("update", "--rollback")
         self.assertEqual(r.returncode, 1)
-        self.assertIn("brak kopii", r.out)
+        self.assertIn("no backup", r.out)
 
-    # IE-11: uszkodzona ostatnia kopia: odmowa bez zmian, zamiast cichego powrotu do starszej kopii.
+    # IE-11: the last backup is damaged: a refusal with no changes instead of silently going back to an older backup.
     def test_ie11_damaged_last_backup_is_refused(self):
         self.ok(*INSTALL)
         for i in range(2):
-            self.touch_managed(f"zmiana {i}\n")
+            self.touch_managed(f"change {i}\n")
             self.ok("update", "--force")
         newest = sorted((self.root / ".ck-adlc" / "backup").iterdir())[-1]
-        (newest / "backup.json").write_text("{zły", encoding="utf-8")
+        (newest / "backup.json").write_text("{bad", encoding="utf-8")
         before = (self.root / ".claude/commands/ck.md").read_bytes()
         r = self.ck("update", "--rollback")
         self.assertEqual(r.returncode, 1)
-        self.assertIn("uszkodzona", r.out)
+        self.assertIn("is damaged", r.out)
         self.assertIn(newest.name, r.out)
         self.assertEqual((self.root / ".claude/commands/ck.md").read_bytes(), before)
 
-    # IE-12: zabłąkany plik i obcy katalog w .ck-adlc/backup/ nie psują kopii ani rollbacku.
+    # IE-12: a stray file and a foreign directory in .ck-adlc/backup/ do not break the backup or the rollback.
     def test_ie12_stray_entries_in_backup_dir(self):
         self.ok(*INSTALL)
         backup = self.root / ".ck-adlc" / "backup"
         backup.mkdir(parents=True, exist_ok=True)
-        (backup / "notatka.txt").write_text("x", encoding="utf-8")
-        (backup / "stare").mkdir()
+        (backup / "note.txt").write_text("x", encoding="utf-8")
+        (backup / "old").mkdir()
         self.touch_managed()
         self.ok("update", "--force")
         self.ok("update", "--rollback")
         self.ok("uninstall")
 
-    # IE-15: ck w podkatalogu projektu działa na korzeniu repo i nie instaluje drugiej kopii w podkatalogu.
+    # IE-15: ck in a project subdirectory works on the repo root and does not install a second copy in the subdirectory.
     def test_ie15_subdirectory_uses_repo_root(self):
         sub = self.root / "src"
         sub.mkdir()
         self.ok(*INSTALL)
         line = next(ln for ln in self.ok("info", cwd=sub).out.splitlines() if ln.startswith("repo:"))
-        # porównanie po rozwinięciu: Windows podaje katalog tymczasowy w krótkiej formie 8.3 (RUNNER~1)
+        # compared after resolving: Windows gives the temp directory in the short 8.3 form (RUNNER~1)
         self.assertEqual(Path(line.split(":", 1)[1].strip()).resolve(), self.root.resolve())
         self.ok(*INSTALL, cwd=sub)
         self.assertEqual(list(sub.iterdir()), [])
 
-    # Ustawienia narzędzi bez zapisu stanu w manifeście: wpisy ck zdjęte, plik utworzony przez ck usunięty.
+    # Tool settings without state recorded in the manifest: ck entries taken out, a file created by ck removed.
     def test_tool_settings_recognised_without_manifest(self):
         settings = self.root / ".claude" / "settings.local.json"
         settings.parent.mkdir(parents=True)
@@ -177,44 +177,44 @@ class InstallEdgesTest(TempDirMixin, unittest.TestCase):
         self.assertEqual(json.loads(settings.read_text(encoding="utf-8")), {"permissions": {"allow": ["Bash(ls)"]}})
         self.assertFalse((self.root / ".codex" / "hooks.json").exists())
 
-    # test_install_update C-1..C-4: klon repo z instalacją zespołową (bez manifestu i plików ukrytych) instaluje te same
-    # adaptery, nie prosi o commit plików, które już są w gicie, a `uninstall` w klonie nie rusza plików zespołu.
+    # test_install_update C-1..C-4: a clone of a repo with a shared install (no manifest, no hidden files) installs
+    # the same adapters, does not ask to commit files that are in git; `uninstall` there leaves the team's files alone.
     def test_c1_team_clone_gets_the_same_tools(self):
         self.ok("install", "--yes", "--shared", "--adapter", "claude,codex")
         self.assertEqual(json.loads((self.root / "adlc.config.json").read_text(encoding="utf-8"))["adapters"],
                          ["claude", "codex"])
         git(self.root, "add", "-A")
         git(self.root, "commit", "-qm", "ck")
-        clone = self.base / "klon"
+        clone = self.base / "clone"
         subprocess.run(["git", "clone", "-q", str(self.root), str(clone)], check=True)
         r = self.ok("install", "--yes", cwd=clone)
-        self.assertIn("adaptery: claude, codex", r.out)
-        self.assertNotIn("dodaj do commita", r.out)
+        self.assertIn("adapters: claude, codex", r.out)
+        self.assertNotIn("Shared mode: add", r.out)
         self.assertTrue((clone / ".codex" / "hooks.json").is_file())
         self.assertEqual(status(clone), "")
         self.ok("uninstall", cwd=clone)
         self.assertEqual(leftovers(clone), "")
 
-    # test_install_update U-6: brakujący plik ck (usunięty, antywirus) `info` zgłasza, a `update` przywraca.
+    # test_install_update U-6: a missing ck file (deleted, antivirus) is reported by `info` and restored by `update`.
     def test_u6_missing_file_is_reported_and_restored(self):
         self.ok(*INSTALL)
         p = self.root / ".claude" / "commands" / "ck.md"
         p.unlink()
-        self.assertIn("brak: .claude/commands/ck.md", self.ck("info").out)
+        self.assertIn("missing: .claude/commands/ck.md", self.ck("info").out)
         self.ok("update")
         self.assertTrue(p.is_file())
 
-    # test_uninstall UN-11: `uninstall` bez instalacji kończy się kodem błędu i wyjaśnieniem.
+    # test_uninstall UN-11: `uninstall` without an install ends with an error code and an explanation.
     def test_un11_uninstall_without_install(self):
         r = self.ck("uninstall")
         self.assertEqual(r.returncode, 1)
-        self.assertIn("nie jest zainstalowany", r.out)
+        self.assertIn("is not installed", r.out)
 
 
     def test_crlf_checkout_with_autocrlf_stays_clean_after_shared_cycle(self):
-        """Windows: `core.autocrlf=true`, śledzony CLAUDE.md z CRLF w drzewie. Blok ck idzie w CRLF, a po
-        uninstall plik wraca bajt w bajt (regresja z pilotażu na nx-examples)."""
-        root = make_repo(self.base, "crlf", {"CLAUDE.md": "# zespół\n\nZasady.\n", ".claude/settings.json": "{}\n"})
+        """Windows: `core.autocrlf=true`, a tracked CLAUDE.md with CRLF in the tree. The ck block uses CRLF, and after
+        uninstall the file comes back byte for byte (a regression from the pilot on nx-examples)."""
+        root = make_repo(self.base, "crlf", {"CLAUDE.md": "# team\n\nRules.\n", ".claude/settings.json": "{}\n"})
         git(root, "config", "core.autocrlf", "true")
         (root / "CLAUDE.md").unlink()
         (root / ".claude" / "settings.json").unlink()
@@ -224,7 +224,7 @@ class InstallEdgesTest(TempDirMixin, unittest.TestCase):
         r = run_ck("install", "--shared", "--adapter", "claude,codex,gemini,copilot", "--yes", cwd=root, home=self.home)
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
         text = (root / "CLAUDE.md").read_bytes()
-        self.assertNotIn(b"\n", text.replace(b"\r\n", b""), "mieszane końce linii")
+        self.assertNotIn(b"\n", text.replace(b"\r\n", b""), "mixed line endings")
         r = run_ck("uninstall", cwd=root, home=self.home)
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
         self.assertEqual((root / "CLAUDE.md").read_bytes(), original)
@@ -232,8 +232,8 @@ class InstallEdgesTest(TempDirMixin, unittest.TestCase):
 
 
 class PortabilityTest(unittest.TestCase):
-    """`tf` test_windows_paths: ścieżki w postaci POSIX, zapis bajtów zamiast trybu tekstowego (CRLF na Windows),
-    brak sygnałów tylko z POSIX, linki symboliczne w testach przez `symlink_or_skip`."""
+    """`tf` test_windows_paths: paths in POSIX form, writing bytes instead of text mode (CRLF on Windows),
+    no POSIX-only signals, symbolic links in tests through `symlink_or_skip`."""
 
     def sources(self, folder):
         return {p: p.read_text(encoding="utf-8") for p in sorted((ROOT / folder).rglob("*.py"))
@@ -244,7 +244,7 @@ class PortabilityTest(unittest.TestCase):
         self.assertEqual([p.name for p, t in self.sources("src/ck").items() if bad.search(t)], [])
 
     def test_repo_files_are_written_as_bytes(self):
-        # Wyjątki: plik blokady w katalogu gita i pamięć podręczna wydań w ~/.ck-adlc (nie trafiają do repo).
+        # Exceptions: the lock file in the git directory and the release cache in ~/.ck-adlc (not in the repo).
         allowed = {"lifecycle.py": 1, "selfver.py": 1}
         text_writes = re.compile(r"\.write_text\(|open\([^)]*[\"']w[\"']|fdopen\([^)]*[\"']w[\"']")
         found = {p.name: len(text_writes.findall(t)) for p, t in self.sources("src/ck").items()}

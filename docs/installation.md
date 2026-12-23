@@ -1,9 +1,9 @@
-# Instalacja w 5 minut
+# Installation in 5 minutes
 
-Dla osoby, która chce używać ck-adlc w swoim repo. Potrzebny jest tylko `git` i jedno z narzędzi: Claude Code,
-Codex, Gemini CLI albo GitHub Copilot. Pythona nie trzeba instalować: skrypt robi to przez `uv`.
+For a person who wants to use ck-adlc in their repo. You only need `git` and one of the tools: Claude Code,
+Codex, Gemini CLI or GitHub Copilot. You do not need to install Python: the script does it through `uv`.
 
-## 1. Komenda `ck` (raz na komputer, ok. 1 min)
+## 1. The `ck` command (once per computer, about 1 min)
 
 Linux, macOS:
 
@@ -17,65 +17,65 @@ Windows (PowerShell):
 irm https://raw.githubusercontent.com/dbqm45/ck-adlc/main/install.ps1 | iex
 ```
 
-Sprawdzenie: `ck --version`. Gdy terminal nie widzi `ck`, otwórz nowe okno terminala (skrypt dopisał katalog
-narzędzi `uv` do `PATH`).
+Check: `ck --version`. If the terminal does not see `ck`, open a new terminal window (the script added the `uv` tool
+directory to `PATH`).
 
-## 2. Harness w repo (ok. 1 min)
+## 2. The harness in the repo (about 1 min)
 
-W katalogu repo projektu:
+In the project repo directory:
 
 ```bash
 ck install
 ```
 
-`ck` rozpozna narzędzia na komputerze i zapyta o tryb:
+`ck` detects the tools on the computer and asks about the mode:
 
-- **prywatnie**: pliki harnessu tylko u Ciebie (w `.git/info/exclude`), zespół niczego nie widzi;
-- **dla zespołu**: `adlc.config.json`, `adlc.lock.json` i blok w `AGENTS.md` idą do commita.
+- **private**: harness files only on your side (in `.git/info/exclude`), the team sees nothing;
+- **shared**: `adlc.config.json`, `adlc.lock.json` and the block in `AGENTS.md` go into a commit.
 
-Nie wiesz, co wybrać: zostań przy zaleceniu, które `ck` pokaże. Tryb zmienisz później (`ck install --shared`).
-Gdy organizacja ma swoją politykę, projekt wskazuje ją w `adlc.config.json` (`extends`); zrobi to osoba, która
-dostała adres polityki ([org-settings.md](org-settings.md)).
+If you do not know what to choose, stay with the recommendation `ck` shows. You can change the mode later (`ck install --shared`).
+When the organization has its own policy, the project points to it in `adlc.config.json` (`extends`); the person who
+got the policy address does this ([org-settings.md](org-settings.md)).
 
-## 3. Zaufanie w narzędziu (ok. 1 min)
+## 3. Trust in the tool (about 1 min)
 
-Narzędzia pomijają ustawienia projektu, w tym guardy `ck`, dopóki nie zaufasz folderowi.
+Tools ignore project settings, including the `ck` guards, until you trust the folder.
 
-| Narzędzie | Co zrobić przy pierwszym uruchomieniu w repo |
+| Tool | What to do on the first run in the repo |
 | --- | --- |
-| Claude Code | zaakceptuj okno zaufania |
-| Codex | zaakceptuj zaufanie, potem wpisz `/hooks` i zatwierdź hooki `ck guard` |
-| Gemini CLI | zaufaj folderowi (`/permissions`); agentów modułów zatwierdź w oknie przy starcie |
-| Copilot CLI | zaakceptuj pytanie o zaufanie przy starcie |
+| Claude Code | accept the trust dialog |
+| Codex | accept the trust question, then type `/hooks` and approve the `ck guard` hooks |
+| Gemini CLI | trust the folder (`/permissions`); approve module agents in the dialog at startup |
+| Copilot CLI | accept the trust question at startup |
 
-## 4. Sprawdzenie (ok. 30 s)
+## 4. Check (about 30 s)
 
 ```bash
 ck info
 ```
 
-Oczekiwane: przy każdym narzędziu `zaufane` i na końcu `✓ bez problemów`. Każdy problem ma w wyniku
-polecenie, które go naprawia.
+Expected: `trusted` next to each tool and `✓ no problems` at the end. Every problem comes with
+the command that fixes it.
 
-## 5. Pierwsza komenda (ok. 2 min)
+## 5. First command (about 2 min)
 
-W narzędziu uruchom `/ck:init` (w Codex `$ck:init`, w Copilocie `/ck-init`). Agent zbierze fakty o repo
-(`ck init --facts`), zaproponuje sekcję projektu w `AGENTS.md` (komendy, konwencje, pułapki) i zapisze ją
-dopiero po Twojej zgodzie.
+In the tool run `/ck:init` (in Codex `$ck:init`, in Copilot `/ck-init`). The agent gathers facts about the repo
+(`ck init --facts`), proposes a project section in `AGENTS.md` (commands, conventions, pitfalls) and saves it
+only after your consent.
 
-Dalej:
+Next:
 
-- `/ck`: rozmowa w harnessie i stan instalacji;
-- `/ck:module`: moduły, które można dodać (katalog organizacji);
-- `/ck:help`: komendy w tym narzędziu.
+- `/ck`: a conversation in the harness and the installation state;
+- `/ck:module`: modules you can add (the organization's catalog);
+- `/ck:help`: commands in this tool.
 
-## Gdy coś nie działa
+## When something does not work
 
-| Objaw | Co zrobić |
+| Symptom | What to do |
 | --- | --- |
-| `ck: command not found` | nowe okno terminala; dalej nie działa: uruchom skrypt z kroku 1 jeszcze raz |
-| `/ck:init` nie istnieje w narzędziu | nowa sesja narzędzia (komendy wczytuje się przy starcie); potem `ck info` |
-| guard nie blokuje (np. `cat .env` przechodzi) | brak zaufania folderowi albo, w Codex, niezatwierdzone `/hooks`; `ck info` to pokaże |
-| commit z sekretem zatrzymany | dobrze: usuń sekret z pliku; fałszywy alarm dopisz do `safety.secretAllow` ([security.md](security.md)) |
-| `ck info`: „jest nowsze wydanie ck-adlc” | `ck update --self` w repo: nowa wersja `ck` i odświeżone pliki harnessu. Z `ck` 0.1.0 uruchom skrypt z kroku 1 jeszcze raz (0.1.0 nie umie przejść na nowszy tag) |
-| chcesz wszystko cofnąć | `ck uninstall`: `git status` wraca do stanu sprzed instalacji |
+| `ck: command not found` | a new terminal window; if it still does not work: run the script from step 1 again |
+| `/ck:init` does not exist in the tool | a new tool session (commands are loaded at startup); then `ck info` |
+| the guard does not block (e.g. `cat .env` passes) | the folder is not trusted or, in Codex, `/hooks` not approved; `ck info` will show it |
+| a commit with a secret was stopped | good: remove the secret from the file; add a false positive to `safety.secretAllow` ([security.md](security.md)) |
+| `ck info`: "a newer ck-adlc release is available" | `ck update --self` in the repo: a new version of `ck` and refreshed harness files. From `ck` 0.1.0 run the script from step 1 again (0.1.0 cannot move to a newer tag) |
+| you want to undo everything | `ck uninstall`: `git status` returns to the state before the installation |

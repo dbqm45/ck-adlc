@@ -1,9 +1,9 @@
-"""Migracje między wersjami rdzenia (zmiany nazw plików, kluczy ustawień), uruchamiane przez `ck update`.
+"""Migrations between core versions (renamed files and settings keys), run by `ck update`.
 
-Wzór z `tf` `core/factory/migrations.py`. Każda migracja to (wersja, opis, funkcja(root, dry) -> list[str]);
-działa, gdy wersja z manifestu < wersja migracji <= wersja `ck`. Funkcja musi być idempotentna i zmieniać tylko
-pliki, które `ck update` kopiuje przed migracjami (pliki z manifestu, `AGENTS.md`, `adlc.config.json`,
-`adlc.lock.json`, `.ck-adlc/me.json`); inaczej `ck update --rollback` ich nie cofnie.
+Modelled on `tf` `core/factory/migrations.py`. Each migration is (version, description, function(root, dry) ->
+list[str]); it runs when manifest version < migration version <= `ck` version. The function must be idempotent and
+change only files that `ck update` backs up before migrations (files from the manifest, `AGENTS.md`,
+`adlc.config.json`, `adlc.lock.json`, `.ck-adlc/me.json`); otherwise `ck update --rollback` will not undo them.
 """
 
 from __future__ import annotations
@@ -18,8 +18,8 @@ MIGRATIONS: list[Migration] = []
 
 
 def vtuple(v: str) -> tuple[int, ...]:
-    """Liczbowa część wersji: `0.2.0`, `0.2.0-rc.1` (SemVer) i `0.2.0rc1`, `0.2.0.dev1` (PEP 440) → (0, 2, 0).
-    Wydanie wstępne porównuje się jak wydanie, więc migracje do 0.2.0 działają już w 0.2.0rc1."""
+    """Numeric part of a version: `0.2.0`, `0.2.0-rc.1` (SemVer) and `0.2.0rc1`, `0.2.0.dev1` (PEP 440) → (0, 2, 0).
+    A pre-release compares like the release, so migrations to 0.2.0 already run in 0.2.0rc1."""
     m = re.match(r"\s*v?(\d+(?:\.\d+)*)", v or "")
     return tuple(int(x) for x in m.group(1).split(".")) if m else (0,)
 
@@ -34,6 +34,6 @@ def run(root: Path, from_version: str, to_version: str, dry: bool,
         registry: list[Migration] | None = None) -> list[str]:
     out = []
     for version, desc, fn in pending(from_version, to_version, registry):
-        out.append(f"migracja {version}: {desc}")
+        out.append(f"migration {version}: {desc}")
         out += [f"  {line}" for line in fn(root, dry)]
     return out

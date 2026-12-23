@@ -1,53 +1,53 @@
-# ADR-0015: Ścieżka feature: jedna bramka spec+plan, zatwierdzenie poza sesją agenta, nowa sesja na granicy faz
+# ADR-0015: Feature path: one spec+plan gate, approval outside the agent session, a new session at the phase boundary
 
-Stan: przyjęte, 22 gru 2026. Podstawa: [plan-dzialania.md](../plan-dzialania.md) (Etap 4, zadania 4.1–4.5), raport
+Status: accepted, 22 Dec 2026. Basis: [plan-dzialania.md](../plan-dzialania.md) (Stage 4, tasks 4.1–4.5), the report
 (R4, R8, R10, R11).
 
-## Kontekst
+## Context
 
-Router (`/ck:work`) kieruje do planu wszystko, co jest większe niż szybka zmiana, dotyka ścieżek ryzyka albo
-zależności, oraz błędy bez wyroczni. Do Etapu 4 „plan” był tylko tekstem w odpowiedzi agenta: nic nie pilnowało,
-że implementacja czeka na zgodę człowieka, ani że plan zgadza się z regułami domeny (lekcja LOOP-011 z `tf`:
-specyfikacja sprzeczna z dokumentem domeny przeszła wszystkie bramki, bo każda sprawdzała tylko zgodność kodu ze
-specyfikacją).
+The router (`/ck:work`) sends to a plan everything that is larger than a quick change, touches risk paths or
+dependencies, and bugs without an oracle. Until Stage 4 the "plan" was only text in the agent's answer: nothing made sure
+that the implementation waits for human consent, or that the plan agrees with the domain rules (lesson LOOP-011 from `tf`:
+a specification that conflicted with a domain document passed all the gates, because each of them checked only that the code matches the
+specification).
 
-Spec-driven development w narzędziach (Kiro, spec-kit, BMAD) ma kilka bramek i kilka dokumentów. Raport (R4)
-zalecał jedną bramkę spec+plan: każda kolejna bramka to koszt człowieka, a dowody na zysk z wielu bramek są słabe.
+Spec-driven development in the tools (Kiro, spec-kit, BMAD) has several gates and several documents. The report (R4)
+recommended one spec+plan gate: every further gate costs human time, and the evidence for a gain from many gates is weak.
 
-## Decyzja
+## Decision
 
-1. **Jeden plik specyfikacji na zadanie** w `paths.dir` (domyślnie `docs/ck/tasks/`, do commita): Intent
-   (Problem, Outcome, Affected, Constraints, Open questions), Wymagania z kryteriami akceptacji, Unchanged, Plan.
-   Ten plik jest „SPEC.md” z planu działania: nazwa zawiera datę i tytuł, żeby zadania się nie nadpisywały.
-2. **Unchanged z odwołaniami.** Każda reguła Unchanged ma odwołanie do pliku w repo (kod albo dokument domeny);
-   gdy repo ma dokumenty domeny (`ck init --facts` → `domain`, ustawienie `paths.domainDocs`), specyfikacja musi
-   się do któregoś odwołać. To sprawdza skrypt (`spec-check`), bez modelu.
-3. **Recenzja specyfikacji świeżym agentem** (`ck-paths-spec-reviewer`, tylko odczyt) z werdyktem `ok` albo
-   `conflict`. Sprzeczności znaczeniowej nie da się wykryć deterministycznie; recenzent ją wskazuje, a człowiek
-   rozstrzyga. `conflict` przekazuje sprawę człowiekowi i blokuje zatwierdzenie bez `--despite-conflict`.
-4. **Zatwierdza człowiek, poza sesją agenta**: `paths.py approve` w jego terminalu. Hook `pre-tool` odrzuca
-   wywołanie `approve` przez agenta. Zatwierdzenie dotyczy skrótu treści specyfikacji; zmiana po zatwierdzeniu je
-   unieważnia. Do zatwierdzenia hook odrzuca zapis poza plikiem specyfikacji, a koniec tury z takimi zmianami jest
-   blokowany.
-5. **Nowa sesja na granicy faz** (R8): `paths.py handoff` zapisuje plik przekazania obok specyfikacji (faza,
-   stan, zmienione pliki, notatka, polecenie startu następnej sesji). Gdy narzędzie podaje zapis sesji
-   (`transcript` w wejściu hooka), koniec tury raz proponuje zamknięcie fazy po przekroczeniu `paths.phase.warn`
-   (domyślnie 80 tys. tokenów; Claude: ostatnie `usage`, Codex: `last_token_usage`, inne: rozmiar zapisu / 4).
-6. **Effort per ścieżka i faza** (R10), ustawiany przy starcie sesji, nigdy w jej trakcie: `paths.effort`
-   (domyślnie quick low, bug medium, feature.spec high, feature.impl medium, review medium; nigdy max domyślnie).
-   Rdzeń tłumaczy poziom na flagę narzędzia (`adapters.session_hint`): Claude Code `--effort`, Codex
-   `-c model_reasoning_effort=…`. Gemini CLI i Copilot nie mają flagi; podpowiedź mówi wtedy tylko o modelu.
-7. **SAST** (R11) w `module-gates`: zmiana w `gates.sast.paths` (auth, wejście, logi) uruchamia weryfikator `sast`
-   z `gates.verify.commands`; bez komendy sprawa idzie raz do człowieka. Narzędzie wybiera projekt.
+1. **One specification file per task** in `paths.dir` (`docs/ck/tasks/` by default, to be committed): Intent
+   (Problem, Outcome, Affected, Constraints, Open questions), Requirements with acceptance criteria, Unchanged, Plan.
+   This file is the "SPEC.md" of the action plan: the name contains the date and the title so that tasks do not overwrite each other.
+2. **Unchanged with references.** Every Unchanged rule has a reference to a file in the repo (code or a domain document);
+   when the repo has domain documents (`ck init --facts` → `domain`, the `paths.domainDocs` setting), the specification must
+   refer to at least one of them. This is checked by a script (`spec-check`), without a model.
+3. **Spec review by a fresh agent** (`ck-paths-spec-reviewer`, read-only) with the verdict `ok` or
+   `conflict`. A conflict of meaning cannot be detected deterministically; the reviewer points it out and the human
+   decides. `conflict` refers the matter to the human and blocks approval without `--despite-conflict`.
+4. **Approved by the human, outside the agent session**: `paths.py approve` in their own terminal. The `pre-tool` hook rejects
+   an `approve` call made by the agent. The approval covers the hash of the specification content; a change after the approval
+   invalidates it. Until the approval the hook rejects writes outside the specification file, and an end of turn with such changes is
+   blocked.
+5. **A new session at the phase boundary** (R8): `paths.py handoff` writes a handoff file next to the specification (phase,
+   state, changed files, note, command that starts the next session). When the tool provides the session transcript
+   (`transcript` in the hook input), the end of turn proposes once to close the phase after `paths.phase.warn` is exceeded
+   (80k tokens by default; Claude: the last `usage`, Codex: `last_token_usage`, others: transcript size / 4).
+6. **Effort per path and phase** (R10), set when the session starts, never during it: `paths.effort`
+   (by default quick low, bug medium, feature.spec high, feature.impl medium, review medium; never max by default).
+   The core translates the level to the tool's flag (`adapters.session_hint`): Claude Code `--effort`, Codex
+   `-c model_reasoning_effort=…`. Gemini CLI and Copilot have no flag; the hint then mentions only the model.
+7. **SAST** (R11) in `module-gates`: a change in `gates.sast.paths` (auth, input, logs) runs the `sast` verifier
+   from `gates.verify.commands`; without a command the matter goes to the human once. The project chooses the tool.
 
-## Konsekwencje
+## Consequences
 
-- Blokada `approve` jest wzorcem na poleceniu powłoki, więc da się ją obejść (np. zapisem stanu w `.git/ck-adlc/`).
-  Chroni przed pomyłką i skrótem, nie przed agentem, który celowo omija zasady; wpis zatwierdzenia z nazwą osoby
-  i skrótem trafia do pliku specyfikacji, więc obejście widać w przeglądzie.
-- Spec-check nie rozumie treści: sprawdza kompletność, odwołania i obecność dokumentów domeny. Sprzeczność
-  znaczeniową łapie recenzent (pomiar P2 ma przypadek „specyfikacja sprzeczna z domeną”).
-- Ostrzeżenie o kontekście dla Gemini i Copilot jest zgrubne (zawyża), dopóki narzędzia nie podają liczby tokenów.
-- Ścieżka feature jest w `module-paths` 0.2.0, SAST w `module-gates` 0.2.0; rdzeń 0.8.0 dodaje tylko `transcript`
-  w wejściu hooków, dokumenty domeny w faktach i podpowiedź effortu. Moduły działają też z rdzeniem 0.7.0, bez
-  tych trzech rzeczy.
+- The `approve` block is a pattern on the shell command, so it can be bypassed (e.g. by writing the state in `.git/ck-adlc/`).
+  It protects against a mistake and a shortcut, not against an agent that deliberately evades the rules; the approval entry with the person's name
+  and the hash goes into the specification file, so a bypass is visible in the review.
+- Spec-check does not understand the content: it checks completeness, references and the presence of domain documents. A conflict of
+  meaning is caught by the reviewer (measurement P2 has the case "specification in conflict with the domain").
+- The context warning for Gemini and Copilot is rough (it overestimates) until the tools provide a token count.
+- The feature path is in `module-paths` 0.2.0, SAST in `module-gates` 0.2.0; core 0.8.0 adds only `transcript`
+  in the hook input, domain documents in the facts and the effort hint. The modules also work with core 0.7.0, without
+  these three things.

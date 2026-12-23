@@ -1,5 +1,5 @@
-"""Warstwa organizacji (ADR-0006, krok 1): `extends` w adlc.config.json wskazuje plik polityki w repo
-z sekcjami `defaults` (zalecenia) i `enforced` (granice dla projektu i osoby)."""
+"""Organization layer (ADR-0006, step 1): `extends` in adlc.config.json points to a policy file in the repo
+with the sections `defaults` (recommendations) and `enforced` (limits for the project and the person)."""
 
 import json
 import unittest
@@ -10,7 +10,7 @@ from ck import config
 
 POLICY = {
     "name": "Circle K",
-    "defaults": {"language": "en", "models": {"allowed": ["claude-*", "gpt-*"]}},
+    "defaults": {"language": "fr", "models": {"allowed": ["claude-*", "gpt-*"]}},
     "enforced": {
         "models": {"allowed": ["claude-*", "gemini-*"], "tiers": {"claude": {"deep": "opus"}}},
         "modules": {"sources": ["git:github.com/circlek-global/*"], "required": ["module-security"]},
@@ -41,10 +41,10 @@ class OrgLayerTest(TempDirMixin, unittest.TestCase):
         self.project()
         r = config.load(self.root)
         self.assertEqual([lay.name for lay in r.layers],
-                         ["rdzeń", "organizacja", "organizacja (wymuszone)", "projekt", "osoba", "osoba (repo)"])
+                         ["core", "organization", "organization (enforced)", "project", "person", "person (repo)"])
         self.assertEqual(r.org, {"extends": "./policy/org.json", "path": "policy/org.json", "name": "Circle K",
                                  "source": "repo"})
-        self.assertEqual((r.value("language"), r.entries["language"].source), ("en", "organizacja"))
+        self.assertEqual((r.value("language"), r.entries["language"].source), ("fr", "organization"))
         self.assertFalse(r.entries["language"].enforced)
         self.assertTrue(r.entries["models.allowed"].enforced)
         self.assertEqual(r.issues, [])
@@ -53,7 +53,7 @@ class OrgLayerTest(TempDirMixin, unittest.TestCase):
         self.project(language="pl")
         write(self.home / "config.json", {"language": "de"})
         r = config.load(self.root)
-        self.assertEqual((r.value("language"), r.entries["language"].source), ("de", "osoba"))
+        self.assertEqual((r.value("language"), r.entries["language"].source), ("de", "person"))
         self.assertEqual(r.issues, [])
 
     def test_enforced_lists_only_narrow_and_violation_is_a_problem(self):
@@ -61,13 +61,13 @@ class OrgLayerTest(TempDirMixin, unittest.TestCase):
         r = config.load(self.root)
         self.assertEqual(r.value("models.allowed"), ["claude-*"])
         issue = next(i for i in r.issues if i.key == "models.allowed")
-        self.assertEqual((issue.layer, issue.kind, issue.problem), ("projekt", "enforced", True))
+        self.assertEqual((issue.layer, issue.kind, issue.problem), ("project", "enforced", True))
 
     def test_guard_minimum_applies_to_project_too(self):
         self.project(safety={"guards": {"bash": "allow"}})
         r = config.load(self.root)
         self.assertEqual(r.value("safety.guards.bash"), "ask")
-        self.assertIn(("safety.guards.bash", "projekt", "enforced"), self.kinds(r))
+        self.assertIn(("safety.guards.bash", "project", "enforced"), self.kinds(r))
         self.project(safety={"guards": {"bash": "deny"}})
         self.assertEqual(config.load(self.root).value("safety.guards.bash"), "deny")
 
@@ -84,23 +84,24 @@ class OrgLayerTest(TempDirMixin, unittest.TestCase):
         self.assertEqual(r.value("skills.nameOnlyPrefixes"), ["ck-internal-"])
         self.assertEqual(r.value("models.tiers"), {"claude": {"deep": "opus", "fast": "haiku"}})
         k = self.kinds(r)
-        self.assertIn(("skills.nameOnlyPrefixes", "projekt", "enforced"), k)
-        self.assertIn(("skills.nameOnlyPrefixes", "osoba", "enforced"), k)
-        self.assertIn(("models.tiers.claude.deep", "projekt", "enforced"), k)
+        self.assertIn(("skills.nameOnlyPrefixes", "project", "enforced"), k)
+        self.assertIn(("skills.nameOnlyPrefixes", "person", "enforced"), k)
+        self.assertIn(("models.tiers.claude.deep", "project", "enforced"), k)
 
     def test_org_cannot_touch_fixed_or_use_locked(self):
         write(self.root / "policy" / "org.json", {"enforced": {"safety": {"secretScan": False}, "locked": ["x"]},
                                                  "extra": 1})
         self.project()
         k = self.kinds(config.load(self.root))
-        self.assertIn(("safety.secretScan", "organizacja (wymuszone)", "fixed"), k)
-        self.assertIn(("locked", "organizacja (wymuszone)", "org"), k)
-        self.assertIn(("extra", "organizacja", "unknown"), k)
+        self.assertIn(("safety.secretScan", "organization (enforced)", "fixed"), k)
+        self.assertIn(("locked", "organization (enforced)", "org"), k)
+        self.assertIn(("extra", "organization", "unknown"), k)
 
     def test_bad_extends_is_a_problem(self):
-        for ref, word in (("./brak.json", "brak pliku"), ("../poza.json", "poza repozytorium"),
-                          ("github:org/repo/org.json@v1", "ck update"), ("github:org/repo", "niepoprawne"),
-                          ("https://x/org.json", "nieobsługiwane"), (5, "oczekiwana ścieżka")):
+        for ref, word in (("./missing.json", "no organization policy file"),
+                          ("../outside.json", "outside the repository"),
+                          ("github:org/repo/org.json@v1", "ck update"), ("github:org/repo", "invalid"),
+                          ("https://x/org.json", "not supported"), (5, "expected a path")):
             with self.subTest(ref=ref):
                 write(self.root / "adlc.config.json", {"extends": ref})
                 r = config.load(self.root)
@@ -110,15 +111,15 @@ class OrgLayerTest(TempDirMixin, unittest.TestCase):
 
     def test_extends_only_in_project(self):
         write(self.home / "config.json", {"extends": "./policy/org.json"})
-        self.assertIn(("extends", "osoba", "unknown"), self.kinds(config.load(self.root)))
+        self.assertIn(("extends", "person", "unknown"), self.kinds(config.load(self.root)))
 
     def test_set_explains_org_refusals(self):
         self.project()
         cases = [
-            ("models.allowed", "gpt-4o", config.PROJECT, "zwężać"),
-            ("safety.guards.bash", "allow", config.PROJECT, "minimum organizacji"),
-            ("skills.nameOnlyPrefixes", "a-", config.PROJECT, "organizację"),
-            ("models.tiers", '{"claude": {"deep": "haiku"}}', config.PERSON, "organizację"),
+            ("models.allowed", "gpt-4o", config.PROJECT, "narrowed"),
+            ("safety.guards.bash", "allow", config.PROJECT, "organization minimum"),
+            ("skills.nameOnlyPrefixes", "a-", config.PROJECT, "by the organization"),
+            ("models.tiers", '{"claude": {"deep": "haiku"}}', config.PERSON, "by the organization"),
         ]
         for key, raw, layer, word in cases:
             with self.subTest(key=key):
@@ -135,13 +136,13 @@ class OrgLayerTest(TempDirMixin, unittest.TestCase):
         self.assertEqual(r.returncode, 1)
         self.assertEqual(data["config"]["org"]["name"], "Circle K")
         self.assertIn("models.allowed", data["config"]["enforced"])
-        self.assertTrue(any("organizac" in p for p in data["problems"]))
+        self.assertTrue(any("organization" in p for p in data["problems"]))
         r = self.ck(self.root, "config")
-        self.assertIn("# organizacja: ./policy/org.json (Circle K)", r.stdout)
+        self.assertIn("# organization: ./policy/org.json (Circle K)", r.stdout)
         self.assertIn("[enforced", r.stdout)
         keys = json.loads(self.ck(self.root, "config", "--json").stdout)["keys"]
         self.assertTrue(keys["models.allowed"]["enforced"])
-        self.assertEqual(keys["language"]["source"], "organizacja")
+        self.assertEqual(keys["language"]["source"], "organization")
 
 
 if __name__ == "__main__":

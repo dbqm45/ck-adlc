@@ -1,23 +1,23 @@
-"""`ck hook <event>`: uruchamia hooki modułów (ADR-0011) i tłumaczy wynik na format narzędzia.
+"""`ck hook <event>`: runs module hooks (ADR-0011) and translates the result to the tool's format.
 
-Narzędzie woła jeden wpis na zdarzenie (`ck hook stop --host codex`). `ck hook`:
+The tool calls one entry per event (`ck hook stop --host codex`). `ck hook`:
 
-1. czyta wejście narzędzia i robi z niego wejście neutralne (`event`, `session_id`, `cwd`, `root`, `tool`,
+1. reads the tool's input and turns it into neutral input (`event`, `session_id`, `cwd`, `root`, `tool`,
    `paths`, `contents`, `command`, `last_message`, `attempt`, `transcript`);
-2. bierze listę hooków z manifestu instalacji (`.ck-adlc/manifest.json`, klucz `hooks`) w kolejności modułów
-   i sprawdza sumę każdego skryptu; skrypt zmieniony po instalacji to blokada;
-3. uruchamia skrypty po kolei tym samym interpreterem; pierwsza blokada wygrywa; skrypt dostaje też
-   `settings` (ustawienia swojego modułu po scaleniu warstw), a przy `stop` `commands` (komendy projektu
-   wykryte jak w `ck init --facts`);
-4. odpowiada: `stop` przez JSON `{"decision": "block", "reason": …}` (jedyna forma, która blokuje w Claude,
-   Codex, Gemini i Copilot), `pre-tool` przez kod 2 i powód na stderr (jak `ck guard`).
+2. takes the hook list from the installation manifest (`.ck-adlc/manifest.json`, key `hooks`) in module order
+   and checks the checksum of every script; a script changed after installation is a block;
+3. runs the scripts one by one with the same interpreter; the first block wins; the script also gets
+   `settings` (its module's settings after merging the layers), and at `stop` `commands` (project commands
+   detected as in `ck init --facts`);
+4. replies: `stop` with JSON `{"decision": "block", "reason": …}` (the only form that blocks in Claude,
+   Codex, Gemini and Copilot), `pre-tool` with code 2 and the reason on stderr (like `ck guard`).
 
-Limit rund: narzędzia podają tylko `stop_hook_active`, więc kolejne blokady liczy `ck` w pliku stanu w katalogu
-gita (`ck-adlc/hooks/<sesja>.json`). Po `hooks.maxAttempts` blokadach ostatnia blokada każe zakończyć turę
-raportem dla człowieka, a następne zakończenie przechodzi. Codex i Gemini nie mają własnego limitu.
+Round limit: the tools only give `stop_hook_active`, so `ck` counts consecutive blocks in a state file in the git
+directory (`ck-adlc/hooks/<session>.json`). After `hooks.maxAttempts` blocks the last block tells the agent to end
+the turn with a report for the human, and the next end of turn passes. Codex and Gemini have no limit of their own.
 
-Błąd skryptu albo `ck hook` blokuje (jak guard). Wyjątek: przy `stop` w ponownej próbie błąd przepuszcza,
-żeby uszkodzony hook nie zapętlił sesji.
+An error in a script or in `ck hook` blocks (like the guard). Exception: at `stop`, on a repeated attempt, an error
+passes, so that a damaged hook does not loop the session.
 """
 
 from __future__ import annotations
@@ -40,7 +40,7 @@ ENV_KEEP = {"PATH", "HOME", "USERPROFILE", "SYSTEMROOT", "SYSTEMDRIVE", "WINDIR"
             "LOCALAPPDATA"}
 SESSION_RE = re.compile(r"[^A-Za-z0-9_.-]")
 
-# Zdarzenia i dopasowania narzędzi dla każdego adaptera (docs/adapters.md, „Hooki zakończenia tury”).
+# Events and tool matchers for each adapter (docs/adapters.md, "End-of-turn hooks").
 STOP_EVENT = {"claude": "Stop", "codex": "Stop", "gemini": "AfterAgent", "copilot": "agentStop"}
 PRE_EVENT = {"claude": "PreToolUse", "codex": "PreToolUse", "gemini": "BeforeTool", "copilot": "preToolUse"}
 MATCHERS = {
@@ -51,7 +51,7 @@ MATCHERS = {
     "copilot": {"shell": "bash|powershell", "write": "create|edit|apply_patch|str_replace_editor",
                 "read": "view|grep|glob"},
 }
-MS = {"gemini": 1000}                  # Gemini liczy limit czasu hooka w milisekundach
+MS = {"gemini": 1000}                  # Gemini counts the hook timeout in milliseconds
 
 
 def matcher(adapter: str, kinds: set[str]) -> str | None:
@@ -63,7 +63,7 @@ def matcher(adapter: str, kinds: set[str]) -> str | None:
 
 
 def missing_kinds(adapter: str, kinds: set[str]) -> list[str]:
-    """Rodzaje narzędzi, których adapter nie umie dopasować (np. Codex czyta pliki przez powłokę)."""
+    """Tool kinds the adapter cannot match (e.g. Codex reads files through the shell)."""
     return [k for k in KINDS if k in kinds and k not in MATCHERS[adapter]]
 
 
@@ -75,11 +75,11 @@ def command(event: str, adapter: str) -> str:
     return f"ck hook {event} --host {adapter}"
 
 
-# ---------------------------------------------------------------- wejście
+# ---------------------------------------------------------------- input
 
 
 def neutral(event: str, data: dict, host: str) -> dict:
-    """Wejście narzędzia → wejście neutralne dla skryptów modułów."""
+    """Tool input → neutral input for module scripts."""
     from ck import guard
 
     cwd = data.get("cwd") if isinstance(data.get("cwd"), str) else os.getcwd()
@@ -87,7 +87,7 @@ def neutral(event: str, data: dict, host: str) -> dict:
            "session_id": str(data.get("session_id") or data.get("sessionId") or ""),
            "stop_active": bool(data.get("stop_hook_active") or data.get("stopHookActive"))}
     tr = data.get("transcript_path") or data.get("transcriptPath")
-    out["transcript"] = tr if isinstance(tr, str) else ""      # zapis sesji, gdy narzędzie go podaje
+    out["transcript"] = tr if isinstance(tr, str) else ""      # session transcript, when the tool gives it
     if event == "stop":
         msg = data.get("last_assistant_message") or data.get("prompt_response") or ""
         out["last_message"] = msg if isinstance(msg, str) else ""
@@ -96,19 +96,19 @@ def neutral(event: str, data: dict, host: str) -> dict:
         out["tool"] = {"bash": "shell"}.get(ev.kind, ev.kind)
         out["tool_name"] = ev.tool
         out["command"] = ev.command
-        # powłoka: pliki, do których polecenie pisze (jak widzi je guard); zapis: treść dla każdej ścieżki
+        # shell: files the command writes to (as the guard sees them); write: the content for each path
         out["paths"] = guard.write_targets(ev.command) if ev.kind == "bash" else ev.paths
         out["contents"] = [[p, t] for p, t in ev.contents]
     return out
 
 
-# ---------------------------------------------------------------- stan rund
+# ---------------------------------------------------------------- round state
 
 
 def _state_path(root: Path, session: str) -> Path:
     from ck import repo
 
-    name = SESSION_RE.sub("_", session)[:120] or "brak-sesji"
+    name = SESSION_RE.sub("_", session)[:120] or "no-session"
     return repo.git_path(root, "ck-adlc/hooks") / f"{name}.json"
 
 
@@ -132,7 +132,7 @@ LOG_MAX = 5 * 1024 * 1024
 
 
 def _labels(trace: list) -> dict:
-    """Etykiety z odpowiedzi modułów (np. ścieżka zadania z module-paths), scalone w kolejności."""
+    """Labels from module replies (e.g. the task path from module-paths), merged in order."""
     out: dict = {}
     for t in trace:
         out.update(t.get("labels") or {})
@@ -146,9 +146,9 @@ def log_path(root: Path) -> Path:
 
 
 def _log(root: Path, record: dict) -> None:
-    """Dziennik hooków: każde zakończenie tury, blokady przed narzędziem i zdarzenia modułów (telemetria lokalna,
-    Etap 5, nic nie jest wysyłane); błąd zapisu niczego nie zmienia. Po 5 MB dziennik przechodzi do
-    `log.1.jsonl` (jeden poprzedni zostaje)."""
+    """Hook log: every end of turn, blocks before a tool and module events (local telemetry,
+    Stage 5, nothing is sent); a write error changes nothing. After 5 MB the log moves to
+    `log.1.jsonl` (one previous log is kept)."""
     try:
         path = log_path(root)
         path.parent.mkdir(parents=True, exist_ok=True)
@@ -165,11 +165,11 @@ def max_attempts(root: Path) -> int:
         from ck import config
 
         return int(config.load(root).value("hooks.maxAttempts"))
-    except Exception:            # noqa: BLE001 - uszkodzone ustawienia: najostrzejsza sensowna wartość
+    except Exception:            # noqa: BLE001 - damaged settings: the strictest sensible value
         return 1
 
 
-# ---------------------------------------------------------------- uruchamianie
+# ---------------------------------------------------------------- running
 
 
 def entries(root: Path, event: str) -> list[dict]:
@@ -182,12 +182,12 @@ def entries(root: Path, event: str) -> list[dict]:
 
 
 def module_settings(root: Path) -> dict[str, dict]:
-    """Ustawienia modułów po scaleniu warstw: {moduł: {klucz bez przestrzeni: wartość}}."""
+    """Module settings after merging the layers: {module: {key without the namespace: value}}."""
     from ck import config
 
     try:
         resolved = config.load(root)
-    except Exception:            # noqa: BLE001 - uszkodzone ustawienia: moduł dostaje swoje wartości domyślne
+    except Exception:            # noqa: BLE001 - damaged settings: the module gets its default values
         return {}
     out: dict[str, dict] = {}
     for key, entry in resolved.entries.items():
@@ -199,9 +199,9 @@ def module_settings(root: Path) -> dict[str, dict]:
 
 
 def _env(entry: dict) -> dict:
-    """Środowisko skryptu modułu: krótka lista zmiennych i `permissions.env` modułu. `"*"` to całe środowisko
-    narzędzia (np. weryfikatory module-gates uruchamiają testy projektu, które potrzebują JAVA_HOME,
-    VIRTUAL_ENV czy DATABASE_URL); audyt pokazuje to przy instalacji."""
+    """Environment of a module script: a short list of variables and the module's `permissions.env`. `"*"` is the tool's
+    whole environment (e.g. module-gates verifiers run the project's tests, which need JAVA_HOME,
+    VIRTUAL_ENV or DATABASE_URL); the audit shows this at installation."""
     wanted = {k for k in entry.get("env") or [] if isinstance(k, str)}
     keep = ENV_KEEP | wanted
     env = {k: v for k, v in os.environ.items() if "*" in wanted or k in keep or k.startswith("CK_")}
@@ -210,18 +210,18 @@ def _env(entry: dict) -> dict:
 
 
 def run_one(root: Path, entry: dict, payload: dict) -> dict:
-    """Jeden skrypt modułu. Zwraca {"block": bool, "reason": str, "escalate": bool, "error": bool}."""
+    """One module script. Returns {"block": bool, "reason": str, "escalate": bool, "error": bool}."""
     module = entry.get("module", "?")
     rel = str(entry.get("run") or "")
     script = root / rel
     try:
         data = script.read_bytes()
     except OSError:
-        return {"block": True, "error": True, "reason": f"{module}: brak skryptu hooka {rel} (uruchom ck update)"}
+        return {"block": True, "error": True, "reason": f"{module}: hook script {rel} missing (run ck update)"}
     if hashlib.sha256(data).hexdigest() != entry.get("sha256"):
         return {"block": True, "error": True,
-                "reason": f"{module}: skrypt hooka {rel} zmieniony po instalacji; przywróć go (ck update) "
-                          "albo zainstaluj moduł ponownie"}
+                "reason": f"{module}: hook script {rel} changed after installation; restore it (ck update) "
+                          "or install the module again"}
     try:
         given = {**payload, "settings": (payload.get("_settings") or {}).get(module, {})}
         given.pop("_settings", None)
@@ -229,18 +229,18 @@ def run_one(root: Path, entry: dict, payload: dict) -> dict:
                            capture_output=True, text=True, encoding="utf-8", errors="replace", cwd=root,
                            env=_env(entry), timeout=int(entry.get("timeoutSec") or 60))
     except subprocess.TimeoutExpired:
-        return {"block": True, "error": True, "reason": f"{module}: hook przekroczył {entry.get('timeoutSec')} s"}
+        return {"block": True, "error": True, "reason": f"{module}: hook exceeded {entry.get('timeoutSec')} s"}
     except OSError as e:
-        return {"block": True, "error": True, "reason": f"{module}: nie mogę uruchomić hooka ({e})"}
+        return {"block": True, "error": True, "reason": f"{module}: cannot run the hook ({e})"}
     if r.returncode != 0:
-        tail = (r.stderr or r.stdout).strip().splitlines()[-1:] or [f"kod {r.returncode}"]
-        return {"block": True, "error": True, "reason": f"{module}: hook zakończył się błędem ({tail[0][:300]})"}
+        tail = (r.stderr or r.stdout).strip().splitlines()[-1:] or [f"code {r.returncode}"]
+        return {"block": True, "error": True, "reason": f"{module}: hook ended with an error ({tail[0][:300]})"}
     try:
         out = json.loads(r.stdout) if r.stdout.strip() else {}
     except ValueError:
-        return {"block": True, "error": True, "reason": f"{module}: hook zwrócił coś innego niż JSON"}
+        return {"block": True, "error": True, "reason": f"{module}: hook returned something other than JSON"}
     if not isinstance(out, dict):
-        return {"block": True, "error": True, "reason": f"{module}: hook zwrócił coś innego niż obiekt JSON"}
+        return {"block": True, "error": True, "reason": f"{module}: hook returned something other than a JSON object"}
     reason = out.get("reason") if isinstance(out.get("reason"), str) else ""
     kind = out.get("kind") if isinstance(out.get("kind"), str) else ""
     labels = out.get("labels") if isinstance(out.get("labels"), dict) else {}
@@ -250,8 +250,8 @@ def run_one(root: Path, entry: dict, payload: dict) -> dict:
 
 
 def run_all(root: Path, event: str, payload: dict, trace: list | None = None) -> dict | None:
-    """Pierwsza blokada albo None. `trace` dostaje wpis na każdy uruchomiony skrypt (moduł, czas, wynik, rodzaj,
-    etykiety) do dziennika."""
+    """The first block or None. `trace` gets an entry for every script run (module, time, result, kind,
+    labels) for the log."""
     found = entries(root, event)
     if found:
         payload["_settings"] = module_settings(root)
@@ -275,17 +275,17 @@ def run_all(root: Path, event: str, payload: dict, trace: list | None = None) ->
     return None
 
 
-# ---------------------------------------------------------------- odpowiedź
+# ---------------------------------------------------------------- reply
 
 
 def stop_block(reason: str) -> tuple[int, str, str]:
     return 0, json.dumps({"decision": "block", "reason": reason}, ensure_ascii=False) + "\n", ""
 
 
-ESCALATE = ("Limit rund wyczerpany ({n} z {n}). Nie poprawiaj dalej. Zakończ turę raportem dla człowieka: co nie "
-            "przechodzi, co próbowałeś i co proponujesz. Ostatnia blokada: {reason}")
-ESCALATE_EARLY = ("Moduł zgłasza sprawę do człowieka. Nie poprawiaj dalej. Zakończ turę raportem: co nie "
-                  "przechodzi i dlaczego. Powód: {reason}")
+ESCALATE = ("Round limit reached ({n} of {n}). Do not fix any further. End the turn with a report for the human: what "
+            "does not pass, what you tried and what you propose. Last block: {reason}")
+ESCALATE_EARLY = ("A module refers this to the human. Do not fix any further. End the turn with a report: what does "
+                  "not pass and why. Reason: {reason}")
 
 
 def handle_stop(root: Path, payload: dict) -> tuple[int, str, str]:
@@ -313,7 +313,7 @@ def handle_stop(root: Path, payload: dict) -> tuple[int, str, str]:
     if res.get("error") and payload["stop_active"]:
         _log(root, {**base, "result": "error-pass", "module": res.get("module"), "reason": res["reason"]})
         _save_state(path, {})
-        return 0, "", f"ck hook: {res['reason']} (ponowna próba, przepuszczam)\n"
+        return 0, "", f"ck hook: {res['reason']} (repeated attempt, passing)\n"
     if res.get("escalate") or blocks + 1 >= limit + 1:
         msg = (ESCALATE_EARLY if res.get("escalate") else ESCALATE).format(n=limit, reason=res["reason"])
         _save_state(path, {"blocks": blocks + 1, "escalated": True})
@@ -323,8 +323,8 @@ def handle_stop(root: Path, payload: dict) -> tuple[int, str, str]:
     _save_state(path, {"blocks": blocks + 1})
     _log(root, {**base, "result": "block", "module": res.get("module"), "reason": res["reason"]})
     left = limit - blocks - 1
-    return stop_block(f"ck hook: {res['reason']} (runda {blocks + 1} z {limit}"
-                      + (f"; zostało {left})" if left else "; następna blokada kończy się eskalacją)"))
+    return stop_block(f"ck hook: {res['reason']} (round {blocks + 1} of {limit}"
+                      + (f"; {left} left)" if left else "; the next block ends in escalation)"))
 
 
 def handle_pre(root: Path, payload: dict) -> tuple[int, str, str]:
@@ -345,25 +345,25 @@ def run_hook(event: str, raw: str, host: str) -> tuple[int, str, str]:
     try:
         data = json.loads(raw) if raw.strip() else None
         if not isinstance(data, dict):
-            raise ValueError("puste albo niepoprawne wejście hooka")
+            raise ValueError("empty or invalid hook input")
         payload = neutral(event, data, host)
         root = repo.git_root(Path(payload["cwd"]))
         if root is None:
-            return 0, "", ""                     # poza repo: nie ma modułów, nie ma bramek
+            return 0, "", ""                     # outside a repo: no modules, no gates
         payload["root"] = str(root)
         return handle_stop(root, payload) if event == "stop" else handle_pre(root, payload)
-    except Exception as e:      # noqa: BLE001 - błąd ck hook: odmowa, chyba że to ponowna próba zakończenia
-        reason = f"ck hook: błąd ({type(e).__name__}: {e})"
+    except Exception as e:      # noqa: BLE001 - ck hook error: refusal, unless it is a repeated attempt to end
+        reason = f"ck hook: error ({type(e).__name__}: {e})"
         if event == "stop":
             if isinstance(data, dict) and (data.get("stop_hook_active") or data.get("stopHookActive")):
-                return 0, "", reason + "; ponowna próba, przepuszczam\n"
-            return stop_block(reason + "; popraw instalację (ck info) albo zakończ turę raportem")
-        return 2, "", reason + "; odmowa dla bezpieczeństwa\n"
+                return 0, "", reason + "; repeated attempt, passing\n"
+            return stop_block(reason + "; fix the installation (ck info) or end the turn with a report")
+        return 2, "", reason + "; refused for safety\n"
 
 
 def main(event: str, host: str) -> int:
     if sys.stdin is None or sys.stdin.isatty():
-        sys.stderr.write("ck hook: brak wejścia hooka na stdin (komendę wołają hooki narzędzi)\n")
+        sys.stderr.write("ck hook: no hook input on stdin (this command is called by tool hooks)\n")
         return 2
     raw = sys.stdin.buffer.read().decode("utf-8", "replace")
     code, out, err = run_hook(event, raw, host)

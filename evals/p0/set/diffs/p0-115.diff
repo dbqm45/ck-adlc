@@ -1,4 +1,4 @@
-Opis zmiany: feat(module): module settings from provides.config schema
+Change description: feat(module): module settings from provides.config schema
 
 --- a/src/ck/modules.py
 +++ b/src/ck/modules.py

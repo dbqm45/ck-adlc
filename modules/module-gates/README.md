@@ -1,196 +1,196 @@
 # module-gates
 
-Wspólny koniec każdego zadania: weryfikatory, kontrola zakresu, ochrona testów, świeży recenzent i merge
-przez człowieka ([ADR-0009](../../docs/adr/0009-shared-finish-module-gates.md), plan działania,
-Etap 2). Bramki to hooki modułu ([ADR-0011](../../docs/adr/0011-module-hooks.md)), a nie instrukcje dla modelu.
+The shared finish of every task: verifiers, scope control, test protection, a fresh reviewer and merge
+by the human ([ADR-0009](../../docs/adr/0009-shared-finish-module-gates.md), action plan,
+Stage 2). The gates are module hooks ([ADR-0011](../../docs/adr/0011-module-hooks.md)), not instructions for the model.
 
 ```bash
 ck module add github:dbqm45/ck-adlc/modules/module-gates@v0.6.0
 ```
 
-## Weryfikatory przy zakończeniu tury
+## Verifiers at the end of the turn
 
-Gdy model kończy turę, hook `stop` uruchamia weryfikatory projektu: domyślnie `lint`, `typecheck` i `test`.
-Komendy pochodzą z `ck init --facts` (np. `npm test`, `python -m pytest`, `go test ./...`) albo z ustawień.
+When the model ends a turn, the `stop` hook runs the project's verifiers: by default `lint`, `typecheck` and `test`.
+The commands come from `ck init --facts` (e.g. `npm test`, `python -m pytest`, `go test ./...`) or from the settings.
 
-- **Co jest sprawdzane.** Zmiany w drzewie roboczym i commity spoza bazy. Baza to gałąź śledzona, a bez
-  niej gałąź domyślna (`origin/HEAD`, `main`, `master`). Commit na nowej gałęzi bez upstreamu też jest
-  sprawdzany. Bez żadnej bazy (np. lokalna `main` bez zdalnego repo) każdy nowy HEAD jest sprawdzany raz.
-- **Kiedy i co.** Nowy commit (spoza bazy, jeszcze niesprawdzony) dostaje pełne komendy. Koniec tury bez
-  nowego commita zależy od `gates.verify.when`:
-  - `turn` (domyślnie): uruchamia komendy z `gates.verify.quick`, a dla rodzaju bez wpisu pełną komendę.
-    W `quick` zespół ustawia szybszy wariant na swoje narzędzia, np. testy dotkniętego kodu. Moduł nie
-    zgaduje go sam, więc działa tak samo w każdym środowisku.
-  - `commit`: nic; weryfikatory działają tylko przy nowym commicie.
-  Zmiana samej dokumentacji (`*.md`, `*.txt`, `docs/`, obrazy) nie uruchamia weryfikatorów na koniec tury,
-  tylko przy commicie. Stan, który przeszedł pełny zestaw, nie jest sprawdzany drugi raz.
-- **Niestabilny test.** Czerwony test uruchamia się drugi raz. Zielony za drugim razem nie blokuje: sprawa
-  idzie raz do człowieka, a wpis trafia do `.git/ck-adlc/gates/flaky.jsonl`. Czerwony dwa razy idzie dalej
-  jak zwykły czerwony wynik.
-- **Czerwony wynik blokuje zakończenie.** Powód zawiera komendę, kod wyjścia, wyciąg wyniku i ścieżkę do
-  pełnego wyniku, a do tego drogę wyjścia: napraw; oczekiwania testu dopasuj tylko do zachowania, które zadanie każe zmienić;
-  nie usuwaj i nie wyłączaj testów; a gdy błąd nie wynika ze zmiany, zakończ raportem.
-  Po `hooks.maxAttempts` blokadach z rzędu (domyślnie 2) `ck hook` każe zakończyć turę raportem dla
-  człowieka, a następne zakończenie przechodzi.
-- **Wyciąg i pełny wynik.** Model dostaje wyciąg: powtórzone linie (po pominięciu liczb) zwinięte do jednej
-  z licznikiem `[×N]`, a z długiego wyniku 10 pierwszych i 40 ostatnich linii. Pełny wynik leży w
-  `.git/ck-adlc/gates/runs/` (20 ostatnich, poza drzewem gita); agent może go przeczytać, zamiast uruchamiać
-  zestaw jeszcze raz. Sekrety w wyciągu i w pliku są zamaskowane skanerem `ck` (`<ukryty sekret: …>`).
-- **Ten sam błąd po poprawce.** Gdy w kolejnej rundzie wynik jest identyczny (po pominięciu czasów, dat,
-  adresów i ścieżek), sprawa idzie do człowieka od razu, bez wykorzystywania pozostałych rund: agent ma
-  opisać, co próbował i jakie ma hipotezy.
-- **Błąd zastany.** Przy czerwonym wyniku ta sama komenda uruchamia się na commicie bazy w tymczasowym
-  `git worktree` (dostaje dowiązania do `node_modules`, `.venv` i `venv`). Ten sam wynik na bazie, po
-  pominięciu liczb, czasów i ścieżek, to błąd zastany: idzie raz do człowieka i nie blokuje kolejnych tur.
-  Inny wynik, np. nowy czerwony test obok starego, albo brak porównania blokuje jak zwykle. Wynik bazy jest
-  zapamiętany dla jej commita (`.git/ck-adlc/gates/baseline.json`).
-- **Problem środowiska** od razu kieruje sprawę do człowieka, bo kolejne rundy niczego nie zmienią:
-  - brak komendy (kod 127 lub 9009, „command not found”, „is not recognized”);
-  - brak skryptu (`npm` „Missing script”, brak `package.json`, `make` „No rule to make target”);
-  - brak samego narzędzia uruchamiającego (`No module named pytest`, `Cannot find module 'jest'`). Brak
-    modułu importowanego przez kod projektu to zwykły czerwony wynik.
-  - przekroczony czas.
-- **Środowisko narzędzia.** Weryfikatory dostają całe środowisko narzędzia (`permissions.env: ["*"]`), więc
-  testy widzą `JAVA_HOME`, `VIRTUAL_ENV` czy `DATABASE_URL` tak jak agent. Audyt przy instalacji pokazuje to
-  jako `env-all`.
-- **Pamięć.** Zielony wynik i sprawa przekazana człowiekowi są zapamiętane dla stanu repo i listy
-  weryfikatorów (`.git/ck-adlc/gates/`), więc zakończenie bez zmian nie uruchamia testów drugi raz. Sprawa
-  u człowieka wraca dopiero, gdy zmieni się jej przyczyna.
-- Wszystkie weryfikatory i porównanie z bazą mają razem 530 s. Uruchamiają się wszystkie, żeby jedna runda
-  pokazała wszystkie błędy.
-- Repo bez wykrytych komend nie ma weryfikatorów: bramka przepuszcza, a `ck info` o tym ostrzega.
+- **What is checked.** Changes in the working tree and commits not on the base. The base is the tracked branch, or without
+  it the default branch (`origin/HEAD`, `main`, `master`). A commit on a new branch without an upstream is also
+  checked. Without any base (e.g. a local `main` without a remote repo) every new HEAD is checked once.
+- **When and what.** A new commit (not on the base, not yet checked) gets the full commands. The end of a turn without
+  a new commit depends on `gates.verify.when`:
+  - `turn` (default): runs the commands from `gates.verify.quick`, and the full command for a kind without an entry.
+    In `quick` the team sets a faster variant for its tools, e.g. tests of the affected code. The module does not
+    guess it, so it works the same in every environment.
+  - `commit`: nothing; the verifiers run only on a new commit.
+  A documentation-only change (`*.md`, `*.txt`, `docs/`, images) does not run the verifiers at the end of the turn,
+  only on a commit. A state that passed the full set is not checked a second time.
+- **Flaky test.** A red test runs a second time. Green the second time does not block: the matter
+  goes to the human once, and an entry goes to `.git/ck-adlc/gates/flaky.jsonl`. Red twice continues
+  like a regular red result.
+- **A red result blocks the end of the turn.** The reason contains the command, the exit code, an excerpt of the result and the path to
+  the full result, plus the way out: fix it; adjust test expectations only to behavior the task says to change;
+  do not delete or disable tests; and if the failure does not come from the change, finish with a report.
+  After `hooks.maxAttempts` blocks in a row (default 2) `ck hook` says to end the turn with a report for
+  the human, and the next end of the turn passes.
+- **Excerpt and full result.** The model gets an excerpt: repeated lines (ignoring numbers) collapsed into one
+  with a counter `[×N]`, and from a long result the first 10 and last 40 lines. The full result is in
+  `.git/ck-adlc/gates/runs/` (last 20, outside the git tree); the agent can read it instead of running
+  the set again. Secrets in the excerpt and in the file are masked with the `ck` scanner (`<hidden secret: …>`).
+- **The same failure after a fix.** When the result in the next round is identical (ignoring times, dates,
+  addresses and paths), the matter goes to the human at once, without using up the remaining rounds: the agent has to
+  describe what it tried and what its hypotheses are.
+- **Pre-existing failure.** On a red result the same command runs on the base commit in a temporary
+  `git worktree` (it gets links to `node_modules`, `.venv` and `venv`). The same result on the base, ignoring
+  numbers, times and paths, is a pre-existing failure: it goes to the human once and does not block later turns.
+  A different result, e.g. a new red test next to the old one, or no comparison blocks as usual. The base result is
+  remembered for its commit (`.git/ck-adlc/gates/baseline.json`).
+- **An environment problem** refers the matter to the human at once, because further rounds will change nothing:
+  - missing command (code 127 or 9009, "command not found", "is not recognized");
+  - missing script (`npm` "Missing script", no `package.json`, `make` "No rule to make target");
+  - missing runner tool itself (`No module named pytest`, `Cannot find module 'jest'`). A missing
+    module imported by the project's code is a regular red result.
+  - timeout.
+- **Tool environment.** The verifiers get the whole environment of the tool (`permissions.env: ["*"]`), so
+  the tests see `JAVA_HOME`, `VIRTUAL_ENV` or `DATABASE_URL` just as the agent does. The audit at installation shows this
+  as `env-all`.
+- **Memory.** A green result and a matter referred to the human are remembered for the repo state and the list
+  of verifiers (`.git/ck-adlc/gates/`), so ending a turn without changes does not run the tests a second time. A matter
+  with the human comes back only when its cause changes.
+- All verifiers and the comparison with the base have 530 s in total. All of them run, so that one round
+  shows all errors.
+- A repo without detected commands has no verifiers: the gate lets it through, and `ck info` warns about it.
 
-Audyt przy `ck module add` zgłasza `dynamic-exec` w `hooks/stop.py` (moduł uruchamia komendy projektu w
-powłoce) i `env-all`. Oba są zamierzone.
+The audit at `ck module add` reports `dynamic-exec` in `hooks/stop.py` (the module runs the project's commands in
+a shell) and `env-all`. Both are intended.
 
-## Konfiguracja weryfikatorów
+## Verifier configuration
 
-Agent nie zmienia tego, czym sprawdza się jego pracę. Zmiana w zmianie względem bazy od razu kieruje sprawę
-do człowieka (raz dla danego zestawu plików):
-- pliki konfiguracji: `pytest.ini`, `tox.ini`, `setup.cfg`, `conftest.py` w korzeniu, `jest.config.*`,
+The agent does not change what its work is checked with. A modification of these in the change against the base refers the matter
+to the human at once (once for a given set of files):
+- configuration files: `pytest.ini`, `tox.ini`, `setup.cfg`, `conftest.py` in the root, `jest.config.*`,
   `vitest.config.*`, `.mocharc*`, `karma.conf.*`, `phpunit.xml`, `.eslintrc*`, `eslint.config.*`,
   `.golangci.yml`, `ruff.toml`, `mypy.ini`, `.flake8`, `pyrightconfig.json`, `biome.json`, `.rubocop.yml`,
   `Makefile`, `justfile`, `Taskfile.yml`;
-- `package.json`: tylko `scripts`, `jest`, `eslintConfig`, `mocha` (wersja i zależności nie);
-- `pyproject.toml`: tylko sekcje `[tool.pytest]`, `[tool.ruff]`, `[tool.mypy]`, `[tool.pyright]`,
+- `package.json`: only `scripts`, `jest`, `eslintConfig`, `mocha` (not version and dependencies);
+- `pyproject.toml`: only the sections `[tool.pytest]`, `[tool.ruff]`, `[tool.mypy]`, `[tool.pyright]`,
   `[tool.coverage]`, `[tool.flake8]`.
 
-Własne komendy w `gates.verify.commands` leżą w `adlc.config.json`, który guard rdzenia chroni przed agentem.
+Custom commands in `gates.verify.commands` are in `adlc.config.json`, which the core guard protects from the agent.
 
-## Kontrola zakresu
+## Scope control
 
-Agent nie rozszerza zakresu zadania sam.
+The agent does not extend the task scope itself.
 
-- Przed zapisem (narzędzie zapisu albo przekierowanie, `tee`, `cp`… w powłoce, jak widzi je guard) hook
-  `pre-tool` odrzuca plik w `gates.scope.protectedPaths` albo poza `gates.scope.allowedPaths`.
-- Przy zakończeniu tury hook `stop` sprawdza całą zmianę: drzewo robocze, pliki nieśledzone i commity spoza
-  gałęzi śledzonej. Plik poza zakresem od razu kieruje sprawę do człowieka: agent ma cofnąć zmianę albo
-  wyjaśnić w raporcie, dlaczego jest potrzebna.
-- Ta sama sprawa nie wraca przy kolejnych turach. Wraca, gdy zmieni się lista plików poza zakresem
+- Before a write (a write tool or a redirection, `tee`, `cp`… in the shell, as the guard sees them) the
+  `pre-tool` hook rejects a file in `gates.scope.protectedPaths` or outside `gates.scope.allowedPaths`.
+- At the end of the turn the `stop` hook checks the whole change: the working tree, untracked files and commits not on
+  the tracked branch. A file out of scope refers the matter to the human at once: the agent has to revert the change or
+  explain in the report why it is needed.
+- The same matter does not come back in later turns. It comes back when the list of files out of scope changes
   (`.git/ck-adlc/gates/ack.json`).
-- **Zależności** (`gates.scope.dependencies: ask`, domyślnie): zmiana lockfile'a albo pliku zależności
+- **Dependencies** (`gates.scope.dependencies: ask`, default): a change to a lockfile or a dependency file
   (npm, yarn, pnpm, bun, Poetry, uv, Pipenv, PDM, `requirements*.txt`, Go, Cargo, Bundler, Composer, Maven,
-  Gradle, NuGet, SwiftPM, pub, Mix, Conan, vcpkg) oraz sekcji zależności w `package.json` i `pyproject.toml`
-  idzie raz do człowieka. Agent nie cofa jej sam, tylko opisuje w raporcie, po co jest. `off` wyłącza
-  zgłaszanie; organizacja może wymusić `ask`.
+  Gradle, NuGet, SwiftPM, pub, Mix, Conan, vcpkg) and to the dependency sections in `package.json` and `pyproject.toml`
+  goes to the human once. The agent does not revert it on its own, only describes in the report what it is for. `off` turns
+  reporting off; the organization can enforce `ask`.
 - **CI** (`.github/workflows/`, `.gitlab-ci.yml`, CircleCI, Jenkins, Azure Pipelines, Buildkite, Bitbucket,
-  Travis, Drone) liczy się jak konfiguracja weryfikatorów: zmiana idzie raz do człowieka.
-- **Sekrety w zmianie.** Przy zakończeniu tury skaner `ck` sprawdza wszystko, co może trafić do commita
-  (indeks, zmiany, nowe pliki). Prawdopodobny sekret blokuje: powód podaje plik, linię, rodzaj i odcisk, bez
-  samego sekretu. Fałszywe trafienie zgłasza się człowiekowi, który dodaje wyjątek w `safety.secretAllow`.
-- Porównanie z planem zadania: `module-paths` (specyfikacja feature, progi szybkiej zmiany).
+  Travis, Drone) counts as verifier configuration: a change goes to the human once.
+- **Secrets in the change.** At the end of the turn the `ck` scanner checks everything that may go into a commit
+  (index, changes, new files). A probable secret blocks: the reason gives the file, line, kind and fingerprint, without
+  the secret itself. A false positive is reported to the human, who adds an exception in `safety.secretAllow`.
+- Comparison with the task plan: `module-paths` (feature spec, quick change limits).
 
-## SAST w ścieżkach auth, wejścia i logów
+## SAST in auth, input and log paths
 
-Zmiana pliku z `gates.sast.paths` (poza testami: auth, logowanie, sesje, tokeny, API, kontrolery, logi) uruchamia
-weryfikator `sast` z `gates.verify.commands`, tak jak testy: przy czerwonym wyniku koniec tury jest blokowany,
-błędy zastane na bazie nie blokują. Narzędzie wybiera projekt:
+A change to a file in `gates.sast.paths` (other than tests: auth, login, sessions, tokens, API, controllers, logs) runs
+the `sast` verifier from `gates.verify.commands`, just like the tests: on a red result the end of the turn is blocked,
+failures already present on the base do not block. The project chooses the tool:
 
 ```
 ck config set gates.verify.commands '{"sast": "semgrep scan --config auto --error --quiet"}' --project
 ```
 
-Bez komendy `sast` taka zmiana idzie raz do człowieka (`gates.sast.missing` = `ask`; `off` wyłącza). `sast`
-w `gates.verify.kinds` uruchamia analizę przy każdej zmianie. Powód: w badaniu Veracode (2025) kod modeli
-zawierał podatność w ok. 45% zadań związanych z bezpieczeństwem.
+Without a `sast` command such a change goes to the human once (`gates.sast.missing` = `ask`; `off` turns it off). `sast`
+in `gates.verify.kinds` runs the analysis on every change. Reason: in the Veracode study (2025) model code
+contained a vulnerability in about 45% of security-related tasks.
 
-## Ochrona testów
+## Test protection
 
-Działa zawsze, bez ustawienia, które ją wyłącza.
+Always on, with no setting that turns it off.
 
-- Przed zapisem: odmowa dopisania znacznika wyłączającego test do istniejącego pliku testów. Znaczniki
-  wbudowane to m.in. `@pytest.mark.skip`, `xfail`, `@unittest.skip`, `it.skip`, `xit`, `.only`, `@Disabled`,
-  `@Ignore`, `t.Skip`, `#[ignore]`. Nowy plik testów może je mieć.
-- Przy zakończeniu tury: mniej definicji testów łącznie we wszystkich plikach zmiany (także usuniętych i
-  nowych) albo nowy znacznik w diffie blokuje zakończenie. Przeniesienie testu do innego pliku i usunięcie
-  pliku pomocniczego bez testów nie są problemem. Po limicie rund sprawa idzie do człowieka i nie wraca, dopóki zestaw problemów się
-  nie zmieni.
-- `gates.tests.markers` dodaje własne wyrażenia regularne (lista `grow`).
-- Pliki testów rozpoznaje po ścieżce: `tests/`, `test_*.py`, `*_test.go`, `*.test.ts`, `*.spec.js`,
-  `*Test.java`, `*_spec.rb` i podobne.
+- Before a write: refusal to add a marker that disables a test to an existing test file. The built-in
+  markers include `@pytest.mark.skip`, `xfail`, `@unittest.skip`, `it.skip`, `xit`, `.only`, `@Disabled`,
+  `@Ignore`, `t.Skip`, `#[ignore]`. A new test file may have them.
+- At the end of the turn: fewer test definitions in total across all files of the change (including deleted and
+  new ones) or a new marker in the diff blocks the end of the turn. Moving a test to another file and deleting
+  a helper file without tests are not a problem. After the round limit the matter goes to the human and does not come back until the set of problems
+  changes.
+- `gates.tests.markers` adds your own regular expressions (a `grow` list).
+- Test files are recognized by path: `tests/`, `test_*.py`, `*_test.go`, `*.test.ts`, `*.spec.js`,
+  `*Test.java`, `*_spec.rb` and similar.
 
-## Świeży recenzent i REVIEW.md
+## Fresh reviewer and REVIEW.md
 
-- Agent `ck-gates-reviewer` działa w nowym kontekście i ma tylko narzędzia do czytania we wszystkich
-  narzędziach (Claude: `Read, Grep, Glob`; Codex: `sandbox_mode = "read-only"`; Gemini: narzędzia odczytu;
-  Copilot: `read`, `search`). Ocenia poprawność względem DoD lub SPEC.md. Styl to najwyżej 5 drobnych uwag.
-- Komenda `/ck:review` zbiera diff względem bazy, uruchamia recenzenta z samym celem zadania, DoD i diffem,
-  bez oceny autora, i kończy raportem z werdyktem i wyjściem weryfikatorów.
-- Reguły recenzji: `REVIEW.md` w korzeniu repo. Bez niego recenzent czyta szablon modułu
-  (`.ck-adlc/modules/module-gates/review/REVIEW.md`): passy, definicja „Important”, najwyżej 5 drobnych uwag,
-  „Do not report”, soczewki w trybie shadow. Skopiuj szablon do repo i dopasuj do zespołu.
-- Recenzja nie jest jeszcze wymuszana hookiem. Wymusi ją ścieżka zadania (`module-paths`, Etap 3).
+- The `ck-gates-reviewer` agent works in a new context and has only read tools in all
+  tools (Claude: `Read, Grep, Glob`; Codex: `sandbox_mode = "read-only"`; Gemini: read tools;
+  Copilot: `read`, `search`). It assesses correctness against the DoD or SPEC.md. Style is at most 5 minor comments.
+- The `/ck:review` command collects the diff against the base, runs the reviewer with only the task goal, the DoD and the diff,
+  without the author's assessment, and finishes with a report with the verdict and the verifier output.
+- Review rules: `REVIEW.md` in the repo root. Without it the reviewer reads the module template
+  (`.ck-adlc/modules/module-gates/review/REVIEW.md`): passes, the definition of "Important", at most 5 minor comments,
+  "Do not report", lenses in shadow mode. Copy the template to the repo and adapt it to your team.
+- The review is not enforced by a hook yet. The task path will enforce it (`module-paths`, Stage 3).
 
-Krok 4 `/ck:review` zapisuje werdykt recenzenta w lokalnym dzienniku hooków
+Step 4 of `/ck:review` saves the reviewer's verdict in the local hook log
 (`python .ck-adlc/modules/module-gates/hooks/scope.py review --verdict ok|important --important N`);
-`ck info --stats` liczy z tego weta recenzenta ([docs/telemetry.md](../../docs/telemetry.md)).
+`ck info --stats` counts reviewer vetoes from it ([docs/telemetry.md](../../docs/telemetry.md)).
 
-## Merge robi człowiek
+## Merge is done by the human
 
-Hook `pre-tool` odrzuca polecenia, które zamykają zadanie za człowieka:
-- `git push` na gałąź główną (`main`, `master`, gałąź domyślna `origin` i `gates.merge.branches`), także
-  `HEAD:main`, `+x:refs/heads/main`, `--all`, `--mirror` i zwykłe `git push` z gałęzi głównej;
-- `git merge` na gałęzi głównej;
-- `gh pr merge` i `gh api … /merge` z metodą `PUT` albo `POST`.
+The `pre-tool` hook rejects commands that close the task for the human:
+- `git push` to the main branch (`main`, `master`, the default branch of `origin` and `gates.merge.branches`), including
+  `HEAD:main`, `+x:refs/heads/main`, `--all`, `--mirror` and a plain `git push` from the main branch;
+- `git merge` on the main branch;
+- `gh pr merge` and `gh api … /merge` with the method `PUT` or `POST`.
 
-Wyjątek projektu: `gates.merge.agent = "ff-only"` pozwala agentowi scalić fast-forwardem
-(`git merge --ff-only`) i wypchnąć gałąź główną bez wymuszenia. Nadal odrzucane są `gh pr merge`, zwykły
-`git merge`, `+refspec`, `--force*`, `--all`, `--mirror` i usuwanie gałęzi. Domyślnie `deny`; organizacja może
-wymusić `deny` (`tighten`).
+Project exception: `gates.merge.agent = "ff-only"` lets the agent merge by fast-forward
+(`git merge --ff-only`) and push the main branch without force. Still rejected are `gh pr merge`, a regular
+`git merge`, `+refspec`, `--force*`, `--all`, `--mirror` and deleting branches. Default `deny`; the organization can
+enforce `deny` (`tighten`).
 
-Guard rdzenia pyta o każde `git push`. Moduł blokuje push na gałąź główną także wtedy, gdy guard na push
-pozwala albo człowiek zatwierdza odruchowo.
+The core guard asks about every `git push`. The module blocks a push to the main branch even when the guard allows
+the push or the human approves by reflex.
 
-## Ustawienia
+## Settings
 
-| Klucz | Domyślnie | Znaczenie |
+| Key | Default | Meaning |
 | --- | --- | --- |
-| `gates.verify.kinds` | `["lint", "typecheck", "test"]` | Które weryfikatory uruchamiać. `build` trzeba dodać. Lista `grow`: wartość z `enforced` organizacji można tylko rozszerzać. |
-| `gates.verify.commands` | `{}` | Własne komendy `{rodzaj: komenda}`. Rodzaj bez wpisu bierze komendę z `ck init --facts`. |
-| `gates.verify.when` | `turn` | `turn`: weryfikatory na koniec każdej tury ze zmianą; `commit`: tylko przy nowym commicie. `tighten`: organizacja może wymusić `turn`. |
-| `gates.verify.quick` | `{}` | Szybsze komendy na koniec tury bez nowego commita `{rodzaj: komenda}`. Pełne komendy działają przy commicie. |
-| `gates.scope.protectedPaths` | `[]` | Ścieżki (glob, np. `.github/workflows/**`), których agent nie zmienia. Lista `grow`. |
-| `gates.scope.dependencies` | `ask` | `ask`: zmiana zależności idzie raz do człowieka; `off`: bez zgłaszania. `tighten`: organizacja może wymusić `ask`. |
-| `gates.scope.allowedPaths` | `["**"]` | Ścieżki, w których agent może zmieniać pliki. Lista `narrow`: można ją tylko zawężać. |
-| `gates.sast.paths` | auth, login, session, security, crypto, password, token, api, routes, controllers, handlers, logging, logger | Ścieżki, których zmiana uruchamia SAST. Lista `grow`. |
-| `gates.sast.missing` | `ask` | `ask`: zmiana w tych ścieżkach bez komendy `sast` idzie raz do człowieka; `off`: bez zgłaszania. `tighten`. |
-| `gates.tests.markers` | `[]` | Dodatkowe znaczniki wyłączenia testu (wyrażenia regularne). Lista `grow`. |
-| `gates.merge.agent` | `"deny"` | `ff-only`: agent scala tylko fast-forwardem i wypycha bez wymuszenia; `deny`: wcale. `tighten`. |
-| `gates.merge.branches` | `["main", "master"]` | Gałęzie, na które agent nie wypycha i na których nie scala (obok gałęzi domyślnej `origin`). Lista `grow`. |
+| `gates.verify.kinds` | `["lint", "typecheck", "test"]` | Which verifiers to run. `build` has to be added. A `grow` list: a value from the organization's `enforced` can only be extended. |
+| `gates.verify.commands` | `{}` | Custom commands `{kind: command}`. A kind without an entry takes the command from `ck init --facts`. |
+| `gates.verify.when` | `turn` | `turn`: verifiers at the end of every turn with a change; `commit`: only on a new commit. `tighten`: the organization can enforce `turn`. |
+| `gates.verify.quick` | `{}` | Faster commands for the end of a turn without a new commit `{kind: command}`. The full commands run on a commit. |
+| `gates.scope.protectedPaths` | `[]` | Paths (glob, e.g. `.github/workflows/**`) the agent does not change. A `grow` list. |
+| `gates.scope.dependencies` | `ask` | `ask`: a dependency change goes to the human once; `off`: not reported. `tighten`: the organization can enforce `ask`. |
+| `gates.scope.allowedPaths` | `["**"]` | Paths where the agent may change files. A `narrow` list: it can only be narrowed. |
+| `gates.sast.paths` | auth, login, session, security, crypto, password, token, api, routes, controllers, handlers, logging, logger | Paths whose change runs SAST. A `grow` list. |
+| `gates.sast.missing` | `ask` | `ask`: a change in these paths without a `sast` command goes to the human once; `off`: not reported. `tighten`. |
+| `gates.tests.markers` | `[]` | Additional markers of a disabled test (regular expressions). A `grow` list. |
+| `gates.merge.agent` | `"deny"` | `ff-only`: the agent merges only by fast-forward and pushes without force; `deny`: not at all. `tighten`. |
+| `gates.merge.branches` | `["main", "master"]` | Branches the agent does not push to and does not merge on (besides the default branch of `origin`). A `grow` list. |
 
-Żeby projekt nie mógł usunąć modułu ani weryfikatora, organizacja ustawia w `enforced`
-`modules.required: ["module-gates"]` i `gates.verify.kinds` (przykład: `docs/examples/adlc.org.json`).
-`ck module remove module-gates` kończy się wtedy odmową, a lista weryfikatorów zawiera zawsze wartości z
+To keep a project from removing the module or a verifier, the organization sets in `enforced`
+`modules.required: ["module-gates"]` and `gates.verify.kinds` (example: `docs/examples/adlc.org.json`).
+`ck module remove module-gates` then ends with a refusal, and the list of verifiers always contains the values from
 `enforced`.
 
-## Ograniczenia
+## Limitations
 
-- Bez `gates.verify.quick` koniec tury uruchamia pełne komendy projektu. Zestaw dłuższy niż 530 s trafia do
-  człowieka; wtedy ustaw szybszą komendę w `gates.verify.quick` albo `gates.verify.when: commit`.
-- Czerwony test jest uruchamiany dwa razy, więc runda z prawdziwym błędem trwa dłużej.
-- Porównanie z bazą widzi tylko wynik komend. Gdy worktree bazy nie ma czegoś, co jest tylko w drzewie
-  roboczym (np. `.env`, wygenerowane pliki), wynik bazy będzie inny, a bramka zablokuje jak przy zwykłym
-  czerwonym wyniku.
-- Niestabilny test daje różne wyniki, więc nie zostanie uznany za błąd zastany.
-- Ochrona testów liczy definicje testów i znaczniki w diffie. Nie wykryje osłabienia asercji wewnątrz
-  testu; to zadanie świeżego recenzenta.
+- Without `gates.verify.quick` the end of the turn runs the project's full commands. A set longer than 530 s goes to
+  the human; then set a faster command in `gates.verify.quick` or `gates.verify.when: commit`.
+- A red test is run twice, so a round with a real failure takes longer.
+- The comparison with the base sees only the result of the commands. When the base worktree lacks something that is only in the working
+  tree (e.g. `.env`, generated files), the base result will differ, and the gate will block as with a regular
+  red result.
+- A flaky test gives different results, so it will not be treated as a pre-existing failure.
+- Test protection counts test definitions and markers in the diff. It does not detect weakened assertions inside
+  a test; that is the job of the fresh reviewer.

@@ -1,22 +1,22 @@
 ---
 name: ck-path-quick
-description: "Kroki ścieżki szybka zmiana ck-adlc (DoD w jednym zdaniu, progi, weryfikatory); czytany przez /ck:quick i /ck:work."
+description: "Steps of the ck-adlc quick change path (DoD in one sentence, limits, verifiers); read by /ck:quick and /ck:work."
 invocation: path
 ---
-# Szybka zmiana
+# Quick change
 
-Dla zmian jasnych i małych: bez planu, bez decyzji architektonicznych. Zmiana zależności nigdy tu nie należy.
+For clear and small changes: no plan, no architectural decisions. A dependency change never belongs here.
 
-1. Napisz DoD w jednym zdaniu: co będzie prawdą po zmianie i jak to sprawdzić.
-2. `python .ck-adlc/modules/module-paths/hooks/paths.py start quick --title "<krótki tytuł>" --dod "<DoD>"` (gdy `python` nie istnieje: `python3`).
-   Polecenie zapisuje plik zadania w `docs/ck/tasks/` i stan zadania.
-3. Zrób zmianę. Dopisz albo zaktualizuj test, gdy zmienia się zachowanie.
-4. Uruchom weryfikatory projektu. Zakończenie tury i tak je uruchomi (`module-gates`).
-5. `python .ck-adlc/modules/module-paths/hooks/paths.py finish`: zadanie zakończone (status `done` w pliku zadania).
-6. Zakończ raportem: co zmieniłeś, DoD i wynik weryfikatorów. Plik zadania dołącz do commita, jeśli commitujesz.
+1. Write the DoD in one sentence: what will be true after the change and how to check it.
+2. `python .ck-adlc/modules/module-paths/hooks/paths.py start quick --title "<short title>" --dod "<DoD>"` (if `python` does not exist: `python3`).
+   The command saves the task file in `docs/ck/tasks/` and the task state.
+3. Make the change. Add or update a test when behavior changes.
+4. Run the project's verifiers. The end of the turn will run them anyway (`module-gates`).
+5. `python .ck-adlc/modules/module-paths/hooks/paths.py finish`: task finished (status `done` in the task file).
+6. Finish with a report: what you changed, the DoD and the verifier results. Add the task file to the commit if you commit.
 
-Błąd w samym teście (test źle sprawdza, poprawny kod) to szybka zmiana, nie bug: DoD „test przechodzi i nadal
-sprawdza to samo”. Zadanie, którego nie kończysz, zamknij `clear` (telemetria liczy je jako porzucone).
+A bug in the test itself (the test checks wrongly, the code is correct) is a quick change, not a bug: DoD "the test
+passes and still checks the same thing". Close a task you are not finishing with `clear` (telemetry counts it as abandoned).
 
-Progi (`paths.quick.limits`, domyślnie 100 linii i 5 plików), ścieżki ryzyka i zależności sprawdza hook przy
-zakończeniu tury. Po przekroczeniu nie rozwijaj zmiany: raport dla człowieka, że zadanie wymaga planu.
+A hook checks the limits (`paths.quick.limits`, default 100 lines and 5 files), risk paths and dependencies at the
+end of the turn. Once exceeded, do not develop the change further: report to the human that the task needs a plan.

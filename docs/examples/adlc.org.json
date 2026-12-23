@@ -1,6 +1,6 @@
 {
-  "name": "Przykładowa organizacja",
-  "description": "Polityka organizacji dla ck-adlc (ADR-0006). Zalecenia w defaults, granice w enforced.",
+  "name": "Example organization",
+  "description": "Organization policy for ck-adlc (ADR-0006). Recommendations in defaults, limits in enforced.",
   "defaults": {
     "language": "pl",
     "models": {

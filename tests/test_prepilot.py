@@ -1,4 +1,4 @@
-"""Regresje z przeglądu przed pilotażem (docs/pre-pilot-review.md); numery A*/B* jak w dokumencie."""
+"""Regressions from the pre-pilot review (docs/pre-pilot-review.md); numbers A*/B* as in the document."""
 
 import json
 import os
@@ -13,7 +13,7 @@ from ck import adapters, config, guard, modules, secrets
 MOD = {
     "ck-module.json": json.dumps({"name": "module-sec", "version": "0.1.0", "type": "example",
                                   "provides": {"skills": ["skills/*"]}}),
-    "skills/ck-sec/SKILL.md": "---\nname: ck-sec\ndescription: Użyj, gdy test.\n---\n\nTreść.\n",
+    "skills/ck-sec/SKILL.md": "---\nname: ck-sec\ndescription: Use when testing.\n---\n\nContent.\n",
 }
 
 
@@ -36,7 +36,7 @@ class FileWriteTest(TempDirMixin, unittest.TestCase):
         good = {k: v.encode("utf-8") for k, v in MOD.items()}
         for bad in ("../../ESCAPED.txt", "skills/../../x", "/etc/x", "..\\..\\WIN.txt", "C:/x", "skills//x", "./x"):
             with self.subTest(bad=bad):
-                with self.assertRaisesRegex(modules.ModuleError, "niedozwolone nazwy"):
+                with self.assertRaisesRegex(modules.ModuleError, "file names not allowed"):
                     modules.validate({**good, bad: b"x"})
         self.assertIsNone(modules.cache_get(modules.digest({**good, "../x": b"x"})))
 
@@ -49,18 +49,18 @@ class FileWriteTest(TempDirMixin, unittest.TestCase):
         symlink_or_skip(self, outside, self.root / ".agents" / "skills" / "ck-sec")
         r = self.ck("module", "add", str(self.base / "mods" / "module-sec"), "--yes")
         self.assertNotEqual(r.returncode, 0, r.stdout + r.stderr)
-        self.assertIn("poza repo", r.stdout + r.stderr)
+        self.assertIn("outside the repo", r.stdout + r.stderr)
         self.assertEqual(list(outside.iterdir()), [])
 
     def test_a4_symlinked_claude_md_is_left_alone(self):
-        (self.root / "AGENTS.md").write_text("# zespół\n", encoding="utf-8")
+        (self.root / "AGENTS.md").write_text("# team\n", encoding="utf-8")
         symlink_or_skip(self, "AGENTS.md", self.root / "CLAUDE.md")
         git(self.root, "add", "-A")
         git(self.root, "commit", "-qm", "link")
         r = self.ck("install", "--shared", "--adapter", "claude", "--yes")
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
         self.assertTrue((self.root / "CLAUDE.md").is_symlink())
-        self.assertNotIn("Instrukcje projektu i harnessu", (self.root / "AGENTS.md").read_text(encoding="utf-8"))
+        self.assertNotIn("ck-adlc harness instructions", (self.root / "AGENTS.md").read_text(encoding="utf-8"))
         self.assertEqual(self.ck("uninstall").returncode, 0)
         self.assertTrue((self.root / "CLAUDE.md").is_symlink())
         self.assertEqual(status(self.root), "")
@@ -69,13 +69,13 @@ class FileWriteTest(TempDirMixin, unittest.TestCase):
     def test_a2_force_over_own_file_then_uninstall_restores_it(self):
         own = self.root / ".claude" / "commands" / "ck.md"
         own.parent.mkdir(parents=True)
-        own.write_text("MOJE\n", encoding="utf-8")
+        own.write_text("MINE\n", encoding="utf-8")
         before = status(self.root)
         self.assertEqual(self.ck("install", "--private", "--adapter", "claude", "--force", "--yes").returncode, 0)
-        self.assertNotEqual(own.read_text(encoding="utf-8"), "MOJE\n")
+        self.assertNotEqual(own.read_text(encoding="utf-8"), "MINE\n")
         r = self.ck("uninstall")
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
-        self.assertEqual(own.read_text(encoding="utf-8"), "MOJE\n")
+        self.assertEqual(own.read_text(encoding="utf-8"), "MINE\n")
         self.assertEqual(status(self.root), before)
 
     def test_a3_uninstall_keeps_files_that_were_in_the_repo_before(self):
@@ -86,7 +86,7 @@ class FileWriteTest(TempDirMixin, unittest.TestCase):
         (self.root / skill).parent.mkdir(parents=True)
         (self.root / skill).write_bytes(data)
         git(self.root, "add", "-A")
-        git(self.root, "commit", "-qm", "skill zespołu")
+        git(self.root, "commit", "-qm", "team skill")
         self.assertEqual(self.ck("install", "--private", "--adapter", "claude", "--yes").returncode, 0)
         self.assertEqual(self.ck("uninstall").returncode, 0)
         self.assertTrue((self.root / skill).is_file())
@@ -117,17 +117,17 @@ class FileWriteTest(TempDirMixin, unittest.TestCase):
         r = self.ck("install", "--private", "--adapter", "claude", "--yes")
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
         self.assertEqual(list(shared.iterdir()), [])
-        self.assertIn("wspólnym dla wielu repo", r.stdout)
+        self.assertIn("shared by many repos", r.stdout)
 
     def test_b8_without_git_nothing_changes(self):
         env_path = os.environ["PATH"]
         try:
-            os.environ["PATH"] = str(self.base / "brak")
+            os.environ["PATH"] = str(self.base / "missing")
             r = run_ck("install", "--private", "--adapter", "claude", "--yes", cwd=self.root, home=self.home)
         finally:
             os.environ["PATH"] = env_path
         self.assertNotEqual(r.returncode, 0)
-        self.assertIn("nie mogę uruchomić gita", r.stdout + r.stderr)
+        self.assertIn("cannot run git", r.stdout + r.stderr)
         self.assertEqual(status(self.root), "")
 
     def test_b8_crlf_checkout_is_not_a_conflict(self):
@@ -135,12 +135,12 @@ class FileWriteTest(TempDirMixin, unittest.TestCase):
         git(self.root, "add", "-A")
         git(self.root, "add", "-f", ".github/hooks/ck.json")
         git(self.root, "commit", "-qm", "harness")
-        clone = self.base / "klon"
+        clone = self.base / "clone"
         git(self.base, "-c", "core.autocrlf=true", "clone", "-q", str(self.root), str(clone))
         self.assertIn(b"\r\n", (clone / ".github" / "hooks" / "ck.json").read_bytes())
         r = run_ck("install", "--shared", "--adapter", "copilot", "--yes", cwd=clone, home=self.home)
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
-        self.assertNotIn("konflikt", r.stdout)
+        self.assertNotIn("conflict", r.stdout)
 
 
 class SettingsTest(TempDirMixin, unittest.TestCase):
@@ -161,7 +161,7 @@ class SettingsTest(TempDirMixin, unittest.TestCase):
         return guard.context_for(ev).bash_level
 
     def test_a6_policy_that_cannot_be_loaded_does_not_loosen_the_guard(self):
-        self.write("adlc.config.json", {"extends": "./brak.json", "safety": {"guards": {"bash": "allow"}}})
+        self.write("adlc.config.json", {"extends": "./missing.json", "safety": {"guards": {"bash": "allow"}}})
         self.assertEqual(self.bash_level(), "deny")
 
     def test_a6_broken_person_settings_fail_closed(self):
@@ -198,7 +198,7 @@ class SettingsTest(TempDirMixin, unittest.TestCase):
 
 
 
-RM = "r" + "m"          # polecenia usuwania składane, żeby ten plik nie wyglądał jak skrypt niszczący
+RM = "r" + "m"          # delete commands are assembled so that this file does not look like a destructive script
 
 
 class GuardTest(TempDirMixin, unittest.TestCase):
@@ -206,7 +206,7 @@ class GuardTest(TempDirMixin, unittest.TestCase):
         super().setUp()
         self.root = make_repo(self.base, "r")
         self.ctx = guard.Context(self.root, self.root)
-        p = mock.patch("ck.guard.tempfile.gettempdir", return_value=str(self.base / "tmp-gdzie-indziej"))
+        p = mock.patch("ck.guard.tempfile.gettempdir", return_value=str(self.base / "tmp-somewhere-else"))
         p.start()
         self.addCleanup(p.stop)
 
@@ -297,7 +297,7 @@ class SecretScanTest(unittest.TestCase):
 
     def test_a10_env_file_itself_is_a_finding(self):
         diff = "diff --git a/.env b/.env\n--- /dev/null\n+++ b/.env\n@@ -0,0 +1 @@\n+DEBUG=1\n"
-        self.assertTrue(any("plik .env" in f.rule for f in secrets._scan_diff(diff, [])))
+        self.assertTrue(any(".env file" in f.rule for f in secrets._scan_diff(diff, [])))
         example = diff.replace(".env", ".env.example")
         self.assertEqual(secrets._scan_diff(example, []), [])
 
@@ -322,23 +322,23 @@ class InitTest(TempDirMixin, unittest.TestCase):
         return facts.collect(self.root)
 
     def test_b5_non_utf8_agents_md_is_refused_not_corrupted(self):
-        raw = "# Zasady\n\nZażółć gęślą\n".encode("cp1250")
+        raw = "# Rules\n\nZażółć gęślą\n".encode("cp1250")      # deliberately Polish and not UTF-8
         (self.root / "AGENTS.md").write_bytes(raw)
-        (self.root / "s.md").write_text("## Projekt\nTesty: make test\n", encoding="utf-8")
+        (self.root / "s.md").write_text("## Project\nTests: make test\n", encoding="utf-8")
         r = self.ck("init", "--section", "s.md")
         self.assertNotEqual(r.returncode, 0)
         self.assertIn("UTF-8", r.stderr.decode("utf-8"))
         self.assertEqual((self.root / "AGENTS.md").read_bytes(), raw)
 
     def test_b5_section_input_is_utf8_whatever_the_console(self):
-        (self.root / "s.md").write_bytes("## Projekt\nZa\xbf\n".encode("latin-1"))
+        (self.root / "s.md").write_bytes("## Project\nZa\xbf\n".encode("latin-1"))
         r = self.ck("init", "--section", "s.md", "--dry-run")
         self.assertEqual(r.returncode, 2)
         self.assertNotIn(b"Traceback", r.stderr)
-        r = self.ck("init", "--section", "-", stdin="\ufeff## Projekt\nZażółć gęślą jaźń\n".encode("utf-8"))
+        r = self.ck("init", "--section", "-", stdin="\ufeff## Project\nZażółć gęślą jaźń\n".encode("utf-8"))
         self.assertEqual(r.returncode, 0, r.stderr.decode("utf-8"))
         text = (self.root / "AGENTS.md").read_text(encoding="utf-8")
-        self.assertIn("Zażółć gęślą jaźń", text)
+        self.assertIn("Zażółć gęślą jaźń", text)      # deliberately Polish: input is UTF-8, the console cp1250
         self.assertNotIn("\ufeff", text)
 
     def test_b6_stacks_and_commands(self):
@@ -368,7 +368,7 @@ class InitTest(TempDirMixin, unittest.TestCase):
         self.assertIn(".NET", self.facts()["stack"])
 
     def test_b6_polish_directory_names(self):
-        write_tree(self.root, {"źródła/a.txt": "x"})
+        write_tree(self.root, {"źródła/a.txt": "x"})     # deliberately non-ASCII: git quotes such paths by default
         git(self.root, "add", "-A")
         git(self.root, "commit", "-qm", "pl")
         self.assertIn("źródła", self.facts()["structure"]["topDirs"])

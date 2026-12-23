@@ -1,18 +1,18 @@
 ---
-description: "ck-adlc: świeża recenzja zmiany przed oddaniem człowiekowi"
+description: "ck-adlc: fresh review of the change before handing it to the human"
 ---
-Przygotuj świeżą recenzję bieżącej zmiany ({{args}}).
+Prepare a fresh review of the current change ({{args}}).
 
-1. Ustal bazę: `git merge-base HEAD @{upstream}`, a gdy gałąź nie ma gałęzi śledzonej, gałąź główną repo.
-2. Zbierz zmianę: `git diff <baza>` oraz listę nowych plików (`git ls-files --others --exclude-standard`).
-3. Uruchom agenta `ck-gates-reviewer` w nowym kontekście. Przekaż mu tylko cel zadania, DoD albo ścieżkę do
-   SPEC.md, diff w treści polecenia i listę nowych plików (przy dużej zmianie: listę zmienionych plików, które
-   przeczyta sam). Nie przekazuj własnej oceny zmiany. Uruchom go na pierwszym planie, nie w tle, i poczekaj
-   na jego raport w tej samej turze: nie planuj wznowienia ani nie kończ tury przed raportem.
-4. Zapisz werdykt recenzenta (lokalna telemetria, `ck info --stats`):
-   `python .ck-adlc/modules/module-gates/hooks/scope.py review --verdict ok|important --important <liczba>`.
-5. Uwagi „Important” popraw albo wyjaśnij, dlaczego ich nie poprawiasz. Drobne uwagi zostaw człowiekowi.
-6. Zakończ raportem dla człowieka: werdykt recenzenta, co poprawiłeś, co zostało, i dosłowne wyjście
-   weryfikatorów (komendy z `ck config gates --json` albo `ck init --facts`).
+1. Determine the base: `git merge-base HEAD @{upstream}`, or, if the branch has no tracked branch, the repo's main branch.
+2. Collect the change: `git diff <base>` and the list of new files (`git ls-files --others --exclude-standard`).
+3. Run the `ck-gates-reviewer` agent in a new context. Give it only the task goal, the DoD or the path to
+   SPEC.md, the diff in the body of the prompt and the list of new files (for a large change: the list of changed files, which
+   it will read itself). Do not pass on your own assessment of the change. Run it in the foreground, not in the background, and wait
+   for its report in the same turn: do not schedule a resume and do not end the turn before the report.
+4. Save the reviewer's verdict (local telemetry, `ck info --stats`):
+   `python .ck-adlc/modules/module-gates/hooks/scope.py review --verdict ok|important --important <number>`.
+5. Fix the "Important" comments or explain why you are not fixing them. Leave the minor comments to the human.
+6. Finish with a report for the human: the reviewer's verdict, what you fixed, what is left, and the verbatim output
+   of the verifiers (commands from `ck config gates --json` or `ck init --facts`).
 
-Nie scalaj zmiany i nie oznaczaj zadania jako zrobione: to robi człowiek.
+Do not merge the change and do not mark the task as done: the human does that.

@@ -1,4 +1,4 @@
-"""Dokumentacja ustawień nadąża za schematem: każdy klucz rdzenia ma wiersz w docs/org-settings.md."""
+"""The settings docs keep up with the schema: every core key has a row in docs/org-settings.md."""
 
 import unittest
 from pathlib import Path
@@ -14,7 +14,7 @@ class SettingsDocTest(unittest.TestCase):
         rows = {line.split("|")[1].strip().strip("`") for line in text.splitlines()
                 if line.startswith("| `")}
         missing = [k for k in config.schema() if k not in rows]
-        self.assertEqual(missing, [], "dopisz klucze do tabeli w docs/org-settings.md, sekcja 5")
+        self.assertEqual(missing, [], "add the keys to the table in docs/org-settings.md, section 5")
 
     def test_every_rule_is_documented(self):
         text = DOC.read_text(encoding="utf-8")

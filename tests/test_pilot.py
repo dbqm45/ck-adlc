@@ -1,4 +1,4 @@
-"""`scripts/pilot.py` bez sieci: korpus jest przypięty i spójny, karta zbiorcza pokazuje, co nie przeszło."""
+"""`scripts/pilot.py` without network: the corpus is pinned and consistent, the summary card shows what did not pass."""
 
 import importlib.util
 import re
@@ -10,7 +10,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 spec = importlib.util.spec_from_file_location("pilot", ROOT / "scripts" / "pilot.py")
 pilot = importlib.util.module_from_spec(spec)
-sys.modules["pilot"] = pilot                  # dataclasses szukają modułu w sys.modules
+sys.modules["pilot"] = pilot                  # dataclasses look for the module in sys.modules
 spec.loader.exec_module(pilot)
 
 
@@ -29,7 +29,7 @@ class PilotTest(unittest.TestCase):
         self.assertRegex(pilot.FAKE_KEY, r"^AKIA[0-9A-Z]{16}$")
 
     def test_fetch_keeps_line_ending_settings_of_the_system(self):
-        """Zmiana `core.autocrlf` po checkoucie dawała losowe `M CLAUDE.md` na Windows (pliki z CRLF przy false)."""
+        """Changing `core.autocrlf` after checkout gave a random `M CLAUDE.md` on Windows (files with CRLF at false)."""
         calls = []
         orig = pilot.git
         pilot.git = lambda cwd, *args, env=None: calls.append(args) or type("R", (), {"returncode": 0})()
@@ -44,15 +44,15 @@ class PilotTest(unittest.TestCase):
     def test_report_lists_failures(self):
         good = pilot.Outcome("a", "Go", install_s=1.5)
         good.add("install", True, "1.5 s")
-        good.add("fakty", True)
+        good.add("facts", True)
         bad = pilot.Outcome("b", "Node", install_s=2.0)
         bad.add("install", True, "2.0 s")
-        bad.add("fakty", False, "test: '-'")
+        bad.add("facts", False, "test: '-'")
         text = pilot.report([good, bad])
         self.assertIn("| a | Go | ✓ 1.5 s | ✓ |", text)
         self.assertIn("| b | Node | ✓ 2.0 s | ✗ |", text)
-        self.assertIn("- **b**, fakty: test: '-'", text)
-        self.assertTrue(re.search(r"Wynik: 1/2 repo bez uwag; najdłuższa instalacja 2\.0 s", text))
+        self.assertIn("- **b**, facts: test: '-'", text)
+        self.assertTrue(re.search(r"Result: 1/2 repos without problems; longest install 2\.0 s", text))
 
 
 if __name__ == "__main__":

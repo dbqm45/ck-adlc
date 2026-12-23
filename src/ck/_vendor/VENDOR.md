@@ -1,10 +1,10 @@
-# Dołączone biblioteki
+# Vendored libraries
 
-Rdzeń nie ma zależności uruchomieniowych (ADR-0002). Formaty, których biblioteka standardowa Pythona 3.10 nie czyta, obsługują dołączone kopie czystego Pythona (ADR-0005). Nie wolno ich edytować; aktualizacja to podmiana całego katalogu i wpis poniżej.
+The core has no runtime dependencies (ADR-0002). Formats that the Python 3.10 standard library cannot read are handled by vendored pure Python copies (ADR-0005). They must not be edited; an update means replacing the whole directory and the entry below.
 
-| Biblioteka | Wersja | Licencja | Źródło | Do czego | Użycie |
+| Library | Version | License | Source | Purpose | Use |
 | --- | --- | --- | --- | --- | --- |
-| PyYAML | 6.0.3 | MIT (`yaml/LICENSE`) | kopia z `tf` `core/factory/_vendor/yaml` (bez rozszerzenia C) | frontmatter `SKILL.md` i plików agentów | tylko `yaml.safe_load` przez `ck.formats` |
-| tomli | 2.2.1 | MIT (`tomli/LICENSE`) | sdist z PyPI, katalog `src/tomli` | odczyt konfiguracji Codex (`~/.codex/config.toml`) | tylko na Pythonie < 3.11; od 3.11 `tomllib` z biblioteki standardowej |
+| PyYAML | 6.0.3 | MIT (`yaml/LICENSE`) | copy from `tf` `core/factory/_vendor/yaml` (without the C extension) | frontmatter of `SKILL.md` and agent files | only `yaml.safe_load` through `ck.formats` |
+| tomli | 2.2.1 | MIT (`tomli/LICENSE`) | sdist from PyPI, directory `src/tomli` | reading the Codex configuration (`~/.codex/config.toml`) | only on Python < 3.11; from 3.11 `tomllib` from the standard library |
 
-Importy wyłącznie przez `ck.formats`; reszta kodu nie importuje `ck._vendor` bezpośrednio.
+Imports only through `ck.formats`; the rest of the code does not import `ck._vendor` directly.

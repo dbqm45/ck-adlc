@@ -1,137 +1,137 @@
 # module-paths
 
-Router `/ck:work` i trzy ścieżki zadań: szybka zmiana, bug i feature ([ADR-0010](../../docs/adr/0010-task-paths-module-paths.md),
-[ADR-0012](../../docs/adr/0012-quick-change-limits.md), [ADR-0015](../../docs/adr/0015-feature-path.md), plan działania, Etapy 3 i 4). Wymaga `module-gates`: każda
-ścieżka kończy się tymi samymi bramkami (weryfikatory, zakres, testy, recenzja, merge przez człowieka).
+The `/ck:work` router and three task paths: quick change, bug and feature ([ADR-0010](../../docs/adr/0010-task-paths-module-paths.md),
+[ADR-0012](../../docs/adr/0012-quick-change-limits.md), [ADR-0015](../../docs/adr/0015-feature-path.md), action plan, Stages 3 and 4). Requires `module-gates`: every
+path ends with the same gates (verifiers, scope, tests, review, merge by the human).
 
 ```
 ck module add github:dbqm45/ck-adlc/modules/module-gates@vX.Y.Z --yes
 ck module add github:dbqm45/ck-adlc/modules/module-paths@vX.Y.Z --yes
 ```
 
-Kroki ścieżek wymuszają hooki i skrypt modułu, a nie tekst, który model ma zapamiętać. Skille ścieżek
-(`ck-path-quick`, `ck-path-bug`, `ck-path-feature`) mają `invocation: path`: nie trafiają na listę skilli, komenda każe je przeczytać
-z kopii modułu.
+The steps of the paths are enforced by hooks and the module script, not by text the model has to remember. The path skills
+(`ck-path-quick`, `ck-path-bug`, `ck-path-feature`) have `invocation: path`: they do not go on the skill list, the command says to read them
+from the module copy.
 
-## Router `/ck:work`
+## The `/ck:work` router
 
-Typ zgłoszenia (bug, story, task) to tylko wartość startowa. Agent ocenia trzy sygnały i podaje je skryptowi,
-który stosuje reguły deterministycznie:
+The ticket type (bug, story, task) is only a starting value. The agent assesses three signals and passes them to the script,
+which applies the rules deterministically:
 
 ```
 python .ck-adlc/modules/module-paths/hooks/paths.py route --kind bug --unclear no --oracle yes --paths calc.py --lines 10
-{"path": "bug", "reason": "błąd z wyrocznią: test repro, poprawka, ten sam test zielony", "effort": "medium"}
+{"path": "bug", "reason": "bug with an oracle: repro test, fix, the same test green", "effort": "medium"}
 ```
 
-| Warunek (w tej kolejności) | Ścieżka |
+| Condition (in this order) | Path |
 | --- | --- |
-| epik albo spike | `human`: rozbicie albo pytanie i limit czasu uzgadnia człowiek |
-| pliki w `paths.riskPaths`, `gates.scope.protectedPaths` albo pliki zależności | `feature`: specyfikacja i plan do zatwierdzenia przez człowieka |
-| nie da się napisać DoD bez pytań | `ask`: jedno pytanie z rekomendacją |
-| bug z wyrocznią (test, CI) | `bug` |
-| bug bez wyroczni | `feature` |
-| w progach szybkiej zmiany | `quick` |
-| większe | `feature` |
+| epic or spike | `human`: the split, or the question and the time limit, is agreed by the human |
+| files in `paths.riskPaths`, `gates.scope.protectedPaths` or dependency files | `feature`: spec and plan to be approved by the human |
+| the DoD cannot be written without questions | `ask`: one question with a recommendation |
+| bug with an oracle (test, CI) | `bug` |
+| bug without an oracle | `feature` |
+| within the quick change limits | `quick` |
+| larger | `feature` |
 
-Agent nie wybiera ścieżki łagodniejszej niż wynik `route`. Człowiek może ją zmienić (`/ck:quick`, `/ck:bug`,
-`/ck:feature`). `effort` to poziom wysiłku fazy z `paths.effort` (niżej).
+The agent does not choose a path milder than the `route` result. The human can change it (`/ck:quick`, `/ck:bug`,
+`/ck:feature`). `effort` is the effort level of the phase from `paths.effort` (below).
 
-## Szybka zmiana (`/ck:quick`)
+## Quick change (`/ck:quick`)
 
-1. `paths.py start quick --title … --dod "<DoD w jednym zdaniu>"`: plik zadania w `paths.dir` i stan zadania.
-2. Zmiana, test, gdy zmienia się zachowanie, weryfikatory.
-3. Przy zakończeniu tury hook liczy zmianę względem stanu z chwili startu (commity, drzewo, nowe pliki; bez
-   plików zadań, `paths.quick.ignore` i artefaktów budowania). Ponad `paths.quick.limits` (100 linii, 5 plików),
-   w ścieżkach ryzyka albo w zależnościach sprawa idzie raz do człowieka: zadanie wymaga specyfikacji (ścieżka feature).
-4. `paths.py finish` zamyka zadanie (status `done`).
+1. `paths.py start quick --title … --dod "<DoD in one sentence>"`: a task file in `paths.dir` and the task state.
+2. The change, a test when behavior changes, the verifiers.
+3. At the end of the turn a hook counts the change against the state at the start (commits, tree, new files; without
+   task files, `paths.quick.ignore` and build artifacts). Above `paths.quick.limits` (100 lines, 5 files),
+   in risk paths or in dependencies the matter goes to the human once: the task requires a specification (feature path).
+4. `paths.py finish` closes the task (status `done`).
 
-Router kieruje błąd w samym teście (zgłoszenie `bug`, wszystkie pliki to testy) do szybkiej zmiany: ścieżka bug
-wymaga poprawki kodu i odrzuca weryfikację, gdy zmienił się tylko test.
+The router sends a bug in the test itself (a `bug` ticket, all files are tests) to a quick change: the bug path
+requires a code fix and rejects the verification when only the test changed.
 
 ## Bug (`/ck:bug`)
 
-1. `paths.py start bug --title … --current … --expected … --unchanged …`: wszystkie trzy są wymagane.
-2. Test repro w testach projektu. Hook `pre-tool` odrzuca zapis kodu (poza testami i plikami zadań), dopóki repro
-   nie jest zapisane.
-3. `paths.py repro --cmd "<komenda testu>" --expect "<fragment komunikatu>"`: odmawia, gdy kod już zmieniono, test
-   przechodzi, nie uruchomił się (środowisko) albo pada z innego powodu. Wynik trafia do pliku zadania.
-4. Poprawka, potem `paths.py verify`: ten sam test przechodzi, a kod się zmienił (zmiana samego testu nie
-   wystarczy). Status `verified`.
-5. Przy zakończeniu tury: zmiana kodu bez repro albo bez `verify` blokuje. Commit z poprawką musi zawierać plik
-   zadania i test.
+1. `paths.py start bug --title … --current … --expected … --unchanged …`: all three are required.
+2. A repro test in the project's tests. The `pre-tool` hook rejects code writes (other than tests and task files) until the repro
+   is saved.
+3. `paths.py repro --cmd "<test command>" --expect "<message fragment>"`: refuses when the code has already changed, the test
+   passes, did not run (environment) or fails for another reason. The result goes into the task file.
+4. The fix, then `paths.py verify`: the same test passes and the code has changed (changing only the test is not
+   enough). Status `verified`.
+5. At the end of the turn: a code change without repro or without `verify` blocks. The commit with the fix must contain the task
+   file and the test.
 
-Tura bez zmian w kodzie (analiza, pytanie do człowieka) przechodzi.
+A turn without code changes (analysis, a question to the human) passes.
 
 ## Feature (`/ck:feature`)
 
-Specyfikacja przed kodem i jedna bramka spec+plan, którą zatwierdza człowiek.
+Specification before code and one spec+plan gate, approved by the human.
 
 1. `paths.py start feature --title … --problem … --outcome … [--affected …] [--constraints …] [--questions "a; b"]`:
-   plik specyfikacji z intentem i miejscem na Wymagania, Unchanged i Plan. Otwarte pytania (`- [ ]`) rozstrzyga
-   człowiek.
-2. Agent uzupełnia Wymagania (każde z kryterium akceptacji), Unchanged (każda reguła z odwołaniem do pliku w repo
-   w odwrotnych apostrofach, np. `` `docs/domena.md#rabaty` ``) i Plan.
-3. `paths.py spec-check`: kompletność, brak otwartych pytań, odwołania Unchanged do istniejących plików; gdy repo
-   ma dokumenty domeny (`paths.domainDocs`, `ck init --facts` → `domain`), specyfikacja musi się do nich odwołać.
-4. Recenzja agentem `ck-paths-spec-reviewer` (świeży kontekst, tylko odczyt): sprzeczność z domeną albo
-   z Unchanged daje `conflict`. `paths.py spec-review --verdict ok|conflict --notes …` zapisuje wynik.
-5. Koniec tury przekazuje sprawę człowiekowi: `paths.py approve` w jego terminalu (agentowi hook to odrzuca).
-   Zatwierdzenie dotyczy skrótu treści; zmiana specyfikacji po nim je unieważnia. `--despite-conflict` zatwierdza
-   mimo konfliktu, z wpisem w pliku.
-6. `paths.py handoff --note …` (albo `/ck:handoff`): plik przekazania `<zadanie>.handoff.md` z poleceniem startu
-   nowej sesji i effortem fazy. Implementacja w nowej sesji.
-7. Implementacja według planu, `paths.py finish`, commit ze specyfikacją, `/ck:review`.
+   a spec file with the intent and room for Requirements, Unchanged and Plan. Open questions (`- [ ]`) are settled by
+   the human.
+2. The agent completes Requirements (each with an acceptance criterion), Unchanged (each rule with a reference to a file in the repo
+   in backticks, e.g. `` `docs/domain.md#discounts` ``) and Plan.
+3. `paths.py spec-check`: completeness, no open questions, Unchanged references to existing files; when the repo
+   has domain documents (`paths.domainDocs`, `ck init --facts` → `domain`), the spec must refer to them.
+4. Review by the `ck-paths-spec-reviewer` agent (fresh context, read only): a contradiction with the domain or
+   with Unchanged gives `conflict`. `paths.py spec-review --verdict ok|conflict --notes …` saves the result.
+5. The end of the turn refers the matter to the human: `paths.py approve` in their terminal (a hook rejects it for the agent).
+   The approval applies to the content hash; changing the spec afterwards invalidates it. `--despite-conflict` approves
+   despite the conflict, with an entry in the file.
+6. `paths.py handoff --note …` (or `/ck:handoff`): the handoff file `<task>.handoff.md` with the start command for
+   a new session and the phase effort. Implementation in a new session.
+7. Implementation according to the plan, `paths.py finish`, a commit with the spec, `/ck:review`.
 
-Do zatwierdzenia hook `pre-tool` odrzuca zapis poza plikiem specyfikacji (także testów), a koniec tury z takimi
-zmianami jest blokowany. Commit z implementacją musi zawierać plik specyfikacji.
+Until approval the `pre-tool` hook rejects writes outside the spec file (tests included), and the end of the turn with such
+changes is blocked. The commit with the implementation must contain the spec file.
 
-## Granica faz i effort
+## Phase boundary and effort
 
-- `paths.py handoff` działa dla każdej ścieżki: zamyka fazę plikiem przekazania.
-- Gdy narzędzie podaje zapis sesji, koniec tury raz proponuje zamknięcie fazy po przekroczeniu
-  `paths.phase.warn` (80 tys. tokenów). Claude Code i Codex podają liczbę tokenów; dla pozostałych to szacunek
-  z rozmiaru zapisu (zawyża).
-- Effort ustawia się przy starcie sesji, nigdy w jej trakcie. Plik przekazania podaje polecenie startu:
-  `claude --effort medium`, `codex -c model_reasoning_effort=medium`; Gemini CLI i Copilot nie mają takiej flagi.
+- `paths.py handoff` works for every path: it closes the phase with a handoff file.
+- When the tool provides the session transcript, the end of the turn suggests once to close the phase after exceeding
+  `paths.phase.warn` (80k tokens). Claude Code and Codex report the number of tokens; for the others it is an estimate
+  from the transcript size (overestimates).
+- Effort is set when starting the session, never during it. The handoff file gives the start command:
+  `claude --effort medium`, `codex -c model_reasoning_effort=medium`; Gemini CLI and Copilot have no such flag.
 
-## Stan i artefakty
+## State and artifacts
 
-| Co | Gdzie |
+| What | Where |
 | --- | --- |
-| plik zadania: DoD, Current/Expected/Unchanged z repro albo specyfikacja feature z recenzją i zatwierdzeniem | `paths.dir` (domyślnie `docs/ck/tasks/`), do commita |
-| plik przekazania fazy | obok pliku zadania: `<zadanie>.handoff.md` |
-| stan aktywnego zadania (ścieżka, baza, status, repro) | `.git/ck-adlc/paths/task.json`, lokalnie |
+| task file: DoD, Current/Expected/Unchanged with repro, or the feature spec with the review and the approval | `paths.dir` (default `docs/ck/tasks/`), to be committed |
+| phase handoff file | next to the task file: `<task>.handoff.md` |
+| state of the active task (path, base, status, repro) | `.git/ck-adlc/paths/task.json`, local |
 
-`paths.py status` pokazuje aktywne zadanie, `paths.py clear` je czyści (plik zadania zostaje; niezakończone zadanie trafia do telemetrii jako porzucone, tak samo przy `start --replace`). Nowy `start`
-odmawia, dopóki poprzednie zadanie nie jest `verified`, `done` albo przekazane człowiekowi (`--replace` zastępuje).
+`paths.py status` shows the active task, `paths.py clear` clears it (the task file stays; an unfinished task goes to telemetry as abandoned, same as with `start --replace`). A new `start`
+refuses until the previous task is `verified`, `done` or referred to the human (`--replace` replaces it).
 
-## Telemetria
+## Telemetry
 
-Odpowiedź hooka niesie etykietę ścieżki i zadania (`labels`) i rodzaj blokady (`kind`), a polecenia skryptu
-(`route`, `start`, `repro`, `verify`, `spec-review`, `approve`, `handoff`, `finish`) dopisują zdarzenie do
-lokalnego dziennika hooków rdzenia. `ck info --stats` liczy z nich metryki per ścieżka i parę główną (czas do
-merge'a pliku zadania, reverty i poprawki): [docs/telemetry.md](../../docs/telemetry.md).
+The hook response carries the path and task labels (`labels`) and the kind of block (`kind`), and the script commands
+(`route`, `start`, `repro`, `verify`, `spec-review`, `approve`, `handoff`, `finish`) append an event to
+the core's local hook log. From these `ck info --stats` counts metrics per path and the main pair (time to
+merge of the task file, reverts and fixes): [docs/telemetry.md](../../docs/telemetry.md).
 
-## Ustawienia
+## Settings
 
-| Klucz | Domyślnie | Znaczenie |
+| Key | Default | Meaning |
 | --- | --- | --- |
-| `paths.dir` | `docs/ck/tasks` | katalog plików zadań |
-| `paths.quick.limits` | `{"lines": 100, "files": 5}` | progi szybkiej zmiany (ADR-0012) |
-| `paths.quick.ignore` | `[]` | pliki pomijane w progach (np. generowane) |
-| `paths.domainDocs` | `[]` (wzorce domyślne: DOMAIN.md, CONTEXT.md, GLOSSARY.md, `docs/domena*.md`, `docs/domain*.md` …) | dokumenty domeny, do których musi się odwołać specyfikacja; lista `grow` |
-| `paths.effort` | `{}` (quick low, bug medium, feature.spec high, feature.impl medium, review medium) | effort per ścieżka i faza |
-| `paths.phase.warn` | `{"tokens": 80000}` | próg kontekstu, po którym koniec tury proponuje nową sesję; 0 wyłącza |
-| `paths.riskPaths` | auth, security, migracje, `*.sql`, infra, terraform, deploy, k8s, helm, `.github`, `.env*`, secrets | zawsze wymagają planu; lista `grow`: projekt i osoba mogą dodać, nie mogą usunąć |
+| `paths.dir` | `docs/ck/tasks` | directory of the task files |
+| `paths.quick.limits` | `{"lines": 100, "files": 5}` | limits of a quick change (ADR-0012) |
+| `paths.quick.ignore` | `[]` | files skipped in the limits (e.g. generated) |
+| `paths.domainDocs` | `[]` (default patterns: DOMAIN.md, CONTEXT.md, GLOSSARY.md, `docs/domena*.md`, `docs/domain*.md` …) | domain documents the spec must refer to; a `grow` list |
+| `paths.effort` | `{}` (quick low, bug medium, feature.spec high, feature.impl medium, review medium) | effort per path and phase |
+| `paths.phase.warn` | `{"tokens": 80000}` | context threshold after which the end of the turn suggests a new session; 0 turns it off |
+| `paths.riskPaths` | auth, security, migrations, `*.sql`, infra, terraform, deploy, k8s, helm, `.github`, `.env*`, secrets | always need a plan; a `grow` list: the project and the person can add, not remove |
 
-## Ograniczenia
+## Limitations
 
-- Ścieżki refaktor, spike i epik jeszcze nie istnieją: router kieruje je do feature albo do człowieka.
-- Blokada `approve` to wzorzec na poleceniu powłoki: chroni przed skrótem, nie przed celowym obejściem; wpis
-  zatwierdzenia z nazwą osoby i skrótem jest w pliku specyfikacji.
-- `spec-check` nie rozumie treści; sprzeczność znaczeniową z domeną wskazuje recenzent.
-- Progi są liczone przy zakończeniu tury, więc agent może je przekroczyć w trakcie jednej tury; wtedy kończy
-  raportem zamiast rozwijać zmianę.
-- `repro` sprawdza powód błędu fragmentem komunikatu (`--expect`), a nie znaczeniem testu. Czy test sprawdza
-  właściwe zachowanie, ocenia recenzent.
-- Bez `ck` w `PATH` skrypt agenta używa ustawień domyślnych (hooki dostają ustawienia z `ck hook`).
+- The refactor, spike and epic paths do not exist yet: the router sends them to feature or to the human.
+- The `approve` block is a pattern on the shell command: it protects against a shortcut, not a deliberate workaround; the
+  approval entry with the person's name and the hash is in the spec file.
+- `spec-check` does not understand the content; a contradiction in meaning with the domain is pointed out by the reviewer.
+- The limits are counted at the end of the turn, so the agent can exceed them within one turn; it then finishes
+  with a report instead of developing the change.
+- `repro` checks the reason for the failure by a message fragment (`--expect`), not by the meaning of the test. Whether the test checks
+  the right behavior is judged by the reviewer.
+- Without `ck` in `PATH` the agent's script uses the default settings (the hooks get the settings from `ck hook`).

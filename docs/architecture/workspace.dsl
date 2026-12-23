@@ -1,4 +1,4 @@
-workspace "ck-adlc" "Harness: mały rdzeń, moduły module-*, komendy /ck:*, trzy warstwy ustawień. Szkic do decyzji, wersja 4, 17 gru 2026." {
+workspace "ck-adlc" "Harness: small core, module-* modules, /ck:* commands, three settings layers. Draft for decision, version 4, 17 Dec 2026." {
 
     !identifiers hierarchical
 
@@ -7,148 +7,148 @@ workspace "ck-adlc" "Harness: mały rdzeń, moduły module-*, komendy /ck:*, trz
             "structurizr.groupSeparator" "/"
         }
 
-        dev = person "Programista" "Pracuje w wybranym narzędziu agentowym komendami /ck:*. Ustawia własne preferencje i dokłada moduły."
-        lead = person "Zespół projektu" "Ustala moduły, domyślne typy pracy, sufity autonomii i blokady w adlc.config.json."
-        author = person "Autor modułu" "Pisze moduły module-* (manifest ck-module.json, skrypty w Pythonie stdlib)."
+        dev = person "Developer" "Works in the chosen agent tool with /ck:* commands. Sets their own preferences and adds modules."
+        lead = person "Project team" "Sets modules, default work types, autonomy ceilings and locks in adlc.config.json."
+        author = person "Module author" "Writes module-* modules (ck-module.json manifest, scripts in Python stdlib)."
 
-        agentTool = softwareSystem "Narzędzie agentowe" "Claude Code, Codex CLI, Gemini CLI. Czyta skille i komendy, wykonuje kroki agenta." "Zewnętrzny"
-        llm = softwareSystem "Model językowy" "Anthropic, OpenAI, Google. Harness nigdy nie woła go sam." "Zewnętrzny"
-        jira = softwareSystem "Jira" "Zgłoszenia." "Zewnętrzny"
-        figma = softwareSystem "Figma" "Projekty UI." "Zewnętrzny"
-        orgGit = softwareSystem "Repo git organizacji" "Pakiet ck-adlc i moduły (uv tool install, ck module add)." "Zewnętrzny"
-        ci = softwareSystem "CI (GitHub Actions)" "Tylko deterministyczne komendy, bez AI." "Zewnętrzny"
-        repo = softwareSystem "Repozytorium projektu" "Kod, testy, specy (docs/specs)." "Zewnętrzny"
+        agentTool = softwareSystem "Agent tool" "Claude Code, Codex CLI, Gemini CLI. Reads skills and commands, performs the agent's steps." "External"
+        llm = softwareSystem "Language model" "Anthropic, OpenAI, Google. The harness never calls it itself." "External"
+        jira = softwareSystem "Jira" "Tickets." "External"
+        figma = softwareSystem "Figma" "UI designs." "External"
+        orgGit = softwareSystem "Organization git repo" "The ck-adlc package and modules (uv tool install, ck module add)." "External"
+        ci = softwareSystem "CI (GitHub Actions)" "Deterministic commands only, no AI." "External"
+        repo = softwareSystem "Project repository" "Code, tests, specs (docs/specs)." "External"
 
-        harness = softwareSystem "ck-adlc" "Harness: mały rdzeń i moduły module-*." {
+        harness = softwareSystem "ck-adlc" "Harness: small core and module-* modules." {
 
-            group "Rdzeń (instaluje każdy)" {
-                cli = container "ck (rdzeń)" "ck install, update, info, uninstall, config, module; namespace skilli; adaptery; minimum bezpieczeństwa." "Python 3.10+ stdlib" "Rdzeń" {
-                    lifecycle = component "Instalacja i cykl życia" "install, update (backup, rollback), info (diagnoza), uninstall. Manifest z sumami, .git/info/exclude." "Python" "Rdzeń"
-                    config = component "Ustawienia (4 warstwy)" "rdzeń → organizacja → projekt → osoba. deep_merge, locked, enforced, listy tylko zwężane. ck config pokazuje wartość i warstwę." "Python" "Rdzeń"
-                    modules = component "Menedżer modułów" "ck module list, add, remove, update. ck-module.json: name, type, core, requires, provides. Moduły wymagane przez projekt." "Python" "Rdzeń"
-                    skills = component "Namespace i widoczność skilli" "Prefiks ck-, tylko skille włączonych modułów, disable-model-invocation, name_only_prefixes, audyt skilli." "Python" "Rdzeń"
-                    adapters = component "Adaptery dostawców" "Claude (.claude, plugin /ck:*), Codex (AGENTS.md), Gemini (.gemini/commands/ck). Tiery fast, std, deep." "Python" "Rdzeń"
-                    safety = component "Minimum bezpieczeństwa" "Blok w AGENTS.md, skan sekretów (git pre-commit), guardy poleceń i ścieżek przez hooki adaptera." "Python" "Rdzeń"
-                    init = component "Init" "Fakty o repo bez modelu: stos, skrypty, CI, styl commitów. Propozycja adlc.config.json." "Python" "Rdzeń"
+            group "Core (installed by everyone)" {
+                cli = container "ck (core)" "ck install, update, info, uninstall, config, module; skill namespace; adapters; safety minimum." "Python 3.10+ stdlib" "Core" {
+                    lifecycle = component "Installation and lifecycle" "install, update (backup, rollback), info (diagnosis), uninstall. Manifest with checksums, .git/info/exclude." "Python" "Core"
+                    config = component "Settings (4 layers)" "core → organization → project → person. deep_merge, locked, enforced, lists only narrowed. ck config shows the value and the layer." "Python" "Core"
+                    modules = component "Module manager" "ck module list, add, remove, update. ck-module.json: name, type, core, requires, provides. Modules required by the project." "Python" "Core"
+                    skills = component "Skill namespace and visibility" "ck- prefix, only skills of enabled modules, disable-model-invocation, name_only_prefixes, skill audit." "Python" "Core"
+                    adapters = component "Provider adapters" "Claude (.claude, plugin /ck:*), Codex (AGENTS.md), Gemini (.gemini/commands/ck). Tiers fast, std, deep." "Python" "Core"
+                    safety = component "Safety minimum" "Block in AGENTS.md, secret scan (git pre-commit), command and path guards through adapter hooks." "Python" "Core"
+                    init = component "Init" "Repo facts without a model: stack, scripts, CI, commit style. Proposed adlc.config.json." "Python" "Core"
                 }
-                coreSkills = container "Komendy i skille rdzenia" "/ck (rozmowa w harnessie), /ck:init, /ck:module, /ck:help." "Markdown, .agents/skills/ck-*" "Rdzeń,Plik"
-                orgPolicy = container "Polityka organizacji" "Warstwa 2: defaults (zalecenia) i enforced (dozwolone modele, źródła modułów, minimum guardów, moduły wymagane). Wskazywana przez extends (ADR-0006)." "adlc.org.json albo github:org/repo/plik@wersja" "Ustawienia,Plik"
-                projectConfig = container "Ustawienia projektu" "Warstwa 3: moduły włączone i wymagane, typy pracy per rodzaj zgłoszenia, wariant sdd, sufity autonomii, locked." "adlc.config.json" "Ustawienia,Plik"
-                personalConfig = container "Ustawienia osoby" "Warstwa 4: adapter, domyślna autonomia, ulubione typy, język, moduły osobiste." "~/.ck-adlc/config.json, .ck-adlc/me.json" "Ustawienia,Plik"
+                coreSkills = container "Core commands and skills" "/ck (conversation in the harness), /ck:init, /ck:module, /ck:help." "Markdown, .agents/skills/ck-*" "Core,File"
+                orgPolicy = container "Organization policy" "Layer 2: defaults (recommendations) and enforced (allowed models, module sources, guard minimum, required modules). Referenced by extends (ADR-0006)." "adlc.org.json or github:org/repo/file@version" "Settings,File"
+                projectConfig = container "Project settings" "Layer 3: enabled and required modules, work types per ticket kind, sdd variant, autonomy ceilings, locked." "adlc.config.json" "Settings,File"
+                personalConfig = container "Person settings" "Layer 4: adapter, default autonomy, favorite types, language, personal modules." "~/.ck-adlc/config.json, .ck-adlc/me.json" "Settings,File"
             }
 
-            group "Moduły/Praca nad zadaniami" {
-                workflow = container "module-workflow" "/ck:work, /ck:dev --sdd, /ck:bugfix, /ck:quick, /ck:research. Silnik etapów, zgody, STOP, dowody, ryzyko i waga." "type: workflow" "Moduł,Workflow" {
-                    router = component "Router /ck:work" "Rozpoznaje wejście, ocenia niejasność, sprawdzalność i zasięg; wybiera typ i tryb; jedno zdanie uzasadnienia; pyta najwyżej raz." "Python + skill" "Workflow"
-                    types = component "Typy pracy" "sdd (first, anchored, as-source), bugfix (z eskalacją), quick (limit rozmiaru), research (bez kodu). Definicje w types/*.json." "JSON" "Workflow"
-                    engine = component "Silnik etapów" "ck next: etap, aktor (script, agent, human), komenda, skill, bramka. Stan tylko z plików." "Python" "Workflow"
-                    autonomy = component "Osie trybu" "Planowanie: none, plan, spec. Autonomia: step, gates, auto. Sufity z projektu i wagi." "Python" "Workflow"
-                    approvals = component "Zgody i STOP" "ck approve --by=human, STOP w stałym kształcie, najwyżej 2 próby naprawy na bramkę." "Python" "Workflow"
-                    evidence = component "Dowody" "Przebiegi testów z odciskiem plików, no-run, stale-*, podsumowanie do PR." "Python" "Workflow"
-                    risk = component "Ryzyko i waga" "Obszary wysokiego ryzyka, słowa wrażliwe, osłabione testy, waga light, normal, full." "Python" "Workflow"
-                    tasks = component "Zadania" "ck task start, list, status. Stan w .ck-adlc-docs/tasks/<id>." "Python" "Workflow"
+            group "Modules/Task work" {
+                workflow = container "module-workflow" "/ck:work, /ck:dev --sdd, /ck:bugfix, /ck:quick, /ck:research. Stage engine, approvals, STOP, evidence, risk and weight." "type: workflow" "Module,Workflow" {
+                    router = component "/ck:work router" "Recognizes the input, rates ambiguity, verifiability and reach; picks the type and mode; one sentence of justification; asks at most once." "Python + skill" "Workflow"
+                    types = component "Work types" "sdd (first, anchored, as-source), bugfix (with escalation), quick (size limit), research (no code). Definitions in types/*.json." "JSON" "Workflow"
+                    engine = component "Stage engine" "ck next: stage, actor (script, agent, human), command, skill, gate. State from files only." "Python" "Workflow"
+                    autonomy = component "Mode axes" "Planning: none, plan, spec. Autonomy: step, gates, auto. Ceilings from the project and the weight." "Python" "Workflow"
+                    approvals = component "Approvals and STOP" "ck approve --by=human, STOP in a fixed shape, at most 2 fix attempts per gate." "Python" "Workflow"
+                    evidence = component "Evidence" "Test runs with a file fingerprint, no-run, stale-*, summary for the PR." "Python" "Workflow"
+                    risk = component "Risk and weight" "High-risk areas, sensitive words, weakened tests, weight light, normal, full." "Python" "Workflow"
+                    tasks = component "Tasks" "ck task start, list, status. State in .ck-adlc-docs/tasks/<id>." "Python" "Workflow"
                 }
-                anchors = container "module-anchors" "Kotwice AC-n ↔ testy, delty speca, dryf, [replaces KEY AC-n]. Dla sdd anchored i as-source." "type: workflow" "Moduł,Workflow"
+                anchors = container "module-anchors" "AC-n ↔ test anchors, spec deltas, drift, [replaces KEY AC-n]. For sdd anchored and as-source." "type: workflow" "Module,Workflow"
             }
 
-            group "Moduły/Review (bez trybów)" {
-                review = container "module-review" "/ck:code-review i etap review w workflow. Stałe soczewki: poprawność, ryzyko, prostota. Waga zmienia liczbę soczewek. Bramka review-closed." "type: review" "Moduł,Review"
+            group "Modules/Review (no modes)" {
+                review = container "module-review" "/ck:code-review and the review stage in workflow. Fixed lenses: correctness, risk, simplicity. The weight changes the number of lenses. review-closed gate." "type: review" "Module,Review"
             }
 
-            group "Moduły/Integracje i stos" {
-                mJira = container "module-jira" "Zgłoszenie → ticket.json (MCP albo REST)." "type: tracker" "Moduł,Integracja"
-                mFigma = container "module-figma" "Węzły i teksty z Figmy w briefie." "type: design" "Moduł,Integracja"
-                mNx = container "module-nx" "Obszary z domen Nx, granice importów." "type: stack" "Moduł,Stos"
-                mJest = container "module-jest" "Runner testów i odczyt wyniku." "type: stack" "Moduł,Stos"
-                mJava = container "module-java" "Maven, JUnit." "type: stack" "Moduł,Stos"
+            group "Modules/Integrations and stack" {
+                mJira = container "module-jira" "Ticket → ticket.json (MCP or REST)." "type: tracker" "Module,Integration"
+                mFigma = container "module-figma" "Nodes and texts from Figma in the brief." "type: design" "Module,Integration"
+                mNx = container "module-nx" "Areas from Nx domains, import boundaries." "type: stack" "Module,Stack"
+                mJest = container "module-jest" "Test runner and result reading." "type: stack" "Module,Stack"
+                mJava = container "module-java" "Maven, JUnit." "type: stack" "Module,Stack"
             }
 
-            group "Moduły/Projektowanie i wiedza" {
-                productDesign = container "module-product-design" "/ck:product-design: od pomysłu do PRD i kryteriów." "type: design" "Moduł,Wiedza"
-                practices = container "module-practices" "Grounding, git workflow, conventional commits z tf." "type: knowledge" "Moduł,Wiedza"
+            group "Modules/Design and knowledge" {
+                productDesign = container "module-product-design" "/ck:product-design: from idea to PRD and criteria." "type: design" "Module,Knowledge"
+                practices = container "module-practices" "Grounding, git workflow, conventional commits from tf." "type: knowledge" "Module,Knowledge"
             }
 
         }
 
-        # Ludzie
+        # People
         dev -> agentTool "/ck, /ck:work, /ck:code-review"
         dev -> harness.cli "ck install, ck config, ck module add"
-        dev -> harness.personalConfig "Preferencje"
-        lead -> harness.projectConfig "Moduły, typy, sufity, blokady"
-        author -> orgGit "Publikuje moduły"
+        dev -> harness.personalConfig "Preferences"
+        lead -> harness.projectConfig "Modules, types, ceilings, locks"
+        author -> orgGit "Publishes modules"
 
-        # Narzędzie agentowe
-        agentTool -> llm "Prompty"
-        agentTool -> harness.coreSkills "Czyta komendy i skille rdzenia"
-        agentTool -> harness.workflow "Czyta komendy i skille workflow, woła ck next"
-        agentTool -> harness.review "Czyta skill review"
+        # Agent tool
+        agentTool -> llm "Prompts"
+        agentTool -> harness.coreSkills "Reads core commands and skills"
+        agentTool -> harness.workflow "Reads workflow commands and skills, calls ck next"
+        agentTool -> harness.review "Reads the review skill"
 
-        # Rdzeń
-        harness.cli -> orgGit "Pobiera rdzeń i moduły"
-        harness.cli -> repo "Czyta fakty o repo"
-        ci -> harness.cli "ck info, bramki modułów"
+        # Core
+        harness.cli -> orgGit "Fetches the core and modules"
+        harness.cli -> repo "Reads repo facts"
+        ci -> harness.cli "ck info, module gates"
 
-        # Wnętrze rdzenia
-        harness.cli.lifecycle -> harness.cli.modules "Instaluje moduły wbudowane i wymagane"
-        harness.cli.lifecycle -> harness.cli.adapters "Renderuje dla narzędzia"
-        harness.cli.modules -> harness.cli.config "Lista modułów z warstw"
-        harness.cli.modules -> harness.cli.skills "Rejestruje skille i komendy modułu"
-        harness.cli.skills -> harness.cli.adapters "Skille i komendy do wygenerowania"
-        harness.cli.safety -> harness.cli.adapters "Hooki tam, gdzie narzędzie je ma"
-        harness.cli.init -> harness.cli.config "Proponuje ustawienia projektu"
-        harness.cli.config -> harness.orgPolicy "Warstwa 2"
-        harness.cli.config -> harness.projectConfig "Warstwa 3"
-        harness.cli.config -> harness.personalConfig "Warstwa 4"
-        harness.cli.adapters -> agentTool "Generuje .claude, AGENTS.md, .gemini"
-        agentTool -> harness.cli.safety "Hook przed poleceniem → guard"
+        # Core internals
+        harness.cli.lifecycle -> harness.cli.modules "Installs built-in and required modules"
+        harness.cli.lifecycle -> harness.cli.adapters "Renders for the tool"
+        harness.cli.modules -> harness.cli.config "Module list from the layers"
+        harness.cli.modules -> harness.cli.skills "Registers the module's skills and commands"
+        harness.cli.skills -> harness.cli.adapters "Skills and commands to generate"
+        harness.cli.safety -> harness.cli.adapters "Hooks where the tool has them"
+        harness.cli.init -> harness.cli.config "Proposes project settings"
+        harness.cli.config -> harness.orgPolicy "Layer 2"
+        harness.cli.config -> harness.projectConfig "Layer 3"
+        harness.cli.config -> harness.personalConfig "Layer 4"
+        harness.cli.adapters -> agentTool "Generates .claude, AGENTS.md, .gemini"
+        agentTool -> harness.cli.safety "Hook before a command → guard"
 
-        # Rdzeń → moduły (manifest)
-        harness.cli.modules -> harness.workflow "ładuje" "ck-module.json" "Ładuje"
-        harness.cli.modules -> harness.review "ładuje" "ck-module.json" "Ładuje"
-        harness.cli.modules -> harness.anchors "ładuje" "ck-module.json" "Ładuje"
-        harness.cli.modules -> harness.mJira "ładuje" "ck-module.json" "Ładuje"
-        harness.cli.modules -> harness.mFigma "ładuje" "ck-module.json" "Ładuje"
-        harness.cli.modules -> harness.mNx "ładuje" "ck-module.json" "Ładuje"
-        harness.cli.modules -> harness.mJest "ładuje" "ck-module.json" "Ładuje"
-        harness.cli.modules -> harness.mJava "ładuje" "ck-module.json" "Ładuje"
-        harness.cli.modules -> harness.productDesign "ładuje" "ck-module.json" "Ładuje"
-        harness.cli.modules -> harness.practices "ładuje" "ck-module.json" "Ładuje"
+        # Core → modules (manifest)
+        harness.cli.modules -> harness.workflow "loads" "ck-module.json" "Loads"
+        harness.cli.modules -> harness.review "loads" "ck-module.json" "Loads"
+        harness.cli.modules -> harness.anchors "loads" "ck-module.json" "Loads"
+        harness.cli.modules -> harness.mJira "loads" "ck-module.json" "Loads"
+        harness.cli.modules -> harness.mFigma "loads" "ck-module.json" "Loads"
+        harness.cli.modules -> harness.mNx "loads" "ck-module.json" "Loads"
+        harness.cli.modules -> harness.mJest "loads" "ck-module.json" "Loads"
+        harness.cli.modules -> harness.mJava "loads" "ck-module.json" "Loads"
+        harness.cli.modules -> harness.productDesign "loads" "ck-module.json" "Loads"
+        harness.cli.modules -> harness.practices "loads" "ck-module.json" "Loads"
         harness.projectConfig -> harness.orgPolicy "extends"
 
-        # Wnętrze module-workflow
-        harness.workflow.router -> harness.workflow.types "Wybiera typ"
-        harness.workflow.router -> harness.workflow.autonomy "Wybiera tryb"
-        harness.workflow.router -> harness.workflow.risk "Waga zadania"
-        harness.workflow.router -> harness.mJira "Zgłoszenie → ticket.json"
-        harness.workflow.tasks -> harness.workflow.engine "Zadanie z typem"
-        harness.workflow.engine -> harness.workflow.types "Definicja etapów"
-        harness.workflow.engine -> harness.workflow.approvals "Bramki człowieka"
-        harness.workflow.engine -> harness.workflow.evidence "Bramki dowodów"
-        harness.workflow.engine -> harness.review "Etap review (zawsze, gdy zmiana kodu)"
-        harness.workflow.autonomy -> harness.workflow.approvals "step, gates albo auto (STOP zamiast pytania)"
-        harness.workflow.autonomy -> harness.cli.config "Sufity z projektu (locked)"
-        harness.workflow.risk -> harness.workflow.autonomy "Waga obniża sufit"
-        harness.workflow.risk -> harness.mNx "Obszary"
-        harness.workflow.evidence -> harness.mJest "Uruchamia testy"
+        # module-workflow internals
+        harness.workflow.router -> harness.workflow.types "Picks the type"
+        harness.workflow.router -> harness.workflow.autonomy "Picks the mode"
+        harness.workflow.router -> harness.workflow.risk "Task weight"
+        harness.workflow.router -> harness.mJira "Ticket → ticket.json"
+        harness.workflow.tasks -> harness.workflow.engine "Task with a type"
+        harness.workflow.engine -> harness.workflow.types "Stage definitions"
+        harness.workflow.engine -> harness.workflow.approvals "Human gates"
+        harness.workflow.engine -> harness.workflow.evidence "Evidence gates"
+        harness.workflow.engine -> harness.review "Review stage (always when code changes)"
+        harness.workflow.autonomy -> harness.workflow.approvals "step, gates or auto (STOP instead of a question)"
+        harness.workflow.autonomy -> harness.cli.config "Ceilings from the project (locked)"
+        harness.workflow.risk -> harness.workflow.autonomy "The weight lowers the ceiling"
+        harness.workflow.risk -> harness.mNx "Areas"
+        harness.workflow.evidence -> harness.mJest "Runs tests"
         harness.workflow.types -> harness.anchors "sdd anchored, as-source"
-        harness.review -> harness.workflow.risk "Waga → liczba soczewek"
-        harness.anchors -> harness.workflow.evidence "Stan testów kotwic"
+        harness.review -> harness.workflow.risk "Weight → number of lenses"
+        harness.anchors -> harness.workflow.evidence "Anchor test state"
         harness.anchors -> repo "docs/specs"
 
-        # Moduły → świat zewnętrzny
-        harness.mJira -> jira "REST (opcjonalnie)"
-        harness.mFigma -> figma "Pobiera węzły"
-        harness.mJest -> repo "Uruchamia testy"
-        harness.mJava -> repo "Uruchamia testy"
+        # Modules → outside world
+        harness.mJira -> jira "REST (optional)"
+        harness.mFigma -> figma "Fetches nodes"
+        harness.mJest -> repo "Runs tests"
+        harness.mJava -> repo "Runs tests"
 
-        # Przykładowe instalacje (trzy warstwy)
-        deploymentEnvironment "Zespół EVAPL" {
-            deploymentNode "Repozytorium (Angular, Nx), Claude Code" {
-                deploymentNode "1. Rdzeń: każdy" "" "uv tool install ck-adlc; ck install" {
+        # Example installations (three layers)
+        deploymentEnvironment "EVAPL team" {
+            deploymentNode "Repository (Angular, Nx), Claude Code" {
+                deploymentNode "1. Core: everyone" "" "uv tool install ck-adlc; ck install" {
                     containerInstance harness.cli
                     containerInstance harness.coreSkills
                 }
-                deploymentNode "2. Projekt" "" "adlc.config.json: sdd first dla story, bugfix dla bugów, review wymagane" {
+                deploymentNode "2. Project" "" "adlc.config.json: sdd first for stories, bugfix for bugs, review required" {
                     containerInstance harness.projectConfig
                     containerInstance harness.workflow
                     containerInstance harness.review
@@ -157,7 +157,7 @@ workspace "ck-adlc" "Harness: mały rdzeń, moduły module-*, komendy /ck:*, trz
                     containerInstance harness.mJest
                     containerInstance harness.mFigma
                 }
-                deploymentNode "3. Osoba" "" "~/.ck-adlc/config.json: autonomia gates" {
+                deploymentNode "3. Person" "" "~/.ck-adlc/config.json: autonomy gates" {
                     containerInstance harness.personalConfig
                     containerInstance harness.practices
                 }
@@ -165,19 +165,19 @@ workspace "ck-adlc" "Harness: mały rdzeń, moduły module-*, komendy /ck:*, trz
         }
 
         deploymentEnvironment "Ania: Java, Gemini" {
-            deploymentNode "Repozytorium (Spring, Maven), Gemini CLI" {
-                deploymentNode "1. Rdzeń: każdy" "" "uv tool install ck-adlc; ck install" {
+            deploymentNode "Repository (Spring, Maven), Gemini CLI" {
+                deploymentNode "1. Core: everyone" "" "uv tool install ck-adlc; ck install" {
                     containerInstance harness.cli
                     containerInstance harness.coreSkills
                 }
-                deploymentNode "2. Projekt" "" "adlc.config.json: sdd anchored, specy w docs/specs, review wymagane" {
+                deploymentNode "2. Project" "" "adlc.config.json: sdd anchored, specs in docs/specs, review required" {
                     containerInstance harness.projectConfig
                     containerInstance harness.workflow
                     containerInstance harness.anchors
                     containerInstance harness.review
                     containerInstance harness.mJava
                 }
-                deploymentNode "3. Osoba" "" "~/.ck-adlc/config.json: adapter gemini, autonomia auto, task → quick" {
+                deploymentNode "3. Person" "" "~/.ck-adlc/config.json: adapter gemini, autonomy auto, task → quick" {
                     containerInstance harness.personalConfig
                     containerInstance harness.productDesign
                 }
@@ -186,19 +186,19 @@ workspace "ck-adlc" "Harness: mały rdzeń, moduły module-*, komendy /ck:*, trz
     }
 
     views {
-        systemContext harness "1-Kontekst" "Harness i jego otoczenie. Harness nigdy nie woła modelu sam: robi to narzędzie agentowe." {
+        systemContext harness "1-Context" "The harness and its surroundings. The harness never calls the model itself: the agent tool does." {
             include *
             autoLayout lr
         }
 
-        container harness "2-Rdzen-i-moduly" "Mały rdzeń (granatowy) i moduły module-*. Praca nad zadaniami i review to moduły." {
+        container harness "2-Core-and-modules" "Small core (navy) and module-* modules. Task work and review are modules." {
             include *
             exclude "element.type==Person"
             exclude "element.type==SoftwareSystem"
             autoLayout lr 150 40
         }
 
-        component harness.cli "3-Wnetrze-rdzenia" "Rdzeń: instalacja, ustawienia, moduły, namespace skilli, adaptery, minimum bezpieczeństwa. Nie zna żadnego sposobu pracy." {
+        component harness.cli "3-Core-internals" "Core: installation, settings, modules, skill namespace, adapters, safety minimum. It knows no way of working." {
             include harness.cli.lifecycle harness.cli.config harness.cli.modules harness.cli.skills harness.cli.adapters harness.cli.safety harness.cli.init
             include harness.orgPolicy harness.projectConfig harness.personalConfig agentTool harness.workflow harness.review
             exclude "harness.workflow -> harness.review"
@@ -208,31 +208,31 @@ workspace "ck-adlc" "Harness: mały rdzeń, moduły module-*, komendy /ck:*, trz
             autoLayout lr 120 60
         }
 
-        component harness.workflow "4-Module-workflow" "module-workflow: router, typy pracy, osie trybu, silnik etapów i prymitywy. Review zawsze z module-review." {
+        component harness.workflow "4-Module-workflow" "module-workflow: router, work types, mode axes, stage engine and primitives. Review always from module-review." {
             include *
             exclude "element.type==Person"
             exclude "element.type==SoftwareSystem"
-            exclude "relationship.tag==Ładuje"
+            exclude "relationship.tag==Loads"
             autoLayout lr 120 60
         }
 
-        dynamic harness "5-Przebieg-ck-work" "/ck:work EBO-1234: router wybiera sdd first (z projektu), autonomia gates (z osoby, w sufitach projektu), review na końcu zawsze." {
+        dynamic harness "5-ck-work-flow" "/ck:work EBO-1234: the router picks sdd first (from the project), autonomy gates (from the person, within the project ceilings), review always at the end." {
             dev -> agentTool "/ck:work EBO-1234"
-            agentTool -> harness.workflow "Router: story, niejasne kryteria → sdd first, gates (jedno zdanie)"
-            harness.workflow -> harness.mJira "Zgłoszenie → ticket.json"
-            agentTool -> llm "Spec, plan, testy, kod"
-            harness.workflow -> harness.mJest "Red i green, dowody"
-            harness.workflow -> harness.review "Etap review: soczewki według wagi"
-            agentTool -> harness.review "Recenzja w świeżym kontekście"
+            agentTool -> harness.workflow "Router: story, unclear criteria → sdd first, gates (one sentence)"
+            harness.workflow -> harness.mJira "Ticket → ticket.json"
+            agentTool -> llm "Spec, plan, tests, code"
+            harness.workflow -> harness.mJest "Red and green, evidence"
+            harness.workflow -> harness.review "Review stage: lenses by weight"
+            agentTool -> harness.review "Review in a fresh context"
             autoLayout lr
         }
 
-        deployment harness "Zespół EVAPL" "6a-Instalacja-EVAPL" "Trzy warstwy: rdzeń, projekt, osoba. Frontend, Claude Code, sdd first." {
+        deployment harness "EVAPL team" "6a-Install-EVAPL" "Three layers: core, project, person. Frontend, Claude Code, sdd first." {
             include *
             autoLayout lr
         }
 
-        deployment harness "Ania: Java, Gemini" "6b-Instalacja-Java-Gemini" "Ten sam rdzeń. Projekt: sdd anchored. Osoba: Gemini, autonomia auto, drobne taski jako quick." {
+        deployment harness "Ania: Java, Gemini" "6b-Install-Java-Gemini" "The same core. Project: sdd anchored. Person: Gemini, autonomy auto, small tasks as quick." {
             include *
             autoLayout lr
         }
@@ -254,19 +254,19 @@ workspace "ck-adlc" "Harness: mały rdzeń, moduły module-*, komendy /ck:*, trz
             element "Software System" {
                 background #1168bd
             }
-            element "Zewnętrzny" {
+            element "External" {
                 background #8a8a8a
             }
-            element "Rdzeń" {
+            element "Core" {
                 background #0b3d91
             }
-            element "Ustawienia" {
+            element "Settings" {
                 background #5b6b7f
             }
-            element "Plik" {
+            element "File" {
                 shape Cylinder
             }
-            element "Moduł" {
+            element "Module" {
                 shape RoundedBox
             }
             element "Workflow" {
@@ -275,17 +275,17 @@ workspace "ck-adlc" "Harness: mały rdzeń, moduły module-*, komendy /ck:*, trz
             element "Review" {
                 background #c62828
             }
-            element "Kandydat" {
+            element "Candidate" {
                 background #90a4ae
                 border Dashed
             }
-            element "Integracja" {
+            element "Integration" {
                 background #00838f
             }
-            element "Stos" {
+            element "Stack" {
                 background #2e7d32
             }
-            element "Wiedza" {
+            element "Knowledge" {
                 background #5d4037
             }
             relationship "Relationship" {

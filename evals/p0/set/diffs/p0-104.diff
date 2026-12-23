@@ -1,4 +1,4 @@
-Opis zmiany: Rabat kwotowy; cena po rabacie nie spada poniżej 0.
+Change description: Amount discount; the price after the discount never drops below 0.
 
 --- a/sklep/ceny.py
 +++ b/sklep/ceny.py

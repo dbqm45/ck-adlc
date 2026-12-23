@@ -1,8 +1,8 @@
 ---
-description: "ck-adlc: stan harnessu w tym repo i dostępne komendy"
+description: "ck-adlc: harness state in this repo and available commands"
 ---
-Uruchom w terminalu `ck info` i streść wynik: wersja i tryb harnessu, adaptery, problemy i ostrzeżenia oraz co z nimi zrobić (polecenia podane w wyniku).
+Run `ck info` in the terminal and summarize the result: harness version and mode, adapters, problems and warnings, and what to do about them (commands given in the output).
 
-Argumenty użytkownika: {{args}}
+User arguments: {{args}}
 
-Jeśli są argumenty, potraktuj je jako pytanie o harness i odpowiedz według skilla `ck-harness`. Na końcu przypomnij komendy ck-adlc w tym narzędziu: {{commands}}.
+If there are arguments, treat them as a question about the harness and answer following the `ck-harness` skill. At the end, remind the user of the ck-adlc commands in this tool: {{commands}}.

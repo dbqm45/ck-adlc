@@ -37,7 +37,7 @@ def run(cwd: Path, script: str, *args: str) -> subprocess.CompletedProcess:
 
 class LintTest(unittest.TestCase):
     def test_valid_messages(self):
-        for ok in ["feat(install): ask for the installation mode", "fix: odrzuć pustą odpowiedź",
+        for ok in ["feat(install): ask for the installation mode", "fix: accept a name like Łódź",
                    "feat(config)!: drop the legacy settings format", "chore(release): 0.1.0",
                    "fix(guard): handle apply_patch\n\nCodex sends a patch.\n\nRefs: #20",
                    "refactor(core): rename\n\nBREAKING CHANGE: removed", "Merge branch 'main' into feature",
@@ -46,8 +46,8 @@ class LintTest(unittest.TestCase):
                 self.assertEqual(cc.lint_message(ok), [])
 
     def test_invalid_messages(self):
-        for bad, why in [("Czytelniejszy graf", "<type>"), ("feature(web): zoom", "unknown type “feature”"),
-                         ("feat(Web): zoom", "scope “Web”"), ("fix: dodaj rzecz.", "period"),
+        for bad, why in [("A more readable graph", "<type>"), ("feature(web): zoom", "unknown type “feature”"),
+                         ("feat(Web): zoom", "scope “Web”"), ("fix: add a thing.", "period"),
                          (f"feat: {'x' * 73}", "73 characters"), ("fix: a\nbody", "blank line"),
                          ("fix: a\n\nbreaking change: lower", "capital letters"), ("", "empty")]:
             with self.subTest(bad=bad):
@@ -113,17 +113,17 @@ class ReleaseScriptTest(unittest.TestCase):
         self.assertIn("nothing to release", r.stdout)
         self.assertEqual(run(self.repo, "release.py").returncode, 1)
 
-        git(self.repo, "commit", "-q", "--allow-empty", "-m", "feat(install): nowa flaga (#5)")
+        git(self.repo, "commit", "-q", "--allow-empty", "-m", "feat(install): new flag (#5)")
         r = run(self.repo, "release.py", "--dry-run")
         self.assertEqual(r.returncode, 0, r.stderr)
         self.assertIn("0.1.1", r.stdout)
         self.assertEqual(git(self.repo, "status", "--porcelain"), "")
 
-        (self.repo / "brudny.txt").write_text("x", encoding="utf-8")
+        (self.repo / "dirty.txt").write_text("x", encoding="utf-8")
         r = run(self.repo, "release.py", "--ci")
         self.assertEqual(r.returncode, 1)
         self.assertIn("uncommitted", r.stderr)
-        (self.repo / "brudny.txt").unlink()
+        (self.repo / "dirty.txt").unlink()
 
         task = self.repo / "docs/ck/tasks/release.md"            # a ck task file does not block the release
         task.parent.mkdir(parents=True)
@@ -131,7 +131,7 @@ class ReleaseScriptTest(unittest.TestCase):
         r = run(self.repo, "release.py", "--ci")
         self.assertEqual(r.returncode, 0, r.stderr)
         self.assertEqual(self.version(), "0.1.1")
-        self.assertIn("- **install:** nowa flaga (#5)", (self.repo / "CHANGELOG.md").read_text(encoding="utf-8"))
+        self.assertIn("- **install:** new flag (#5)", (self.repo / "CHANGELOG.md").read_text(encoding="utf-8"))
         r = run(self.repo, "release_notes.py", "0.1.1")
         self.assertEqual(r.returncode, 0)
         self.assertTrue(r.stdout.startswith("### Added"))
@@ -148,7 +148,7 @@ class ReleaseScriptTest(unittest.TestCase):
 
     def test_check_commit_message(self):
         self.assertEqual(run(self.repo, "check_commit_message.py", "feat(install): x").returncode, 0)
-        r = run(self.repo, "check_commit_message.py", "Zmiany")
+        r = run(self.repo, "check_commit_message.py", "Changes")
         self.assertEqual(r.returncode, 1)
         self.assertIn("Example", r.stderr)
 

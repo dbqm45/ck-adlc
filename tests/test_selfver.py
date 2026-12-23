@@ -1,4 +1,4 @@
-"""Najnowsze wydanie ck-adlc (selfver): tagi z repo pakietu, pamięć na dobę, ostrzeżenie w `ck info`."""
+"""Latest ck-adlc release (selfver): tags from the package repo, cache for a day, a warning in `ck info`."""
 import json
 import os
 import subprocess
@@ -36,22 +36,22 @@ class SelfverTest(TempDirMixin, unittest.TestCase):
     def test_cached_for_a_day_per_repo(self):
         self.assertEqual(selfver.latest(), "0.10.0")
         git(self.pkg, "tag", "v0.11.0")
-        self.assertEqual(selfver.latest(), "0.10.0")                 # z pamięci
+        self.assertEqual(selfver.latest(), "0.10.0")                 # from the cache
         self.assertEqual(selfver.latest(refresh=True), "0.11.0")
         cache = self.home / "latest.json"
         data = json.loads(cache.read_text(encoding="utf-8"))
         data["checked"] = time.time() - selfver.TTL - 1
         git(self.pkg, "tag", "v0.12.0")
         cache.write_text(json.dumps(data), encoding="utf-8")
-        self.assertEqual(selfver.latest(), "0.12.0")                 # przeterminowana
+        self.assertEqual(selfver.latest(), "0.12.0")                 # expired
 
     def test_unreachable_repo_is_remembered_for_a_day(self):
-        with mock.patch.dict(os.environ, {"CK_SELF_REPO": str(self.base / "brak")}):
+        with mock.patch.dict(os.environ, {"CK_SELF_REPO": str(self.base / "missing")}):
             self.assertIsNone(selfver.latest())
-            with mock.patch("ck.selfver.fetch", return_value=None) as fetch:   # drugie nie czeka na sieć
+            with mock.patch("ck.selfver.fetch", return_value=None) as fetch:   # the second one does not wait
                 self.assertIsNone(selfver.latest())
                 fetch.assert_not_called()
-                selfver.latest(refresh=True)                   # ck update --self pyta zawsze
+                selfver.latest(refresh=True)                   # ck update --self always asks
                 fetch.assert_called_once()
 
     def info(self, *extra, **env):
@@ -65,7 +65,7 @@ class SelfverTest(TempDirMixin, unittest.TestCase):
         git(self.pkg, "tag", "v99.0.0")
         data = self.info()
         self.assertEqual(data["latest"], "99.0.0")
-        self.assertIn("jest nowsze wydanie ck-adlc: 99.0.0 (ck update --self)", data["warnings"])
+        self.assertIn("a newer ck-adlc release is available: 99.0.0 (ck update --self)", data["warnings"])
 
     def test_info_offline_ci_and_opt_out_skip_network(self):
         for extra, env in ((("--offline",), {}), ((), {"CI": "true"}), ((), {"CK_NO_UPDATE_CHECK": "1"})):
@@ -76,7 +76,7 @@ class SelfverTest(TempDirMixin, unittest.TestCase):
         pkg = make_repo(self.base, "cur")
         git(pkg, "tag", f"v{__version__}")
         data = self.info(CK_SELF_REPO=str(pkg))
-        self.assertFalse([w for w in data["warnings"] if "nowsze wydanie" in w])
+        self.assertFalse([w for w in data["warnings"] if "newer ck-adlc release" in w])
 
 
 if __name__ == "__main__":

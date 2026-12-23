@@ -1,25 +1,25 @@
 ---
 name: ck-harness
-description: Użyj, gdy pytanie dotyczy samego harnessu ck-adlc w tym repo — co jest zainstalowane, w jakim trybie, jak sprawdzić stan, zaktualizować harness albo zmienić ustawienia (ck info, ck update, ck config).
+description: Use when the question is about the ck-adlc harness itself in this repo — what is installed, in which mode, how to check its state, update the harness or change settings (ck info, ck update, ck config).
 ---
 
 # Harness ck-adlc
 
-ck-adlc to rdzeń harnessu: te same skille, instrukcje i ustawienia w Claude Code, Codex, Gemini i Copilocie.
+ck-adlc is a harness core: the same skills, instructions and settings in Claude Code, Codex, Gemini and Copilot.
 
-## Stan
+## State
 
-Uruchom `ck info` (albo `ck info --json`) i streść wynik: wersja, tryb (prywatny albo zespołowy), system, adaptery,
-pliki zmienione ręcznie, naruszenia ustawień. Kod wyjścia `1` znaczy, że jest coś do naprawy; wynik mówi co.
+Run `ck info` (or `ck info --json`) and summarize the result: version, mode (private or shared), system, adapters,
+files edited by hand, settings violations. Exit code `1` means there is something to fix; the output says what.
 
-## Ustawienia
+## Settings
 
-- `ck config` pokazuje każdy klucz z wartością końcową i warstwą, z której pochodzi (rdzeń, projekt, osoba).
-- `ck config set <klucz> <wartość>` zapisuje u osoby; `--project` w `adlc.config.json`, `--me` tylko dla tego repo.
-- Klucze `locked` (projekt) i `fixed` (rdzeń) są odrzucane z wyjaśnieniem; nie obchodź tego edycją plików.
+- `ck config` shows every key with its final value and the layer it comes from (core, project, person).
+- `ck config set <key> <value>` saves for the person; `--project` in `adlc.config.json`, `--me` only for this repo.
+- `locked` (project) and `fixed` (core) keys are refused with an explanation; do not work around this by editing files.
 
-## Czego nie robisz
+## What you do not do
 
-- `ck install`, `ck update` i `ck uninstall` uruchamia człowiek w terminalu. Zaproponuj komendę, nie uruchamiaj jej
-  sam: zmienia pliki narzędzi agentowych, a część narzędzi trzyma te katalogi w piaskownicy tylko do odczytu.
-- Nie edytujesz plików z `.ck-adlc/`, bloku `ck-adlc` w `AGENTS.md` ani skilli `ck-*`: `ck update` je nadpisze.
+- `ck install`, `ck update` and `ck uninstall` are run by the human in the terminal. Suggest the command, do not run it
+  yourself: it changes agent tool files, and some tools keep these directories read-only in a sandbox.
+- You do not edit files in `.ck-adlc/`, the `ck-adlc` block in `AGENTS.md` or `ck-*` skills: `ck update` overwrites them.

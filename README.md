@@ -1,10 +1,10 @@
 # ck-adlc
 
-Harness dla narzędzi agentowych: mały rdzeń, który każdy instaluje jedną komendą, i moduły dokładane według stylu pracy. Działa z Claude Code, Codex, Gemini i GitHub Copilot oraz na Linux, macOS i Windows.
+A harness for agentic tools: a small core that everyone installs with one command, and modules added to suit the way of working. Works with Claude Code, Codex, Gemini and GitHub Copilot, and on Linux, macOS and Windows.
 
-Stan: Fazy 0–3 zakończone, Faza 4 bez pilotażu z ludźmi ([pilotaż zastępczy](docs/substitute-pilot.md) na dziesięciu publicznych repo, trzy systemy). Działają `ck install`, `update`, `info`, `uninstall`, `config`, `init`, `module` i `guard` (skan sekretów w `pre-commit`, guardy poleceń i ścieżek). Adaptery Claude Code, Codex, Gemini i Copilot dają komendy `/ck`, `/ck:init`, `/ck:module` i `/ck:help`, skille i podpięte guardy ([docs/adapters.md](docs/adapters.md)). Moduły z repo git z przypięciem w `adlc.lock.json` dają skille, komendy i agentów ([docs/modules.md](docs/modules.md)).
+Status: Phases 0–3 finished, Phase 4 without a pilot with people ([substitute pilot](docs/substitute-pilot.md) on ten public repos, three systems). Working: `ck install`, `update`, `info`, `uninstall`, `config`, `init`, `module` and `guard` (secret scan in `pre-commit`, command and path guards). The Claude Code, Codex, Gemini and Copilot adapters provide the commands `/ck`, `/ck:init`, `/ck:module` and `/ck:help`, skills and connected guards ([docs/adapters.md](docs/adapters.md)). Modules from a git repo, pinned in `adlc.lock.json`, provide skills, commands and agents ([docs/modules.md](docs/modules.md)).
 
-## Instalacja
+## Installation
 
 Linux, macOS:
 
@@ -18,49 +18,49 @@ Windows (PowerShell):
 irm https://raw.githubusercontent.com/dbqm45/ck-adlc/main/install.ps1 | iex
 ```
 
-Skrypt instaluje `uv`, jeśli go nie ma (`uv` sam pobiera Pythona), a potem komendę `ck` z najnowszego wydania (tag `vX.Y.Z`; [CHANGELOG](CHANGELOG.md)). Inne źródło pakietu: zmienna `CK_SOURCE` albo argument skryptu, np. `CK_SOURCE=git+https://github.com/dbqm45/ck-adlc@v0.1.0`.
+The script installs `uv` if it is missing (`uv` downloads Python itself), and then the `ck` command from the latest release (tag `vX.Y.Z`; [CHANGELOG](CHANGELOG.md)). Another package source: the `CK_SOURCE` variable or a script argument, e.g. `CK_SOURCE=git+https://github.com/dbqm45/ck-adlc@v0.1.0`.
 
-Potem w repozytorium projektu:
+Then in the project repository:
 
 ```bash
 ck install
 ```
 
-`ck install` pyta o tryb (prywatnie albo dla zespołu) i podaje zalecenie; `--yes` przyjmuje zalecenie bez pytania, `--dry-run` pokazuje plan bez zapisu.
+`ck install` asks for the mode (private or for the team) and gives a recommendation; `--yes` accepts the recommendation without asking, `--dry-run` shows the plan without writing.
 
-| Komenda | Co robi |
+| Command | What it does |
 | --- | --- |
-| `ck info` | wersja i najnowsze wydanie (raz na dobę; `--offline` bez sieci), stan instalacji, dryf plików, naruszenia ustawień; kod `1`, gdy jest coś do naprawy; w CI `--verify-org` i `--require-org` sprawdzają politykę organizacji w jej repo |
-| `ck update` | odświeża pliki harnessu; ręcznie zmienione zostawia (`--force` nadpisuje po kopii), `--rollback` cofa; `--self` najpierw instaluje najnowsze wydanie `ck` |
-| `ck config` | ustawienia z warstwą, z której pochodzą (rdzeń, organizacja, projekt, osoba); `ck config set <klucz> <wartość> [--project \| --me]`; opis: [docs/org-settings.md](docs/org-settings.md) |
-| `ck module` | moduły: `available` (katalog), `add <źródło>`, `remove`, `update`, `list`, `check`; opis: [docs/modules.md](docs/modules.md) |
-| `ck guard` | `secrets --staged` (hook `pre-commit`, instalowany przez `ck install`), `secrets --since <ref>` (CI); `bash` i `paths` dla hooków narzędzi agentowych; opis: [docs/security.md](docs/security.md) |
-| `ck init` | fakty o repo dla `/ck:init` (stos, komendy, CI, styl commitów, struktura; tylko odczyt); `--section PLIK` zapisuje sekcję projektu w `AGENTS.md` i pokazuje różnice |
-| `ck uninstall` | usuwa harness; po nim `git status` jest taki jak przed instalacją (`--keep-config` zostawia ustawienia) |
+| `ck info` | version and latest release (once a day; `--offline` without network), installation state, file drift, settings violations; code `1` when there is something to fix; in CI `--verify-org` and `--require-org` check the organization's policy in its repo |
+| `ck update` | refreshes the harness files; leaves manually changed ones (`--force` overwrites after a backup), `--rollback` undoes; `--self` installs the latest `ck` release first |
+| `ck config` | settings with the layer they come from (core, organization, project, person); `ck config set <key> <value> [--project \| --me]`; description: [docs/org-settings.md](docs/org-settings.md) |
+| `ck module` | modules: `available` (catalog), `add <source>`, `remove`, `update`, `list`, `check`; description: [docs/modules.md](docs/modules.md) |
+| `ck guard` | `secrets --staged` (`pre-commit` hook, installed by `ck install`), `secrets --since <ref>` (CI); `bash` and `paths` for the hooks of agentic tools; description: [docs/security.md](docs/security.md) |
+| `ck init` | facts about the repo for `/ck:init` (stack, commands, CI, commit style, structure; read only); `--section FILE` writes the project section in `AGENTS.md` and shows the differences |
+| `ck uninstall` | removes the harness; afterwards `git status` is the same as before the installation (`--keep-config` keeps the settings) |
 
-## Dokumentacja
+## Documentation
 
-- [Instalacja w 5 minut](docs/installation.md)
-- [Plan rdzenia](docs/plan.md)
-- [Pilotaż zastępczy](docs/substitute-pilot.md)
-- [Ustawienia: warstwy, polityka organizacji, klucze](docs/org-settings.md)
-- [Bezpieczeństwo: skan sekretów, guardy](docs/security.md)
-- [Architektura (C4)](docs/architecture/README.md)
-- [Decyzje (ADR)](docs/adr/)
-- [Rejestr transferu z tf](docs/transfer-register.md)
-- [Adaptery narzędzi](docs/adapters.md)
-- [Moduły](docs/modules.md)
-- [Sprawdzenia adapterów](docs/research/adapters/README.md)
-- [Szkic modułów (odłożone)](docs/moduly-szkic.md)
+- [Installation in 5 minutes](docs/installation.md)
+- [Core plan](docs/plan.md)
+- [Substitute pilot](docs/substitute-pilot.md)
+- [Settings: layers, organization policy, keys](docs/org-settings.md)
+- [Security: secret scan, guards](docs/security.md)
+- [Architecture (C4)](docs/architecture/README.md)
+- [Decisions (ADR)](docs/adr/)
+- [Register of transfers from tf](docs/transfer-register.md)
+- [Tool adapters](docs/adapters.md)
+- [Modules](docs/modules.md)
+- [Adapter checks](docs/research/adapters/README.md)
+- [Module sketch (postponed)](docs/moduly-szkic.md)
 
-## Repozytoria
+## Repositories
 
-| Repo | Co | Docelowo |
+| Repo | What | Target |
 | --- | --- | --- |
-| [dbqm45/ck-adlc](https://github.com/dbqm45/ck-adlc) | rdzeń (`ck`) | `<org>/ck-adlc` |
-| [dbqm45/ck-adlc-modules](https://github.com/dbqm45/ck-adlc-modules) | wspólne repo modułów, tagi `module-<nazwa>/vX.Y.Z` (ADR-0008) | `<org>/ck-adlc-modules` |
-| [dbqm45/ck-adlc-policy](https://github.com/dbqm45/ck-adlc-policy) | polityka organizacji `org.json`, tagi `v1`, … (ADR-0006) | `<org>/ck-adlc-policy` |
+| [dbqm45/ck-adlc](https://github.com/dbqm45/ck-adlc) | core (`ck`) | `<org>/ck-adlc` |
+| [dbqm45/ck-adlc-modules](https://github.com/dbqm45/ck-adlc-modules) | shared module repo, tags `module-<name>/vX.Y.Z` (ADR-0008) | `<org>/ck-adlc-modules` |
+| [dbqm45/ck-adlc-policy](https://github.com/dbqm45/ck-adlc-policy) | organization policy `org.json`, tags `v1`, … (ADR-0006) | `<org>/ck-adlc-policy` |
 
-## Rozwój
+## Development
 
 [CONTRIBUTING.md](CONTRIBUTING.md)

@@ -1,30 +1,30 @@
-# ADR-0008: Moduły organizacji we wspólnym repo, wersje per moduł
+# ADR-0008: Organization modules in a shared repo, versions per module
 
-Stan: przyjęte, 18 gru 2026. Uzupełnia ADR-0003 (format modułu).
+Status: accepted, 18 Dec 2026. Supplements ADR-0003 (module format).
 
-## Kontekst
+## Context
 
-Moduł to katalog z `ck-module.json` (ADR-0003). Trzeba zdecydować, gdzie żyją moduły organizacji: każdy we
-własnym repo czy wszystkie w jednym. Osobne repo to osobne CI, CODEOWNERS i ochrona gałęzi dla każdego modułu;
-odwołanie `github:właściciel/repo/ścieżka@wersja` (ADR-0006) wskazuje już katalog w repo, nie całe repo.
+A module is a directory with `ck-module.json` (ADR-0003). We need to decide where organization modules live: each in
+its own repo or all in one. Separate repos mean separate CI, CODEOWNERS and branch protection for every module;
+the reference `github:owner/repo/path@version` (ADR-0006) already points to a directory in a repo, not to the whole repo.
 
-## Decyzja
+## Decision
 
-1. **Moduły organizacji są w jednym repo** `<org>/ck-adlc-modules`, każdy w katalogu `module-<nazwa>/`.
-2. **Wersje per moduł**: tagi `module-<nazwa>/vX.Y.Z` i `CHANGELOG.md` w katalogu modułu. Wydanie jednego modułu
-   nie zmienia wersji pozostałych; skrypt wydań dostaje tryb dla jednego katalogu.
-3. **Odwołanie**: `ck module add github:<org>/ck-adlc-modules/module-sdd@module-sdd/v1.2.0`, a w `adlc.lock.json`
-   przypięty commit i suma treści katalogu (jak przy polityce organizacji).
-4. **`ck module add` obsługuje oba układy**: katalog we wspólnym repo i osobne repo (moduły zespołów i zewnętrzne).
-5. **`modules.sources` dopasowuje także ścieżkę w repo**: `git:github.com/<org>/*` obejmuje całą organizację,
-   `git:github.com/<org>/ck-adlc-modules/*` tylko wspólne repo.
-6. **Polityka organizacji zostaje w osobnym repo** (`<org>/ck-adlc-policy`): inni właściciele, inny rytm zmian,
-   a `ck info --require-org` sprawdza dokładnie repo i plik.
+1. **Organization modules are in one repo** `<org>/ck-adlc-modules`, each in a `module-<name>/` directory.
+2. **Versions per module**: tags `module-<name>/vX.Y.Z` and a `CHANGELOG.md` in the module directory. Releasing one module
+   does not change the version of the others; the release script gets a mode for a single directory.
+3. **Reference**: `ck module add github:<org>/ck-adlc-modules/module-sdd@module-sdd/v1.2.0`, and in `adlc.lock.json`
+   the pinned commit and the checksum of the directory content (as with the organization policy).
+4. **`ck module add` supports both layouts**: a directory in the shared repo and a separate repo (team and external modules).
+5. **`modules.sources` also matches the path in the repo**: `git:github.com/<org>/*` covers the whole organization,
+   `git:github.com/<org>/ck-adlc-modules/*` only the shared repo.
+6. **The organization policy stays in a separate repo** (`<org>/ck-adlc-policy`): different owners, a different pace of change,
+   and `ck info --require-org` checks exactly the repo and the file.
 
-## Konsekwencje
+## Consequences
 
-- DevOps zakłada jedno repo z jednym CI; testy konformancji idą na wszystkich modułach naraz, zmiana kilku modułów
-  to jeden PR.
-- GitHub nadaje zapis do całego repo: właścicieli modułów wyznacza CODEOWNERS per katalog i wymagane review,
-  nie uprawnienia repo.
-- `ck` pobiera tylko wskazany tag i katalog (`git fetch --depth 1`), więc rozmiar repo nie spowalnia instalacji.
+- DevOps sets up one repo with one CI; conformance tests run on all modules at once, a change to several modules
+  is one PR.
+- GitHub grants write access to the whole repo: module owners are defined by CODEOWNERS per directory and required review,
+  not by repo permissions.
+- `ck` fetches only the given tag and directory (`git fetch --depth 1`), so the size of the repo does not slow down installation.

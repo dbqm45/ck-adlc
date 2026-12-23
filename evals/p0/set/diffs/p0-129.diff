@@ -1,4 +1,4 @@
-Opis zmiany: feat(loop): a UI criterion's test runs without a dependency, never parked (#580)
+Change description: feat(loop): a UI criterion's test runs without a dependency, never parked (#580)
 
 --- a/core/skills/tf/scripts/run_state.py
 +++ b/core/skills/tf/scripts/run_state.py

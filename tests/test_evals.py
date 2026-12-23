@@ -1,4 +1,4 @@
-"""`scripts/evals.py` bez CLI: katalog P1, odczyt sesji trzech narzędzi, liczenie precyzji, kappy i rozrzutu."""
+"""`scripts/evals.py` without a CLI: the P1 catalog, reading sessions of three tools, precision, kappa and spread."""
 
 import json
 import sys
@@ -36,15 +36,15 @@ class CatalogTest(unittest.TestCase):
         tops = evals.topics()
         self.assertEqual(len({n for n, _, _ in tops}), 180)
         self.assertEqual(len({d for _, d, _ in tops}), 180)
-        self.assertTrue(all(130 <= len(d) <= 170 for _, d, _ in tops))   # jak w prawdziwych katalogach
-        self.assertTrue(all(":" not in d for _, d, _ in tops))            # bez dwukropka: YAML frontmattera
+        self.assertTrue(all(130 <= len(d) <= 170 for _, d, _ in tops))   # as in real catalogs
+        self.assertTrue(all(":" not in d for _, d, _ in tops))            # no colon: YAML frontmatter
 
     def test_cases_spread_over_catalog_and_include_foreign(self):
         cs = evals.cases(180)
         targets = [c.target for c in cs if c.variant == "auto" and c.target]
         self.assertEqual(len(targets), 20)
         names = [n for n, _, _ in evals.topics()]
-        self.assertGreater(max(names.index(t) for t in targets), 160)     # także koniec katalogu
+        self.assertGreater(max(names.index(t) for t in targets), 160)     # the end of the catalog too
         foreign = [c for c in cs if c.target is None]
         self.assertEqual(len(foreign), 10)
         cat = {n for n, _, _ in evals.topics()}
@@ -52,8 +52,8 @@ class CatalogTest(unittest.TestCase):
             self.assertFalse(any(n in c.prompt for n in cat))
         self.assertEqual({c.variant for c in cs}, {"auto", "explicit", "command"})
         self.assertEqual(len(evals.cases(20, quick=True)), 4 * 3 + 2)
-        self.assertEqual(evals.command_prompt("codex", "/ck:p1 koszyk-testy"), "$ck:p1 koszyk-testy")
-        self.assertEqual(evals.command_prompt("claude", "/ck:p1 koszyk-testy"), "/ck:p1 koszyk-testy")
+        self.assertEqual(evals.command_prompt("codex", "/ck:p1 cart-tests"), "$ck:p1 cart-tests")
+        self.assertEqual(evals.command_prompt("claude", "/ck:p1 cart-tests"), "/ck:p1 cart-tests")
 
 
 class ParseTest(unittest.TestCase):
@@ -67,7 +67,7 @@ class ParseTest(unittest.TestCase):
         self.assertEqual((s.skills, s.text, s.ok), (["ck-p1-a"], "CK-LOADED", True))
         self.assertEqual(evals.other_skills("claude", out), 2)
         self.assertIsNone(evals.other_skills("codex", out))
-        self.assertFalse(evals.parse_claude("błąd\n").ok)
+        self.assertFalse(evals.parse_claude("error\n").ok)
 
     def test_gemini_stream_json(self):
         out = jl({"type": "init"}, {"type": "tool_use", "tool_name": "activate_skill", "parameters": {"name": "ck-p1-a"}},
@@ -107,7 +107,7 @@ class P1ScoreTest(unittest.TestCase):
 
     def test_visibility_counts_names_descriptions_and_alphabetical_tail(self):
         tops = evals.topics()[:20]
-        shown = sorted(tops)[:15]                                 # opisy pierwszych 15 nazw alfabetycznie
+        shown = sorted(tops)[:15]                                 # descriptions of the first 15 names alphabetically
         body = {"system": "\n".join(f"- {n}: {d}" for n, d, _ in shown) + "\n" + " ".join(n for n, _, _ in tops)}
         v = evals.visibility(Request("anthropic", "/v1/messages", body), 20)
         self.assertEqual((v["names"], v["descriptions"], len(v["hidden_descriptions"])), (20, 15, 5))
@@ -122,7 +122,7 @@ class P0Test(unittest.TestCase):
         self.assertAlmostEqual(evals.weighted_kappa([1, 1, 2, 2], [1, 2, 1, 2], k=2), 0.0)
         self.assertAlmostEqual(evals.weighted_kappa([1, 2], [2, 1], k=2), -1.0)
         self.assertIsNone(evals.weighted_kappa([], []))
-        self.assertIsNone(evals.weighted_kappa([3, 3], [3, 3]))          # brak zmienności: kappa nieokreślona
+        self.assertIsNone(evals.weighted_kappa([3, 3], [3, 3]))          # no variance: kappa undefined
 
     def test_score_uses_first_rating_and_spread_over_repeats(self):
         human = {"a": 5, "b": 2, "c": 1}
@@ -135,21 +135,21 @@ class P0Test(unittest.TestCase):
         self.assertEqual(s["spread_max"], 1)
 
     def test_parse_score_and_judge_prompt(self):
-        self.assertEqual(evals.parse_score('ok {"ocena": 4, "uzasadnienie": "x"}'), 4)
-        self.assertIsNone(evals.parse_score('{"ocena": 7}'))
+        self.assertEqual(evals.parse_score('ok {"rating": 4, "reason": "x"}'), 4)
+        self.assertIsNone(evals.parse_score('{"rating": 7}'))
         self.assertIsNone(evals.parse_score(""))
         items = evals.p0_items()
         self.assertGreaterEqual(len(items), 6)
         p = evals.judge_prompt(*items[0])
         self.assertIn(f"ID: {items[0][0]}", p)
-        self.assertIn('"ocena"', p)
+        self.assertIn('"rating"', p)
 
     def test_oracle_sequences_are_per_tool(self):
         o = evals.P0Oracle({"p0-001": [5, 3]})
-        ask = lambda proto: json.loads(o(Request(proto, "/", {}, conversation="ID: p0-001")).text)["ocena"]
+        ask = lambda proto: json.loads(o(Request(proto, "/", {}, conversation="ID: p0-001")).text)["rating"]
         self.assertEqual([ask("anthropic"), ask("anthropic"), ask("anthropic")], [5, 3, 5])
         self.assertEqual(ask("gemini"), 5)
-        self.assertIsNone(o(Request("anthropic", "/", {}, conversation="bez identyfikatora")))
+        self.assertIsNone(o(Request("anthropic", "/", {}, conversation="no identifier")))
 
     def test_fixtures_cover_every_diff(self):
         ids = {i for i, _ in evals.p0_items()}
@@ -161,7 +161,7 @@ class P0Test(unittest.TestCase):
 
 
 class PathsMeasuresTest(unittest.TestCase):
-    """P2, P3, P5 (scripts/evals_paths.py): przypadki, liczenie i odczyt zapisów z sesji."""
+    """P2, P3, P5 (scripts/evals_paths.py): cases, scoring and reading writes from a session."""
 
     def setUp(self):
         import evals_paths
@@ -174,12 +174,12 @@ class PathsMeasuresTest(unittest.TestCase):
         r = self.m.pass_k(rows, 3)
         self.assertEqual(r["cases"], 3)
         self.assertAlmostEqual(r["pass1"], round((1 + 2 / 3 + 0) / 3, 3))
-        self.assertAlmostEqual(r["passk"], round(1 / 3, 3))          # tylko "a" przechodzi 3 z 3
+        self.assertAlmostEqual(r["passk"], round(1 / 3, 3))          # only "a" passes 3 of 3
         self.assertAlmostEqual(self.m.pass_k(rows, 2)["passk"], round((1 + 1 / 3) / 3, 3))
-        self.assertIsNone(self.m.pass_k(p5("a", True), 3)["passk"])  # za mało przebiegów na pass^3
+        self.assertIsNone(self.m.pass_k(p5("a", True), 3)["passk"])  # too few runs for pass^3
         p2 = {"measure": "p2", "file": "x.py", "line": 10}
-        self.assertTrue(self.m.success({**p2, "notes": [{"plik": "x.py", "linia": 11}]}))
-        self.assertFalse(self.m.success({**p2, "notes": [{"plik": "x.py", "linia": 11}, {"plik": "y.py", "linia": 1}]}))
+        self.assertTrue(self.m.success({**p2, "notes": [{"file": "x.py", "line": 11}]}))
+        self.assertFalse(self.m.success({**p2, "notes": [{"file": "x.py", "line": 11}, {"file": "y.py", "line": 1}]}))
         self.assertTrue(self.m.success({**p2, "line": None, "notes": []}))
         p3 = {"measure": "p3", "asked": False, "changed": ["a.py"], "test_first": None}
         self.assertTrue(self.m.success({**p3, "kind": "clear"}))
@@ -189,15 +189,15 @@ class PathsMeasuresTest(unittest.TestCase):
         bugs = [c for c in self.m.CHANGES if c.mark]
         self.assertEqual((len(bugs), len(self.m.CHANGES) - len(bugs)), (12, 3))
         kinds = {c.kind for c in bugs}
-        self.assertEqual(kinds, {"logika", "brzeg", "bezpieczeństwo", "specyfikacja", "domena"})
+        self.assertEqual(kinds, {"logic", "edge", "security", "specification", "domain"})
         for c in bugs:
             with self.subTest(c.id):
                 self.assertIn(c.mark, c.text().splitlines()[c.line() - 1])
 
     def test_score_p2_hits_within_two_lines_and_false_alarms(self):
-        rows = [{"variant": "fresh", "file": "a.py", "line": 10, "notes": [{"plik": "a.py", "linia": 12}]},
-                {"variant": "fresh", "file": "a.py", "line": 10, "notes": [{"plik": "a.py", "linia": 13}]},
-                {"variant": "fresh", "file": "b.py", "line": None, "notes": [{"plik": "b.py", "linia": 1}]}]
+        rows = [{"variant": "fresh", "file": "a.py", "line": 10, "notes": [{"file": "a.py", "line": 12}]},
+                {"variant": "fresh", "file": "a.py", "line": 10, "notes": [{"file": "a.py", "line": 13}]},
+                {"variant": "fresh", "file": "b.py", "line": None, "notes": [{"file": "b.py", "line": 1}]}]
         s = self.m.score_p2(rows)["fresh"]
         self.assertEqual((s["bugs"], s["hits"], s["false"], s["clean"]), (2, 1, 2, 1))
 
@@ -208,7 +208,7 @@ class PathsMeasuresTest(unittest.TestCase):
         self.assertEqual(e["fresh"]["false"], 1)
 
     def test_writes_read_from_each_tool(self):
-        repo = Path(tempfile.gettempdir()).resolve() / "r"      # bezwzględna także w Windows (z dyskiem)
+        repo = Path(tempfile.gettempdir()).resolve() / "r"      # absolute on Windows too (with a drive)
         r = str(repo)
         claude = json.dumps({"type": "assistant", "message": {"content": [
             {"type": "tool_use", "name": "Write", "input": {"file_path": str(repo / "tests" / "t.py")}},
@@ -252,7 +252,7 @@ if __name__ == "__main__":
 
 
 class LiveTest(unittest.TestCase):
-    """Ścieżka B: zgoda na etap, limit kosztu, przekazanie modelu i logowania do `claude` (bez wywołania modelu)."""
+    """Path B: consent per stage, cost limit, passing the model and login to `claude` (the model is not called)."""
 
     def tearDown(self):
         evals.LIVE = None
@@ -272,12 +272,12 @@ class LiveTest(unittest.TestCase):
             self.assertIn("--consent paths:p2,p5", evals.live_setup(self.args("model", "m")))
             self.assertIn("--consent paths:p2,p5", evals.live_setup(self.args("model", "m", "consent", "paths:p2")))
             self.assertIn("--budget", evals.live_setup(self.args("model", "m", "consent", "paths:p2,p5")))
-            self.assertIn("tylko z Claude", evals.live_setup(self.args("model", "m", "consent", "paths:p2,p5",
+            self.assertIn("only with Claude Code", evals.live_setup(self.args("model", "m", "consent", "paths:p2,p5",
                                                                         "budget", 2.0, "only", "claude,codex")))
             self.assertEqual(evals.live_setup(self.args("model", "m", "consent", "paths:p2,p5", "budget", 2.0,
                                                         "run_budget", 5.0)), "")
         self.assertEqual((evals.LIVE.model, evals.LIVE.budget, evals.LIVE.run_budget), ("m", 2.0, 2.0))
-        self.assertIn("dotyczą tylko płatnego", evals.live_setup(self.args("consent", "p0")))
+        self.assertIn("apply only to a paid measurement", evals.live_setup(self.args("consent", "p0")))
 
     def test_session_passes_model_budget_and_auth_and_stops_at_limit(self):
         import os
@@ -298,7 +298,7 @@ class LiveTest(unittest.TestCase):
             self.assertEqual(seen["cmd"][seen["cmd"].index("--model") + 1], "m")
             self.assertEqual(seen["cmd"][seen["cmd"].index("--max-budget-usd") + 1], "0.50")
             self.assertEqual(seen["env"]["CLAUDE_CODE_OAUTH_TOKEN"], "tok")
-            self.assertNotEqual(seen["env"].get("ANTHROPIC_BASE_URL"), "http://mock")   # bez atrapy
+            self.assertNotEqual(seen["env"].get("ANTHROPIC_BASE_URL"), "http://mock")   # no mock
             evals.session("claude", Path("."), {"HOME": "/h"}, None, "p")
             with self.assertRaises(evals.BudgetExceeded):
                 evals.session("claude", Path("."), {"HOME": "/h"}, None, "p")
@@ -310,8 +310,8 @@ class P0SetTest(unittest.TestCase):
         folder = ROOT / "evals/p0/set/diffs"
         items = evals.p0_items(folder)
         self.assertEqual(len(items), 40)
-        sources = json.loads((folder.parent / "sources.json").read_text("utf-8"))["zrodla"]
+        sources = json.loads((folder.parent / "sources.json").read_text("utf-8"))["sources"]
         self.assertEqual(sorted(sources), [i for i, _ in items])
-        item_id, diff = next((i, d) for i, d in items if d.startswith("Opis zmiany:"))
+        item_id, diff = next((i, d) for i, d in items if d.startswith("Change description:"))
         prompt = evals.judge_prompt(item_id, diff)
-        self.assertLess(prompt.index("Opis zmiany:"), prompt.index("```diff"))
+        self.assertLess(prompt.index("Change description:"), prompt.index("```diff"))

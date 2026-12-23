@@ -1,4 +1,4 @@
-"""Komenda `ck` (plan, sekcja 4). Kody wyjścia: 0 OK, 1 problem do naprawy, 2 błąd użycia."""
+"""The `ck` command (plan, section 4). Exit codes: 0 OK, 1 a problem to fix, 2 usage error."""
 
 from __future__ import annotations
 
@@ -18,7 +18,7 @@ EXIT_OK, EXIT_PROBLEM, EXIT_USAGE = 0, 1, 2
 
 
 def _utf8_output() -> None:
-    """Zawsze UTF-8 na wyjściu, także w konsoli Windows (zasada 9)."""
+    """Always UTF-8 on output, also in the Windows console (rule 9)."""
     for stream in (sys.stdout, sys.stderr):
         reconfigure = getattr(stream, "reconfigure", None)
         if reconfigure is not None:
@@ -26,8 +26,8 @@ def _utf8_output() -> None:
 
 
 class Out:
-    """Wyjście komendy: tekst dla człowieka albo (z `--json`) jeden obiekt JSON na końcu.
-    Błędy zawsze idą na stderr, z `--json` także do pola `error`."""
+    """Command output: text for the human or (with `--json`) one JSON object at the end.
+    Errors always go to stderr, with `--json` also to the `error` field."""
 
     def __init__(self, json_mode: bool = False):
         self.json = json_mode
@@ -71,7 +71,7 @@ def _err(message: str) -> None:
 
 
 def _fail(args: argparse.Namespace, message: str, code: int) -> int:
-    """Błąd komendy bez obiektu `Out`: stderr dla człowieka, a z `--json` także obiekt z polem `error`."""
+    """A command error without an `Out` object: stderr for the human, and with `--json` also an object with `error`."""
     _err(message)
     if getattr(args, "json", False):
         print(json.dumps({"ok": False, "error": message}, ensure_ascii=False, indent=2))
@@ -81,12 +81,12 @@ def _fail(args: argparse.Namespace, message: str, code: int) -> int:
 def _repo(out: Out) -> Path | None:
     root = repo.git_root()
     if root is None:
-        out.err("to nie jest repozytorium git; uruchom komendę w katalogu repo")
+        out.err("this is not a git repository; run the command in the repo directory")
     return root
 
 
 def _configured_adapters(root: Path) -> list[str]:
-    """Adaptery ustawione w warstwie organizacji, projektu albo osoby (np. wybór zespołu w klonie repo)."""
+    """Adapters set in the organization, project or person layer (e.g. the team's choice in a clone of the repo)."""
     try:
         entry = config.load(root).entries["adapters"]
     except (config.ConfigError, OSError, KeyError):
@@ -117,7 +117,7 @@ def cmd_install(args: argparse.Namespace, input_fn=input, interactive: bool | No
                 interactive = sys.stdin.isatty() and sys.stdout.isatty() and not args.json
             if args.yes or not interactive:
                 mode = recommended
-                out.say(f"Tryb: {lifecycle.MODE_TEXT[mode][0]} ({reason}; zmiana: ck install --private|--shared).")
+                out.say(f"Mode: {lifecycle.MODE_TEXT[mode][0]} ({reason}; to change: ck install --private|--shared).")
             else:
                 mode = lifecycle.ask_mode(recommended, reason, input_fn, _say)
         out.data.update({"command": "install", "version": __version__, "mode": mode, "os": sysinfo.os,
@@ -127,21 +127,21 @@ def cmd_install(args: argparse.Namespace, input_fn=input, interactive: bool | No
     except lifecycle.LifecycleError as e:
         out.err(str(e))
         return out.done(e.code)
-    verb = "Plan instalacji" if not old else "Plan ponownej instalacji"
+    verb = "Installation plan for" if not old else "Reinstallation plan for"
     out.plan(f"{verb} ck-adlc {__version__} ({lifecycle.MODE_TEXT[mode][0]}, {sysinfo.os}, "
-             f"adaptery: {', '.join(adapters)}):", result)
+             f"adapters: {', '.join(adapters)}):", result)
     if args.dry_run:
-        out.say("--dry-run: nic nie zapisano.")
+        out.say("--dry-run: nothing was saved.")
         return out.done(EXIT_OK)
     if result.backup:
-        out.say(f"Kopia: {result.backup.relative_to(root).as_posix()}")
-    out.say("✓ Zainstalowano." if not old else "✓ Instalacja odświeżona.")
+        out.say(f"Backup: {result.backup.relative_to(root).as_posix()}")
+    out.say("✓ Installed." if not old else "✓ Installation refreshed.")
     pending = repo.uncommitted(root, result.plan.commit) if mode == "shared" else []
     if mode == "shared" and pending:
-        out.say(f"Tryb zespołowy: dodaj do commita {', '.join(pending)} (ck nie commituje sam).")
+        out.say(f"Shared mode: add {', '.join(pending)} to a commit (ck does not commit by itself).")
         out.data["commit"] = pending
     if result.plan.conflicts:
-        out.err("pliki w konflikcie zostały bez zmian (wyżej); --force nadpisze je po kopii")
+        out.err("conflicting files were left unchanged (above); --force overwrites them after a backup")
         return out.done(EXIT_PROBLEM)
     return out.done(EXIT_OK)
 
@@ -152,9 +152,9 @@ UP_TO_DATE = -1
 
 
 def _self_commands(src: str | None) -> list[list[str]]:
-    """Polecenia aktualizacji pakietu, najpierw narzędzie, które go zainstalowało (po ścieżce interpretera).
-    Ze źródłem: instalacja wskazanej wersji (`uv tool upgrade` nie przesuwa instalacji przypiętej do tagu);
-    bez źródła (nie wiadomo, co najnowsze): zwykłe `upgrade`."""
+    """Package update commands, first the tool that installed it (judged by the interpreter path).
+    With a source: installs the given version (`uv tool upgrade` does not move an installation pinned to a tag);
+    without a source (the latest version is not known): a plain `upgrade`."""
     if src:
         cmds = [["uv", "tool", "install", "--force", "--python", ">=3.10", src], ["pipx", "install", "--force", src]]
     else:
@@ -165,26 +165,26 @@ def _self_commands(src: str | None) -> list[list[str]]:
 
 
 def _self_update(out: Out, dry: bool) -> int:
-    """Aktualizuje pakiet do najnowszego wydania (`CK_SOURCE` wskazuje inne źródło) narzędziem, które go
-    zainstalowało: uv albo pipx. Zwraca UP_TO_DATE, gdy nie ma nowszej wersji."""
+    """Updates the package to the latest release (`CK_SOURCE` points to another source) with the tool that
+    installed it: uv or pipx. Returns UP_TO_DATE when there is no newer version."""
     src = os.environ.get("CK_SOURCE")
     if not src:
         latest = selfver.latest(refresh=True, timeout=30)
         out.data["latest"] = latest
         if latest and not selfver.newer(latest):
-            out.say(f"ck-adlc {__version__} to najnowsze wydanie; pakiet bez zmian.")
+            out.say(f"ck-adlc {__version__} is the latest release; the package is unchanged.")
             return UP_TO_DATE
         if latest:
             src = selfver.source(latest)
-            out.say(f"Nowe wydanie: {__version__} → {latest}")
+            out.say(f"New release: {__version__} → {latest}")
         else:
-            out.say(f"Nie sprawdziłem najnowszego wydania ({selfver.repo_url()}); próbuję zwykłej aktualizacji.")
+            out.say(f"Could not check the latest release ({selfver.repo_url()}); trying a plain update.")
     tools = _self_commands(src)
     if not tools:
-        out.err("nie znalazłem uv ani pipx; zaktualizuj ck-adlc skryptem startowym (README)")
+        out.err("neither uv nor pipx found; update ck-adlc with the bootstrap script (README)")
         return EXIT_PROBLEM
     if dry:
-        out.say("--dry-run: uruchomiłbym " + " albo ".join(" ".join(c) for c in tools))
+        out.say("--dry-run: would run " + " or ".join(" ".join(c) for c in tools))
         return EXIT_OK
     failed = []
     for cmd in tools:
@@ -193,7 +193,7 @@ def _self_update(out: Out, dry: bool) -> int:
             out.data["selfUpdated"] = " ".join(cmd)
             return EXIT_OK
         failed.append(" ".join(cmd))
-    out.err("aktualizacja pakietu nie powiodła się: " + "; ".join(failed))
+    out.err("package update failed: " + "; ".join(failed))
     return EXIT_PROBLEM
 
 
@@ -201,7 +201,7 @@ def cmd_update(args: argparse.Namespace) -> int:
     out = Out(args.json)
     out.data.update({"command": "update", "version": __version__, "dryRun": args.dry_run})
     if args.self_update and args.rollback:
-        out.err("--self i --rollback razem nie mają sensu; uruchom je osobno")
+        out.err("--self and --rollback make no sense together; run them separately")
         return out.done(EXIT_USAGE)
     if args.self_update and not os.environ.get(SELF_GUARD):
         code = _self_update(out, args.dry_run)
@@ -209,8 +209,8 @@ def cmd_update(args: argparse.Namespace) -> int:
             return out.done(code)
         ck = shutil.which("ck")
         if ck and code == EXIT_OK and not args.dry_run:
-            # Pliki w repo odświeża już nowa wersja (ten proces to jeszcze stara). Strażnik w środowisku
-            # gwarantuje, że proces potomny nie zaktualizuje pakietu drugi raz.
+            # The files in the repo are refreshed by the new version (this process is still the old one). A guard in the
+            # environment ensures that the child process does not update the package a second time.
             child = ["update"] + (["--force"] if args.force else []) + (["--json"] if args.json else []) \
                 + (["--detach-org"] if getattr(args, "detach_org", False) else [])
             return subprocess.run([ck, *child], check=False, env={**os.environ, SELF_GUARD: "1"}).returncode
@@ -221,11 +221,11 @@ def cmd_update(args: argparse.Namespace) -> int:
         if args.rollback:
             if args.dry_run:
                 copies = lifecycle.backups(root)
-                out.say(f"--dry-run: rollback do {copies[-1].name}" if copies else "--dry-run: brak kopii")
+                out.say(f"--dry-run: rollback to {copies[-1].name}" if copies else "--dry-run: no backups")
                 return out.done(EXIT_OK)
             restored = lifecycle.run_rollback(root, args.force)
             out.data["restored"] = restored
-            out.say("Rollback:", *(f"  {line}" for line in restored), "✓ Przywrócono stan sprzed ostatniej zmiany.")
+            out.say("Rollback:", *(f"  {line}" for line in restored), "✓ Restored the state before the last change.")
             return out.done(EXIT_OK)
         old = lifecycle.read_manifest(root)
         result = lifecycle.run_update(root, force=args.force, dry=args.dry_run, sysinfo=system.detect(),
@@ -233,17 +233,17 @@ def cmd_update(args: argparse.Namespace) -> int:
     except lifecycle.LifecycleError as e:
         out.err(str(e))
         return out.done(e.code)
-    out.plan(f"Plan aktualizacji {(old or {}).get('version')} → {__version__}:", result)
+    out.plan(f"Update plan {(old or {}).get('version')} → {__version__}:", result)
     if args.dry_run:
-        out.say("--dry-run: nic nie zapisano.")
+        out.say("--dry-run: nothing was saved.")
         return out.done(EXIT_OK)
     if result.backup:
-        out.say(f"Kopia: {result.backup.relative_to(root).as_posix()} (cofnięcie: ck update --rollback)")
+        out.say(f"Backup: {result.backup.relative_to(root).as_posix()} (to undo: ck update --rollback)")
     kept = result.plan.kept
-    out.say("✓ Zaktualizowano." + (f" Zostawione bez zmian: {len(kept)} (zmienione ręcznie)." if kept else ""))
+    out.say("✓ Updated." + (f" Left unchanged: {len(kept)} (edited by hand)." if kept else ""))
     if result.plan.conflicts:
-        out.err("nowe pliki harnessu w konflikcie z istniejącymi zostały pominięte (wyżej); "
-                "--force nadpisze je po kopii")
+        out.err("new harness files that conflict with existing ones were skipped (above); "
+                "--force overwrites them after a backup")
         return out.done(EXIT_PROBLEM)
     return out.done(EXIT_OK)
 
@@ -259,11 +259,11 @@ def cmd_uninstall(args: argparse.Namespace) -> int:
     except lifecycle.LifecycleError as e:
         out.err(str(e))
         return out.done(e.code)
-    out.plan("Plan odinstalowania:", result)
+    out.plan("Uninstall plan:", result)
     if args.dry_run:
-        out.say("--dry-run: nic nie zapisano.")
+        out.say("--dry-run: nothing was saved.")
         return out.done(EXIT_OK)
-    out.say("✓ Odinstalowano." + (" Zostawione pliki są wyżej (=)." if result.plan.kept else ""))
+    out.say("✓ Uninstalled." + (" Files left in place are listed above (=)." if result.plan.kept else ""))
     return out.done(EXIT_OK)
 
 
@@ -271,7 +271,7 @@ def cmd_info(args: argparse.Namespace) -> int:
     root = repo.git_root()
     if args.stats:
         if root is None:
-            _say("ck info --stats: to nie jest repozytorium git")
+            _say("ck info --stats: this is not a git repository")
             return EXIT_PROBLEM
         from ck import stats
         data = stats.collect(root, args.days)
@@ -284,7 +284,7 @@ def cmd_info(args: argparse.Namespace) -> int:
     if not args.offline and not selfver.disabled():
         data["latest"] = selfver.latest()
         if selfver.newer(data["latest"]):
-            data["warnings"].append(f"jest nowsze wydanie ck-adlc: {data['latest']} (ck update --self)")
+            data["warnings"].append(f"a newer ck-adlc release is available: {data['latest']} (ck update --self)")
     if (args.verify_org or args.require_org) and root is not None:
         from ck import orgsource
         check = orgsource.verify(root, args.require_org)
@@ -292,7 +292,7 @@ def cmd_info(args: argparse.Namespace) -> int:
         data["warnings"] += check.warnings
         data["orgVerified"] = not check.problems
     elif args.require_org:
-        data["problems"].append("--require-org: to nie jest repozytorium git")
+        data["problems"].append("--require-org: this is not a git repository")
     if args.json:
         print(json.dumps(data, ensure_ascii=False, indent=2))
     else:
@@ -301,27 +301,27 @@ def cmd_info(args: argparse.Namespace) -> int:
 
 
 def cmd_init(args: argparse.Namespace) -> int:
-    """Fakty o repo dla `/ck:init` (tylko odczyt) albo zapis sekcji projektu w AGENTS.md (`--section`)."""
+    """Facts about the repo for `/ck:init` (read-only) or saving the project section in AGENTS.md (`--section`)."""
     root = repo.git_root()
     if root is None:
-        return _fail(args, "to nie jest repozytorium git", EXIT_USAGE)
+        return _fail(args, "this is not a git repository", EXIT_USAGE)
     if args.section is None:
         data = facts.collect(root)
         if args.json:
             print(json.dumps(data, ensure_ascii=False, indent=2))
         else:
             _say(*facts.render(data), "",
-                 "Sekcję projektu w AGENTS.md proponuje agent w /ck:init ($ck:init w Codex, /ck-init w Copilocie).")
+                 "The agent proposes the AGENTS.md section in /ck:init ($ck:init in Codex, /ck-init in Copilot).")
         return EXIT_OK
     try:
         raw = sys.stdin.buffer.read() if args.section == "-" else Path(args.section).read_bytes()
-        text = raw.decode("utf-8-sig")       # UTF-8 niezależnie od strony kodowej konsoli (Windows)
+        text = raw.decode("utf-8-sig")       # UTF-8 regardless of the console code page (Windows)
         old, new, diff = facts.section_change(root, text)
     except OSError as e:
-        return _fail(args, f"nie da się przeczytać {args.section}: {e}", EXIT_USAGE)
+        return _fail(args, f"cannot read {args.section}: {e}", EXIT_USAGE)
     except UnicodeDecodeError:
-        return _fail(args, f"{args.section}: treść sekcji nie jest w UTF-8; zapisz ją w UTF-8 (w PowerShell: "
-                     "Out-File -Encoding utf8) i uruchom ponownie", EXIT_USAGE)
+        return _fail(args, f"{args.section}: the section content is not UTF-8; save it as UTF-8 (in PowerShell: "
+                     "Out-File -Encoding utf8) and run again", EXIT_USAGE)
     except (facts.SectionError, blocks.BlockError, TextError) as e:
         return _fail(args, str(e), EXIT_PROBLEM)
     target = root / facts.SECTION_FILE
@@ -334,11 +334,11 @@ def cmd_init(args: argparse.Namespace) -> int:
         print(json.dumps(result, ensure_ascii=False, indent=2))
         return EXIT_OK
     if not result["changed"]:
-        _say(f"Sekcja projektu w {facts.SECTION_FILE} bez zmian.")
+        _say(f"Project section in {facts.SECTION_FILE} unchanged.")
         return EXIT_OK
     _say(diff.rstrip("\n"), "",
-         ("(--dry-run: nic nie zapisano)" if args.dry_run else f"✓ zapisano sekcję projektu w {facts.SECTION_FILE}")
-         + ("" if args.dry_run or not result["tracked"] else "; plik jest w gicie, więc zmiana trafi do commita zespołu"))
+         ("(--dry-run: nothing was saved)" if args.dry_run else f"✓ project section saved in {facts.SECTION_FILE}")
+         + ("" if args.dry_run or not result["tracked"] else "; the file is in git, so commit it with the team"))
     return EXIT_OK
 
 
@@ -356,12 +356,12 @@ def cmd_guard(args: argparse.Namespace) -> int:
     if root is None:
         return out.done(EXIT_PROBLEM)
     if sum(bool(x) for x in (args.staged, args.since, args.files)) != 1:
-        out.err("podaj jedno: --staged, --since REF albo pliki")
+        out.err("give one of: --staged, --since REF or files")
         return out.done(EXIT_USAGE)
     try:
         allow = list(config.load(root).value("safety.secretAllow") or [])
     except JsonError as e:
-        out.err(f"ustawienia: {e}; skan bez wyjątków")
+        out.err(f"settings: {e}; scanning without exceptions")
         allow = []
     try:
         if args.staged:
@@ -371,22 +371,22 @@ def cmd_guard(args: argparse.Namespace) -> int:
         else:
             found = secrets.scan_files(root, args.files, allow)
     except RuntimeError as e:
-        out.err(f"skan sekretów: {e}")
+        out.err(f"secret scan: {e}")
         return out.done(EXIT_PROBLEM)
     out.data["findings"] = [vars(f) for f in found]
     if not found:
         return out.done(EXIT_OK)
-    out.err("prawdopodobne sekrety" + (" w commicie (commit zatrzymany)" if args.staged else "") + ":")
+    out.err("probable secrets" + (" in the commit (commit stopped)" if args.staged else "") + ":")
     lines = ["  " + f.text() for f in found[:20]]
     if len(found) > 20:
-        lines.append(f"  … i {len(found) - 20} więcej")
+        lines.append(f"  … and {len(found) - 20} more")
     print("\n".join(lines + secrets.advice(found)), file=sys.stderr)
     return out.done(EXIT_PROBLEM)
 
 
 def _layer(args: argparse.Namespace) -> str:
     if args.project and args.me:
-        raise config.ConfigError("wybierz jedną warstwę: --project albo --me")
+        raise config.ConfigError("choose one layer: --project or --me")
     return config.PROJECT if args.project else config.PERSON_REPO if args.me else config.PERSON
 
 
@@ -397,19 +397,19 @@ def cmd_config(args: argparse.Namespace) -> int:
         if words and words[0] in ("set", "unset"):
             action, rest = words[0], words[1:]
             if (action == "set" and len(rest) != 2) or (action == "unset" and len(rest) != 1):
-                return _fail(args, "użycie: ck config set <klucz> <wartość> | ck config unset <klucz> "
+                return _fail(args, "usage: ck config set <key> <value> | ck config unset <key> "
                                    "[--project | --me]", EXIT_USAGE)
             layer = _layer(args)
             if action == "set":
                 path = config.set_value(root, rest[0], rest[1], layer)
-                _say(f"✓ {rest[0]} zapisany w warstwie {layer} ({path})")
+                _say(f"✓ {rest[0]} saved in layer {layer} ({path})")
             else:
                 path, removed = config.unset_value(root, rest[0], layer)
-                _say(f"✓ {rest[0]} usunięty z warstwy {layer} ({path})" if removed
-                     else f"{rest[0]}: brak w warstwie {layer} ({path})")
+                _say(f"✓ {rest[0]} removed from layer {layer} ({path})" if removed
+                     else f"{rest[0]}: not set in layer {layer} ({path})")
             return EXIT_OK
         if len(words) > 1:
-            return _fail(args, "użycie: ck config [<klucz>] [--json]", EXIT_USAGE)
+            return _fail(args, "usage: ck config [<key>] [--json]", EXIT_USAGE)
         resolved = config.load(root)
     except config.ConfigError as e:
         return _fail(args, str(e), EXIT_PROBLEM)
@@ -417,7 +417,7 @@ def cmd_config(args: argparse.Namespace) -> int:
         return _fail(args, str(e), EXIT_PROBLEM)
     keys = [k for k in resolved.entries if not words or k == words[0] or k.startswith(words[0] + ".")]
     if words and not keys:
-        return _fail(args, f"nieznany klucz {words[0]!r}", EXIT_USAGE)
+        return _fail(args, f"unknown key {words[0]!r}", EXIT_USAGE)
     if args.json:
         out = {k: {"value": resolved.entries[k].value, "source": resolved.entries[k].source,
                    "locked": resolved.entries[k].locked, "fixed": bool(resolved.entries[k].spec.get("fixed")),
@@ -427,7 +427,7 @@ def cmd_config(args: argparse.Namespace) -> int:
                          ensure_ascii=False, indent=2))
     else:
         if resolved.org:
-            _say(f"# organizacja: {resolved.org['extends']}"
+            _say(f"# organization: {resolved.org['extends']}"
                  + (f" ({resolved.org['name']})" if resolved.org.get("name") else ""))
         width = max(len(k) for k in keys)
         for k in keys:
@@ -441,44 +441,44 @@ def cmd_config(args: argparse.Namespace) -> int:
     return EXIT_PROBLEM if any(i.problem for i in resolved.issues) else EXIT_OK
 
 
-MODULE_USAGE = ("użycie: ck module list | available | add <źródło> | remove <nazwa> | update [<nazwa>] | check <katalog> "
+MODULE_USAGE = ("usage: ck module list | available | add <source> | remove <name> | update [<name>] | check <dir> "
                 "[--project | --me] [--yes] [--dry-run] [--json]")
 
 
 def _confirm(out: Out, args: argparse.Namespace, question: str, input_fn=input) -> bool:
-    """Zgoda człowieka: `--yes` albo odpowiedź w terminalu; bez terminala i bez `--yes` odmowa."""
+    """Human consent: `--yes` or an answer in the terminal; without a terminal and without `--yes` a refusal."""
     if args.yes:
         return True
     if args.json or not (sys.stdin.isatty() and sys.stdout.isatty()):
-        out.err(f"{question} Potwierdź flagą --yes po przeczytaniu powyższego.")
+        out.err(f"{question} Confirm with --yes after reading the above.")
         return False
-    answer = input_fn(f"{question} [t/N] ").strip().lower()
+    answer = input_fn(f"{question} [y/N] ").strip().lower()
     return answer in ("t", "tak", "y", "yes")
 
 
 def _review(out: Out, args: argparse.Namespace, mod: modules.Module, old_pin: dict | None = None,
             input_fn=input) -> bool:
-    """Audyt i uprawnienia przed włączeniem: `high` to odmowa, reszta wymaga zgody."""
+    """Audit and permissions before enabling: `high` is a refusal, the rest needs consent."""
     findings = modules.audit(mod)
     out.data.setdefault("audit", {})[mod.name] = [vars(f) for f in findings]
     high = [f for f in findings if f.severity == "high"]
     if findings:
-        out.say(f"Audyt {mod.name}:", *(f"  {f}" for f in findings))
+        out.say(f"Audit of {mod.name}:", *(f"  {f}" for f in findings))
     if high:
-        out.err(f"{mod.name}: audyt znalazł zagrożenia (high); moduł nie zostanie włączony")
+        out.err(f"{mod.name}: the audit found threats (high); the module will not be enabled")
         return False
     perms = mod.permissions
     asks = []
     if perms.get("network"):
-        asks.append("łączy się z siecią (permissions.network)")
+        asks.append("connects to the network (permissions.network)")
     if perms.get("env"):
-        asks.append(f"czyta zmienne środowiskowe: {', '.join(perms['env'])}")
+        asks.append(f"reads environment variables: {', '.join(perms['env'])}")
     if old_pin is not None and not asks and not findings:
         return True
     if asks:
-        out.say(f"Uprawnienia {mod.name}:", *(f"  - {a}" for a in asks))
+        out.say(f"Permissions of {mod.name}:", *(f"  - {a}" for a in asks))
     if asks or any(f.severity == "medium" for f in findings):
-        return _confirm(out, args, f"Włączyć {mod.name} {mod.version}?", input_fn)
+        return _confirm(out, args, f"Enable {mod.name} {mod.version}?", input_fn)
     return True
 
 
@@ -494,18 +494,18 @@ def _module_summary(out: Out, root: Path, names: list[str]) -> None:
             continue
         m = modules.validate(mod, n)
         cmds = [", ".join(dict.fromkeys(adapters.invocation(t, c) for t in tools)) for c in m.commands]
-        out.say(f"  {n} {m.version}: skille {', '.join(m.skills) or '-'}"
-                + (f"; komendy {'; '.join(cmds)}" if cmds else "")
-                + (f"; agenci {', '.join(m.agents)}" if m.agents else ""))
+        out.say(f"  {n} {m.version}: skills {', '.join(m.skills) or '-'}"
+                + (f"; commands {'; '.join(cmds)}" if cmds else "")
+                + (f"; agents {', '.join(m.agents)}" if m.agents else ""))
 
 
 def _module_available(out: Out, root: Path) -> int:
-    """Katalog: moduły z repo w `modules.catalog`, z wersją zainstalowaną i zgodą `modules.sources`."""
+    """Catalog: modules from the repos in `modules.catalog`, with installed version and `modules.sources` consent."""
     resolved = config.load(root)
     entries = resolved.value("modules.catalog") or []
     if not entries:
         out.data.update({"modules": [], "errors": []})
-        out.say("Brak katalogu modułów (modules.catalog). Organizacja albo projekt ustawia repo z modułami, np.:",
+        out.say("No module catalog (modules.catalog). The organization or project sets a repo with modules, e.g.:",
                 "  ck config set modules.catalog '[\"github:<org>/ck-adlc-modules\"]' --project")
         return out.done(EXIT_OK)
     rows, errors = modules.catalog(entries)
@@ -517,16 +517,17 @@ def _module_available(out: Out, root: Path) -> int:
         row["allowed"] = modules.allowed(modules.parse_source(row["source"], root), sources)
     out.data.update({"modules": rows, "errors": errors})
     for row in rows:
-        state = ("zainstalowany" if row["installed"] == row["version"] else
-                 f"zainstalowany {row['installed']}, jest nowszy" if row["installed"] else "dostępny")
-        flags = ("" if row["allowed"] else "  [poza modules.sources]") + (f"  ✗ {row['error']}" if "error" in row else "")
+        state = ("installed" if row["installed"] == row["version"] else
+                 f"installed {row['installed']}, newer available" if row["installed"] else "available")
+        flags = (("" if row["allowed"] else "  [outside modules.sources]")
+                 + (f"  ✗ {row['error']}" if "error" in row else ""))
         out.say(f"{row['name']:<24} {row['version']:<10} {state}{flags}",
                 *([f"{'':<24} {row['description']}"] if row.get("description") else []),
                 f"{'':<24} ck module add {row['source']}")
     for e in errors:
         out.err(e)
     if not rows and not errors:
-        out.say("Katalog nie ma modułów (brak tagów module-*/vX.Y.Z).")
+        out.say("The catalog has no modules (no module-*/vX.Y.Z tags).")
     return out.done(EXIT_PROBLEM if errors and not rows else EXIT_OK)
 
 
@@ -542,7 +543,7 @@ def cmd_module(args: argparse.Namespace, input_fn=input) -> int:
         out.err(MODULE_USAGE)
         return out.done(EXIT_USAGE)
     if args.project and args.me:
-        out.err("--project i --me razem nie mają sensu")
+        out.err("--project and --me make no sense together")
         return out.done(EXIT_USAGE)
     scope = "me" if args.me else "project"
     try:
@@ -557,20 +558,20 @@ def cmd_module(args: argparse.Namespace, input_fn=input) -> int:
             data = info.module_status(root)
             out.data.update(data)
             if not data["modules"]:
-                out.say("Brak modułów. Dodanie: ck module add github:<właściciel>/<repo>/<katalog>@<wersja>")
+                out.say("No modules. To add one: ck module add github:<owner>/<repo>/<directory>@<version>")
             for r in data["modules"]:
                 out.say(f"{r['name']:<24} {r['version'] or '-':<10} {r['scope'] or '-':<8} {r['state']}"
-                        + ("  [wymagany]" if r["required"] else "") + f"\n{'':<24} {r['source'] or ''}")
-            bad = [r for r in data["modules"] if r["state"] != "zainstalowany"]
+                        + ("  [required]" if r["required"] else "") + f"\n{'':<24} {r['source'] or ''}")
+            bad = [r for r in data["modules"] if r["state"] != "installed"]
             return out.done(EXIT_PROBLEM if bad else EXIT_OK)
         if lifecycle.read_manifest(root) is None:
-            out.err("ck-adlc nie jest zainstalowany w tym repo; najpierw ck install")
+            out.err("ck-adlc is not installed in this repo; run ck install first")
             return out.done(EXIT_PROBLEM)
         if action == "add":
             return _module_add(out, args, root, rest[0], scope, input_fn)
         if action == "remove":
-            return _module_apply(out, args, root, [(scope, rest[0], None)], f"Plan usunięcia {rest[0]}:",
-                                 f"✓ Usunięto {rest[0]}.")
+            return _module_apply(out, args, root, [(scope, rest[0], None)], f"Removal plan for {rest[0]}:",
+                                 f"✓ Removed {rest[0]}.")
         return _module_update(out, args, root, rest[0] if rest else None, input_fn)
     except modules.ModuleError as e:
         out.err(str(e))
@@ -584,7 +585,7 @@ def cmd_module(args: argparse.Namespace, input_fn=input) -> int:
 
 
 def _module_check(out: Out, path: Path) -> int:
-    """Sprawdzenie katalogu modułu bez instalacji (CI repo modułów): manifest, struktura, audyt."""
+    """Checks a module directory without installing it (CI of a module repo): manifest, structure, audit."""
     mod = modules.validate(modules.read_dir(path), str(path))
     findings = modules.audit(mod)
     errors = modules.collisions([mod], {"ck-harness"})
@@ -592,40 +593,40 @@ def _module_check(out: Out, path: Path) -> int:
                      "commands": list(mod.commands), "agents": list(mod.agents),
                      "audit": [vars(f) for f in findings], "errors": errors,
                      "digest": mod.digest})
-    out.say(f"{mod.name} {mod.version} ({mod.type}): skille {', '.join(mod.skills) or '-'}; "
-            f"komendy {', '.join('/ck:' + c for c in mod.commands) or '-'}"
-            + (f"; agenci {', '.join(mod.agents)}" if mod.agents else ""), *(f"  {f}" for f in findings),
+    out.say(f"{mod.name} {mod.version} ({mod.type}): skills {', '.join(mod.skills) or '-'}; "
+            f"commands {', '.join('/ck:' + c for c in mod.commands) or '-'}"
+            + (f"; agents {', '.join(mod.agents)}" if mod.agents else ""), *(f"  {f}" for f in findings),
             *(f"  ✗ {e}" for e in errors), *(f"  ⚠ {n}" for n in mod.notes))
     bad = errors or any(f.severity == "high" for f in findings)
-    out.say("✗ moduł nie przejdzie ck module add" if bad else "✓ moduł poprawny")
+    out.say("✗ the module will not pass ck module add" if bad else "✓ module valid")
     return out.done(EXIT_PROBLEM if bad else EXIT_OK)
 
 
 def _module_add(out: Out, args: argparse.Namespace, root: Path, spec: str, scope: str, input_fn) -> int:
     src = modules.parse_source(spec, root)
     if scope == "project" and src.local and not modules.inside_repo(src):
-        out.err(f"{src.spec} jest poza repo: zespół go nie zobaczy. Projekt przyjmuje moduł z repo albo z github:…; "
-                "do pracy nad modułem u siebie użyj --me")
+        out.err(f"{src.spec} is outside the repo: the team will not see it. A project accepts a module from the repo "
+                "or from github:…; to work on a module locally use --me")
         return out.done(EXIT_PROBLEM)
     resolved = config.load(root)
     entry = resolved.entries.get("modules.sources")
     if not modules.allowed(src, entry):
-        out.err(f"źródło {src.pattern_key()} jest poza modules.sources ({', '.join(entry.value)})")
+        out.err(f"source {src.pattern_key()} is outside modules.sources ({', '.join(entry.value)})")
         return out.done(EXIT_PROBLEM)
     rev, mod = modules.fetch_source(src)
     out.data.update({"module": mod.name, "version": mod.version, "scope": scope})
     if not _review(out, args, mod, input_fn=input_fn):
         return out.done(EXIT_PROBLEM)
     pin = modules.pin_for(src, mod, rev)
-    return _module_apply(out, args, root, [(scope, mod.name, pin)], f"Plan dodania {mod.name} {mod.version}:",
-                         f"✓ Dodano {mod.name} {mod.version} ({'projekt' if scope == 'project' else 'tylko Ty'}).")
+    return _module_apply(out, args, root, [(scope, mod.name, pin)], f"Plan for adding {mod.name} {mod.version}:",
+                         f"✓ Added {mod.name} {mod.version} ({'project' if scope == 'project' else 'only you'}).")
 
 
 def _module_update(out: Out, args: argparse.Namespace, root: Path, name: str | None, input_fn) -> int:
     resolved = config.load(root)
     pins, _missing = modules.wanted(root, resolved, info.repo_json(root / lifecycle.LOCK))
     if name and name not in pins:
-        out.err(f"{name}: moduł nie jest włączony albo nie ma przypięcia (ck module list)")
+        out.err(f"{name}: the module is not enabled or has no pin (ck module list)")
         return out.done(EXIT_PROBLEM)
     changes, lines = [], []
     for n, pin in sorted(pins.items()):
@@ -638,134 +639,135 @@ def _module_update(out: Out, args: argparse.Namespace, root: Path, name: str | N
             src = modules.parse_source(spec, root)
         rev, mod = modules.fetch_source(src)
         if mod.digest == pin.get("sha256"):
-            lines.append(f"  {n} {pin.get('version')}: bez zmian")
+            lines.append(f"  {n} {pin.get('version')}: unchanged")
             continue
         lines.append(f"  {n} {pin.get('version')} → {mod.version}")
         if not _review(out, args, mod, old_pin=pin, input_fn=input_fn):
             return out.done(EXIT_PROBLEM)
         changes.append((pin.get("scope", "project"), n, modules.pin_for(src, mod, rev)))
-    out.say("Moduły:", *(lines or ["  brak przypiętych modułów"]))
+    out.say("Modules:", *(lines or ["  no pinned modules"]))
     if not changes:
         return out.done(EXIT_OK)
-    return _module_apply(out, args, root, changes, "Plan aktualizacji modułów:", "✓ Zaktualizowano moduły.")
+    return _module_apply(out, args, root, changes, "Module update plan:", "✓ Modules updated.")
 
 
 def _module_apply(out: Out, args: argparse.Namespace, root: Path, changes: list, title: str, done: str) -> int:
     result = lifecycle.run_modules(root, changes, dry=args.dry_run, sysinfo=system.detect())
     out.plan(title, result)
     if args.dry_run:
-        out.say("--dry-run: nic nie zapisano.")
+        out.say("--dry-run: nothing was saved.")
         return out.done(EXIT_OK)
     out.say(done)
     _module_summary(out, root, [n for _s, n, p in changes if p is not None])
     man = lifecycle.read_manifest(root) or {}
     if man.get("mode") == "shared" and any(s == "project" for s, _n, _p in changes):
-        out.say(f"Tryb zespołowy: dodaj do commita {lifecycle.CONFIG} i {lifecycle.LOCK} (ck nie commituje sam).")
+        out.say(f"Shared mode: add {lifecycle.CONFIG} and {lifecycle.LOCK} to a commit (ck does not commit by itself).")
     if result.plan.conflicts:
-        out.err("pliki w konflikcie z istniejącymi zostały pominięte (wyżej); ck update --force nadpisze je po kopii")
+        out.err("conflicting files were skipped (above); ck update --force overwrites them after a backup")
         return out.done(EXIT_PROBLEM)
     return out.done(EXIT_OK)
 
 
 def build_parser() -> argparse.ArgumentParser:
-    # allow_abbrev=False: skróty flag (`--s` zamiast `--self`) są wieloznaczne i utrudniają bezpieczne
-    # przekazywanie argumentów dalej.
-    p = argparse.ArgumentParser(prog="ck", description="ck-adlc: rdzeń harnessu dla narzędzi agentowych.",
+    # allow_abbrev=False: abbreviated flags (`--s` instead of `--self`) are ambiguous and make it harder to pass
+    # arguments on safely.
+    p = argparse.ArgumentParser(prog="ck", description="ck-adlc: harness core for agent tools.",
                                 allow_abbrev=False)
     p.add_argument("--version", action="version", version=f"ck-adlc {__version__}")
-    sub = p.add_subparsers(dest="command", metavar="<komenda>")
+    sub = p.add_subparsers(dest="command", metavar="<command>")
 
-    s = sub.add_parser("install", allow_abbrev=False, help="instaluje harness w bieżącym repo")
-    s.add_argument("--adapter", help="lista adapterów: claude,codex,gemini,copilot")
+    s = sub.add_parser("install", allow_abbrev=False, help="installs the harness in the current repo")
+    s.add_argument("--adapter", help="list of adapters: claude,codex,gemini,copilot")
     mode = s.add_mutually_exclusive_group()
-    mode.add_argument("--private", action="store_true", help="tylko u Ciebie, nic nie trafia do gita")
-    mode.add_argument("--shared", action="store_true", help="ustawienia projektu w gicie, dla całego zespołu")
-    s.add_argument("--yes", action="store_true", help="bez pytań, wartości zalecane")
-    s.add_argument("--force", action="store_true", help="nadpisuje pliki w konflikcie (po kopii)")
+    mode.add_argument("--private", action="store_true", help="only for you, nothing goes into git")
+    mode.add_argument("--shared", action="store_true", help="project settings in git, for the whole team")
+    s.add_argument("--yes", action="store_true", help="no questions, recommended values")
+    s.add_argument("--force", action="store_true", help="overwrites conflicting files (after a backup)")
     s.add_argument("--dry-run", action="store_true")
-    s.add_argument("--json", action="store_true", help="wynik jako JSON, bez pytań")
+    s.add_argument("--json", action="store_true", help="result as JSON, no questions")
     s.add_argument("--detach-org", action="store_true",
-                   help="pozwala odłączyć albo przenieść politykę z repo organizacji (zmiana do zatwierdzenia)")
+                   help="allows detaching or moving the policy from the organization repo (a change to be approved)")
     s.set_defaults(run=cmd_install)
 
-    s = sub.add_parser("update", allow_abbrev=False, help="odświeża pliki harnessu (kopia zapasowa, rollback)")
+    s = sub.add_parser("update", allow_abbrev=False, help="refreshes the harness files (backup, rollback)")
     s.add_argument("--self", action="store_true", dest="self_update")
     s.add_argument("--rollback", action="store_true")
     s.add_argument("--force", action="store_true")
     s.add_argument("--dry-run", action="store_true")
     s.add_argument("--json", action="store_true")
     s.add_argument("--detach-org", action="store_true",
-                   help="pozwala odłączyć albo przenieść politykę z repo organizacji (zmiana do zatwierdzenia)")
+                   help="allows detaching or moving the policy from the organization repo (a change to be approved)")
     s.set_defaults(run=cmd_update)
 
-    s = sub.add_parser("info", allow_abbrev=False, help="diagnoza: wersja, system, instalacja, dryf, ustawienia")
+    s = sub.add_parser("info", allow_abbrev=False, help="diagnosis: version, system, installation, drift, settings")
     s.add_argument("--json", action="store_true")
     s.add_argument("--verify-org", action="store_true",
-                   help="(CI, sieć) sprawdza przypięcie polityki organizacji z jej repo")
-    s.add_argument("--require-org", metavar="github:WŁAŚCICIEL/REPO/PLIK[@WERSJA]",
-                   help="(CI organizacji, sieć) projekt musi dziedziczyć tę politykę; zawiera --verify-org")
+                   help="(CI, network) checks the organization policy pin against its repo")
+    s.add_argument("--require-org", metavar="github:OWNER/REPO/FILE[@VERSION]",
+                   help="(organization CI, network) the project must inherit this policy; includes --verify-org")
     s.add_argument("--stats", action="store_true",
-                   help="metryki z lokalnego dziennika hooków per ścieżka zadania (rundy, eskalacje, bramki, "
-                        "czas do merge'a, reverty i poprawki)")
-    s.add_argument("--days", type=int, metavar="N", help="z --stats: tylko ostatnie N dni")
+                   help="metrics from the local hook log per task path (rounds, escalations, gates, "
+                        "time to merge, reverts and fixes)")
+    s.add_argument("--days", type=int, metavar="N", help="with --stats: only the last N days")
     s.add_argument("--offline", action="store_true",
-                   help="bez sprawdzania najnowszego wydania (domyślnie raz na dobę; w CI nigdy)")
+                   help="does not check the latest release (by default once a day; never in CI)")
     s.set_defaults(run=cmd_info)
 
-    s = sub.add_parser("uninstall", allow_abbrev=False, help="usuwa harness z bieżącego repo")
+    s = sub.add_parser("uninstall", allow_abbrev=False, help="removes the harness from the current repo")
     s.add_argument("--keep-config", action="store_true")
     s.add_argument("--dry-run", action="store_true")
     s.add_argument("--json", action="store_true")
     s.set_defaults(run=cmd_uninstall)
 
-    s = sub.add_parser("config", allow_abbrev=False, help="ustawienia w trzech warstwach")
-    s.add_argument("args", nargs="*", help="[<klucz>] | set <klucz> <wartość> | unset <klucz>")
+    s = sub.add_parser("config", allow_abbrev=False, help="settings in three layers")
+    s.add_argument("args", nargs="*", help="[<key>] | set <key> <value> | unset <key>")
     s.add_argument("--project", action="store_true")
     s.add_argument("--me", action="store_true")
     s.add_argument("--json", action="store_true")
     s.set_defaults(run=cmd_config)
 
-    s = sub.add_parser("module", allow_abbrev=False, help="moduły: list, available, add, remove, update, check",
-                       description="available: moduły z modules.catalog (sieć); "
-                                   "add <źródło>: github:<właściciel>/<repo>/<katalog>@<wersja> albo ścieżka; "
-                                   "remove <nazwa>; update [<nazwa>]: najnowszy tag z tym samym prefiksem; "
-                                   "check <katalog>: sprawdzenie modułu bez instalacji (CI repo modułów).")
+    s = sub.add_parser("module", allow_abbrev=False, help="modules: list, available, add, remove, update, check",
+                       description="available: modules from modules.catalog (network); "
+                                   "add <source>: github:<owner>/<repo>/<directory>@<version> or a path; "
+                                   "remove <name>; update [<name>]: the latest tag with the same prefix; "
+                                   "check <directory>: checks a module without installing it (CI of a module repo).")
     s.add_argument("args", nargs="*",
-                   help="list | available | add <źródło> | remove <nazwa> | update [<nazwa>] | check <katalog>")
-    s.add_argument("--project", action="store_true", help="w ustawieniach projektu (domyślnie)")
-    s.add_argument("--me", action="store_true", help="tylko dla Ciebie w tym repo (.ck-adlc/me.json)")
-    s.add_argument("--yes", action="store_true", help="zgoda na uprawnienia i ostrzeżenia audytu")
+                   help="list | available | add <source> | remove <name> | update [<name>] | check <directory>")
+    s.add_argument("--project", action="store_true", help="in the project settings (default)")
+    s.add_argument("--me", action="store_true", help="only for you in this repo (.ck-adlc/me.json)")
+    s.add_argument("--yes", action="store_true", help="consent to permissions and audit warnings")
     s.add_argument("--dry-run", action="store_true")
     s.add_argument("--json", action="store_true")
     s.set_defaults(run=cmd_module)
 
-    s = sub.add_parser("init", allow_abbrev=False, help="fakty o repo dla /ck:init; zapis sekcji projektu",
-                       description="Bez opcji: fakty o repo (stos, komendy, CI, styl commitów, struktura), tylko "
-                                   "odczyt. --section PLIK: zapisuje treść jako sekcję projektu w AGENTS.md (między "
-                                   "znacznikami ck-project) i pokazuje różnice; - czyta ze stdin.")
-    s.add_argument("--facts", action="store_true", help="fakty o repo (domyślnie)")
-    s.add_argument("--section", metavar="PLIK", help="zapis sekcji projektu z pliku (- = stdin)")
-    s.add_argument("--dry-run", action="store_true", help="--section: tylko różnice, bez zapisu")
+    s = sub.add_parser("init", allow_abbrev=False, help="facts about the repo for /ck:init; saves the project section",
+                       description="Without options: facts about the repo (stack, commands, CI, commit style, "
+                                   "structure), read-only. --section FILE: saves the content as the project "
+                                   "section in AGENTS.md (between the ck-project markers) and shows the "
+                                   "differences; - reads from stdin.")
+    s.add_argument("--facts", action="store_true", help="facts about the repo (default)")
+    s.add_argument("--section", metavar="FILE", help="saves the project section from a file (- = stdin)")
+    s.add_argument("--dry-run", action="store_true", help="--section: only the differences, nothing saved")
     s.add_argument("--json", action="store_true")
     s.set_defaults(run=cmd_init)
 
-    s = sub.add_parser("guard", allow_abbrev=False, help="sprawdzenia wołane przez hooki: secrets, bash, paths",
-                       description="secrets: skan sekretów (--staged w pre-commit, --since REF w CI, albo pliki). "
-                                   "bash, paths: hook narzędzia agentowego, wejście JSON na stdin.")
+    s = sub.add_parser("guard", allow_abbrev=False, help="checks called by hooks: secrets, bash, paths",
+                       description="secrets: secret scan (--staged in pre-commit, --since REF in CI, or files). "
+                                   "bash, paths: agent tool hook, JSON input on stdin.")
     s.add_argument("kind", choices=["secrets", "bash", "paths"])
-    s.add_argument("files", nargs="*", help="secrets: pliki do sprawdzenia w całości")
+    s.add_argument("files", nargs="*", help="secrets: files to check in full")
     src = s.add_mutually_exclusive_group()
-    src.add_argument("--staged", action="store_true", help="secrets: linie dodane w commicie (hook pre-commit)")
-    src.add_argument("--since", metavar="REF", help="secrets: linie dodane od REF do HEAD (CI, np. origin/main)")
+    src.add_argument("--staged", action="store_true", help="secrets: lines added in the commit (pre-commit hook)")
+    src.add_argument("--since", metavar="REF", help="secrets: lines added from REF to HEAD (CI, e.g. origin/main)")
     s.add_argument("--host", choices=["claude", "codex", "gemini", "copilot"],
-                   help="bash, paths: format narzędzia (domyślnie rozpoznawany z wejścia)")
+                   help="bash, paths: tool format (by default detected from the input)")
     s.add_argument("--headless", action="store_true",
-                   help="bash, paths: brak człowieka do zatwierdzenia (ask staje się odmową)")
-    s.add_argument("--json", action="store_true", help="secrets: wynik jako JSON")
+                   help="bash, paths: no human to approve (ask becomes a refusal)")
+    s.add_argument("--json", action="store_true", help="secrets: result as JSON")
     s.set_defaults(run=cmd_guard)
 
-    s = sub.add_parser("hook", allow_abbrev=False, help="hooki modułów wołane przez narzędzia (ADR-0011)",
-                       description="Uruchamia hooki włączonych modułów dla zdarzenia; wejście JSON narzędzia na stdin.")
+    s = sub.add_parser("hook", allow_abbrev=False, help="module hooks called by the tools (ADR-0011)",
+                       description="Runs the hooks of enabled modules for an event; the tool's JSON input on stdin.")
     s.add_argument("event", choices=["pre-tool", "stop"])
     s.add_argument("--host", choices=["claude", "codex", "gemini", "copilot"], required=True)
     s.set_defaults(run=cmd_hook)

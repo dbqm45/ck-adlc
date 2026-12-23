@@ -1,23 +1,23 @@
 ---
-description: "ck-adlc: router zadania: wybiera ścieżkę (szybka zmiana, bug, feature) i ją uruchamia"
+description: "ck-adlc: task router: chooses the path (quick change, bug, feature) and starts it"
 ---
-Zadanie: {{args}}
+Task: {{args}}
 
-Ustal ścieżkę. Typ zgłoszenia (bug, story, task) to tylko wartość startowa; decydują trzy sygnały.
+Determine the path. The ticket type (bug, story, task) is only a starting value; three signals decide.
 
-1. Przeczytaj zadanie i kod, którego dotyczy (tylko czytanie). Nie zmieniaj plików przed wyborem ścieżki.
-2. Oceń:
-   - **niejasność**: czy umiesz napisać DoD w jednym zdaniu bez pytań (`--unclear no`), czy nie (`yes`);
-   - **wyrocznię**: czy test albo CI sprawdzi wynik (`--oracle yes`), a przy błędzie: czy da się go odtworzyć testem;
-   - **zasięg**: pliki, które zmienisz (`--paths a,b`), i szacunek zmienionych linii (`--lines N`).
-3. Uruchom: `python .ck-adlc/modules/module-paths/hooks/paths.py route --kind <bug|task|story|feature|epic|spike> --unclear <yes|no> --oracle <yes|no> --paths <pliki> --lines <N>`
-   (gdy `python` nie istnieje, użyj `python3`). Wynik to JSON z `path` i `reason`.
-4. Zacznij odpowiedź jednym zdaniem: wybrana ścieżka i powód. Potem:
-   - `quick`: przeczytaj `.ck-adlc/modules/module-paths/skills/ck-path-quick/SKILL.md` i wykonaj kroki;
-   - `bug`: przeczytaj `.ck-adlc/modules/module-paths/skills/ck-path-bug/SKILL.md` i wykonaj kroki;
-   - `ask`: zadaj jedno pytanie z Twoją rekomendacją i zakończ turę;
-   - `feature`: przeczytaj `.ck-adlc/modules/module-paths/skills/ck-path-feature/SKILL.md` i wykonaj fazę 1
-     (specyfikacja); implementację zaczyna dopiero zatwierdzenie przez człowieka;
-   - `human`: wyjaśnij powód z `reason` i zakończ turę.
+1. Read the task and the code it concerns (read only). Do not change files before the path is chosen.
+2. Assess:
+   - **ambiguity**: can you write the DoD in one sentence without questions (`--unclear no`) or not (`yes`);
+   - **oracle**: will a test or CI check the result (`--oracle yes`), and for a bug: can it be reproduced with a test;
+   - **reach**: the files you will change (`--paths a,b`) and the estimated number of changed lines (`--lines N`).
+3. Run: `python .ck-adlc/modules/module-paths/hooks/paths.py route --kind <bug|task|story|feature|epic|spike> --unclear <yes|no> --oracle <yes|no> --paths <files> --lines <N>`
+   (if `python` does not exist, use `python3`). The result is JSON with `path` and `reason`.
+4. Start your reply with one sentence: the chosen path and the reason. Then:
+   - `quick`: read `.ck-adlc/modules/module-paths/skills/ck-path-quick/SKILL.md` and follow the steps;
+   - `bug`: read `.ck-adlc/modules/module-paths/skills/ck-path-bug/SKILL.md` and follow the steps;
+   - `ask`: ask one question with your recommendation and end the turn;
+   - `feature`: read `.ck-adlc/modules/module-paths/skills/ck-path-feature/SKILL.md` and do phase 1
+     (specification); the implementation starts only after approval by the human;
+   - `human`: explain the reason from `reason` and end the turn.
 
-Nie wybieraj ścieżki łagodniejszej niż wynik `route`. Wynik ma też `effort` fazy: gdy sesja działa na innym, powiedz to człowiekowi jednym zdaniem. Człowiek może zmienić ścieżkę (`/ck:quick`, `/ck:bug`, `/ck:feature`).
+Do not choose a path milder than the `route` result. The result also has the phase `effort`: if the session runs at a different one, tell the human in one sentence. The human can change the path (`/ck:quick`, `/ck:bug`, `/ck:feature`).

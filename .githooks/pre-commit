@@ -1,8 +1,8 @@
 #!/bin/sh
-# ck-adlc:begin (zarządzane przez ck, nie edytuj)
+# ck-adlc:begin (managed by ck, do not edit)
 if command -v ck >/dev/null 2>&1; then
   ck guard secrets --staged || exit 1
 else
-  echo "ck-adlc: brak komendy ck w PATH; skan sekretów pominięty" >&2
+  echo "ck-adlc: no ck command in PATH; secret scan skipped" >&2
 fi
 # ck-adlc:end

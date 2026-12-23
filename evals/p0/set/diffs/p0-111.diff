@@ -1,4 +1,4 @@
-Opis zmiany: Logowanie odporne na brak wzorca.
+Change description: Login resistant to a missing reference.
 
 --- a/sklep/auth.py
 +++ b/sklep/auth.py

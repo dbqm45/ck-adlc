@@ -331,7 +331,7 @@ Zasady:
 - `skills` agenta muszą pochodzić z rdzenia, z tego samego modułu albo z modułu w `requires`; inaczej `ck module add` odmawia (dzięki `requires` skill nie zniknie po cichu).
 - Audyt agentów jak audyt skilli: struktura, długość opisu, brak niebezpiecznych instrukcji.
 - Gdy narzędzie nie ma subagentów, adapter generuje agenta jako skill `ck-agent-<nazwa>` ("pracuj jako …" w bieżącym kontekście). Po S7 (2026-12-18) dotyczy to tylko przyszłych adapterów: Claude Code, Codex, Gemini CLI i Copilot mają subagentów.
-- Mapowanie na pliki narzędzi: [adapters.md](adapters.md#agenci-modułów).
+- Mapowanie na pliki narzędzi: [adapters.md](adapters.md#module-agents).
 
 ## 10. Adaptery
 
@@ -410,7 +410,7 @@ Kryterium: `install` → `update` → `uninstall` na trzech przykładowych repo 
 - [x] Wydanie jednego modułu: `scripts/release.py` w ck-adlc-modules, tag i GitHub Release tworzy workflow `release` po merge'u do `main`.
 - [x] Namespace `ck-`, wykrywanie kolizji nazw skilli i komend (także komenda `x` wobec skilla `ck-x`).
 - [x] Widoczność skilli (`skills.nameOnlyPrefixes`: krótki stały opis), kolizje nazw agentów.
-- [x] Neutralny format agentów: parser, walidacja, audyt, mapowanie `capabilities` i tierów na cztery narzędzia ([adapters.md](adapters.md#agenci-modułów)).
+- [x] Neutralny format agentów: parser, walidacja, audyt, mapowanie `capabilities` i tierów na cztery narzędzia ([adapters.md](adapters.md#module-agents)).
 - [x] `module-hello` jako moduł testowy w [ck-adlc-modules](https://github.com/dbqm45/ck-adlc-modules) (skill `ck-greeting`, `/ck:hello`, agent `ck-hello-reviewer` od 0.2.0).
 
 Kryterium: `ck module add ./module-hello` daje `/ck:hello` w narzędziu, `remove` usuwa go bez śladu; moduł wymagany przez projekt nie da się usunąć u osoby.
@@ -422,8 +422,8 @@ Kryterium: `ck module add ./module-hello` daje `/ck:hello` w narzędziu, `remove
 - [x] Podpięcie `ck guard` w plikach narzędzi (z adapterami) i sprawdzenie zaufania folderu w `ck info`.
 - [x] Testy na Linuksie, macOS i Windows w CI (w tym hook `pre-commit` przez `sh` z Git for Windows).
 - [x] Przebieg ręczny kryterium w Claude Code, Codex i Gemini (scenariusz: [phase3-manual-run.md](phase3-manual-run.md)); zaliczony 2026-12-18.
-- [x] Nocny test zgodności z prawdziwymi CLI bez kluczy API (`scripts/conformance.py`, workflow `conformance`): Claude Code, Codex i Gemini wczytują skille, komendy i agentów modułu; Copilot ręcznie ([adapters.md](adapters.md#test-zgodności-z-narzędziami)).
-- [x] Testy zachowania z atrapą modelu (`scripts/behavior.py`): guard zatrzymuje polecenia, zapisy i commit z sekretem wydane przez model i przez agenta modułu w Claude Code, Gemini i Codex ([adapters.md](adapters.md#testy-zachowania-z-atrapą-modelu)).
+- [x] Nocny test zgodności z prawdziwymi CLI bez kluczy API (`scripts/conformance.py`, workflow `conformance`): Claude Code, Codex i Gemini wczytują skille, komendy i agentów modułu; Copilot ręcznie ([adapters.md](adapters.md#conformance-test-with-the-tools)).
+- [x] Testy zachowania z atrapą modelu (`scripts/behavior.py`): guard zatrzymuje polecenia, zapisy i commit z sekretem wydane przez model i przez agenta modułu w Claude Code, Gemini i Codex ([adapters.md](adapters.md#behavior-tests-with-a-mock-model)).
 
 Kryterium: ten sam skill i ta sama komenda działają w trzech narzędziach (przebieg ręczny); commit z wklejonym kluczem API jest zatrzymany w każdym z nich. **Spełnione** (przebieg ręczny 2026-12-18).
 

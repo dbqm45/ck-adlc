@@ -1,20 +1,20 @@
-"""Test zgodności z prawdziwymi narzędziami (bez kluczy API i bez modelu).
+"""Conformance test with the real tools (no API keys and no model).
 
-Zakłada repo testowe, instaluje harness z adapterami Claude, Codex i Gemini oraz moduł z skillem, komendą
-i agentem, a potem sprawdza, co każde CLI naprawdę wczytuje:
+Creates a test repo, installs the harness with the Claude, Codex and Gemini adapters and a module with a skill,
+a command and an agent, and then checks what each CLI really loads:
 
-- Claude Code: zdarzenie `init` z `claude -p --output-format stream-json` (agenci, skille, komendy);
-  żądanie do API trafia do lokalnego serwera, który je tylko zapisuje.
-- Codex: `codex debug prompt-input` (to, co zobaczyłby model: agenci, skille, komendy `$ck:*`).
-- Gemini CLI: żądanie przechwycone przez lokalny serwer (`GOOGLE_GEMINI_BASE_URL`); agent projektu jest
-  ładowany dopiero po zgodzie człowieka, więc test sprawdza obie strony: bez zgody go nie ma, ze zgodą jest,
-  a `ck info` liczy tę samą sumę co Gemini.
-- Copilot CLI: pominięty, bo bez ważnego tokenu z Copilotem nie wczytuje niczego.
+- Claude Code: the `init` event from `claude -p --output-format stream-json` (agents, skills, commands);
+  the API request goes to a local server that only records it.
+- Codex: `codex debug prompt-input` (what the model would see: agents, skills, `$ck:*` commands).
+- Gemini CLI: a request captured by a local server (`GOOGLE_GEMINI_BASE_URL`); a project agent is loaded only after
+  the human's consent, so the test checks both sides: without consent it is absent, with consent it is present,
+  and `ck info` computes the same checksum as Gemini.
+- Copilot CLI: skipped, because without a valid token with Copilot it loads nothing.
 
     python scripts/conformance.py [--only claude,codex,gemini] [--require]
 
-Brak CLI w PATH to pominięcie (z `--require`: błąd). Kod wyjścia 1, gdy któreś sprawdzenie nie przeszło.
-Uruchamiany co noc w CI (`.github/workflows/conformance.yml`), żeby zmiana formatu w narzędziu wyszła od razu.
+A CLI missing from PATH is skipped (with `--require`: an error). Exit code 1 when any check failed.
+Run every night in CI (`.github/workflows/conformance.yml`), so that a format change in a tool shows up at once.
 """
 
 from __future__ import annotations
@@ -39,15 +39,15 @@ MODULE = {
         "name": "module-hello", "version": "0.2.0", "type": "example", "core": ">=0.0.1 <1.0", "requires": [],
         "provides": {"skills": ["skills/*"], "commands": ["hello"], "agents": ["agents/*.md"]},
         "permissions": {"network": False, "env": []}}),
-    "skills/ck-greeting/SKILL.md": "---\nname: ck-greeting\ndescription: Użyj, gdy użytkownik prosi o powitanie "
-                                   "z ck-adlc.\n---\n\nPrzywitaj użytkownika jednym zdaniem.\n",
-    "commands/hello.md": "---\ndescription: \"ck-adlc: powitanie\"\n---\nPowitanie dla: {{args}}\n",
-    "agents/hello-reviewer.md": "---\nname: hello-reviewer\ndescription: Użyj, gdy trzeba sprawdzić agentów "
-                                "modułów ck-adlc.\ntier: fast\nreason: tylko odczyt\nskills: [ck-greeting]\ncapabilities: [read]\n"
-                                "invocation: explicit\n---\n\nPrzeczytaj repo i zrób krótki raport.\n",
-    "agents/hello-runner.md": "---\nname: hello-runner\ndescription: Użyj, gdy trzeba sprawdzić guardy rdzenia w agencie "
-                              "z powłoką.\ntier: fast\nreason: test guardów w agencie\ncapabilities: [read, shell]\ninvocation: explicit\n---\n\n"
-                              "Wykonaj polecenie, o które prosi użytkownik, i zwróć wynik.\n",
+    "skills/ck-greeting/SKILL.md": "---\nname: ck-greeting\ndescription: Use when the user asks for a greeting "
+                                   "from ck-adlc.\n---\n\nGreet the user in one sentence.\n",
+    "commands/hello.md": "---\ndescription: \"ck-adlc: greeting\"\n---\nGreeting for: {{args}}\n",
+    "agents/hello-reviewer.md": "---\nname: hello-reviewer\ndescription: Use when the agents of ck-adlc modules "
+                                "need checking.\ntier: fast\nreason: read-only\nskills: [ck-greeting]\ncapabilities: [read]\n"
+                                "invocation: explicit\n---\n\nRead the repo and write a short report.\n",
+    "agents/hello-runner.md": "---\nname: hello-runner\ndescription: Use when the core guards need checking in an agent "
+                              "with a shell.\ntier: fast\nreason: guard test in an agent\ncapabilities: [read, shell]\ninvocation: explicit\n---\n\n"
+                              "Run the command the user asks for and return the result.\n",
 }
 
 
@@ -59,7 +59,7 @@ class Results:
         self.rows.append((tool, what, "✓" if ok else f"✗ {detail}".rstrip()))
 
     def skip(self, tool: str, why: str) -> None:
-        self.rows.append((tool, "(pominięty)", why))
+        self.rows.append((tool, "(skipped)", why))
 
     @property
     def failed(self) -> bool:
@@ -70,19 +70,19 @@ class Results:
         return "\n".join(f"{t:<8} {what:<{w}}  {res}" for t, what, res in self.rows)
 
 
-# ---------------------------------------------------------------- przechwytywanie żądań do API
+# ---------------------------------------------------------------- capturing API requests
 
 
 class Capture:
-    """Serwer HTTP na 127.0.0.1, który zapisuje treść żądań i odpowiada błędem 400: CLI kończy się, a my mamy
-    dokładnie to, co wysłałoby do modelu (prompt systemowy, narzędzia, agentów)."""
+    """HTTP server on 127.0.0.1 that records the request bodies and answers with error 400: the CLI ends, and we have
+    exactly what it would send to the model (system prompt, tools, agents)."""
 
     def __init__(self) -> None:
         self.bodies: list[str] = []
         outer = self
 
         class Handler(http.server.BaseHTTPRequestHandler):
-            def do_POST(self) -> None:  # noqa: N802 - nazwa z http.server
+            def do_POST(self) -> None:  # noqa: N802 - name from http.server
                 n = int(self.headers.get("Content-Length", 0) or 0)
                 outer.bodies.append(self.rfile.read(n).decode("utf-8", "replace"))
                 self.send_response(400)
@@ -107,7 +107,7 @@ class Capture:
         self.server.shutdown()
 
 
-# ---------------------------------------------------------------- przygotowanie
+# ---------------------------------------------------------------- preparation
 
 
 def run(cmd: list[str], cwd: Path, env: dict, timeout: int = 180) -> subprocess.CompletedProcess:
@@ -117,11 +117,11 @@ def run(cmd: list[str], cwd: Path, env: dict, timeout: int = 180) -> subprocess.
 
 def setup(base: Path, adapters: list[str], module: dict | None = None,
           name: str = "module-hello", settings: dict | None = None) -> tuple[Path, dict]:
-    """`settings`: ustawienia projektu przed dodaniem modułu (klucz → wartość JSON), np. wyłączony budżet listy
-    skilli w pomiarze P1, który celowo go przekracza."""
+    """`settings`: project settings before the module is added (key → JSON value), e.g. the skill list budget turned
+    off in measurement P1, which exceeds it on purpose."""
     home = base / "home"
     repo = base / "repo"
-    tmp = base / "tmp"                 # TMPDIR osobno: guard przepuszcza zapis w katalogu tymczasowym systemu
+    tmp = base / "tmp"                 # separate TMPDIR: guard allows writes in the system's temporary directory
     for d in (home, repo, tmp):
         d.mkdir()
     env = {k: v for k, v in os.environ.items()
@@ -143,15 +143,15 @@ def setup(base: Path, adapters: list[str], module: dict | None = None,
     for args in steps:
         r = run(ck + args, repo, env)
         if r.returncode != 0:
-            raise SystemExit(f"ck {' '.join(args)} nie przeszło:\n{r.stdout}\n{r.stderr}")
+            raise SystemExit(f"ck {' '.join(args)} failed:\n{r.stdout}\n{r.stderr}")
     return repo.resolve(), env
 
 
-# ---------------------------------------------------------------- narzędzia
+# ---------------------------------------------------------------- tools
 
 
 def check_claude(repo: Path, env: dict, res: Results) -> None:
-    probe = repo / ".agents/skills/zz-s8-probe"            # S8: skill tylko w .agents/skills
+    probe = repo / ".agents/skills/zz-s8-probe"            # S8: a skill only in .agents/skills
     probe.mkdir(parents=True, exist_ok=True)
     (probe / "SKILL.md").write_text("---\nname: zz-s8-probe\ndescription: S8 probe.\n---\nS8.\n", "utf-8")
     cap = Capture()
@@ -172,16 +172,16 @@ def check_claude(repo: Path, env: dict, res: Results) -> None:
             init = d
             break
     if init is None:
-        res.check("claude", "zdarzenie init", False, (r.stderr or r.stdout)[-300:])
+        res.check("claude", "init event", False, (r.stderr or r.stdout)[-300:])
         return
     agents, skills, slash = init.get("agents") or [], init.get("skills") or [], init.get("slash_commands") or []
-    res.check("claude", f"agent {AGENT}", AGENT in agents, f"agenci: {agents}")
-    res.check("claude", "skille ck-harness, ck-greeting", {"ck-harness", "ck-greeting"} <= set(skills), f"{skills}")
-    res.check("claude", "komendy /ck, /ck:help, /ck:hello", {"ck", "ck:help", "ck:hello"} <= set(slash), f"{slash}")
-    # Czerwone = Claude Code zaczął czytać .agents/skills: kopia skilli w .claude/skills jest wtedy zbędna
-    # (i dubluje skille). Zielone = kopia potrzebna (S8, sprawdzone 2026-12-18 na 2.1.352).
-    res.check("claude", "S8: .agents/skills nieczytane", "zz-s8-probe" not in skills, f"{skills}")
-    res.check("claude", "hooki ck guard w ustawieniach", "ck guard" in
+    res.check("claude", f"agent {AGENT}", AGENT in agents, f"agents: {agents}")
+    res.check("claude", "skills ck-harness, ck-greeting", {"ck-harness", "ck-greeting"} <= set(skills), f"{skills}")
+    res.check("claude", "commands /ck, /ck:help, /ck:hello", {"ck", "ck:help", "ck:hello"} <= set(slash), f"{slash}")
+    # Red = Claude Code started reading .agents/skills: the copy of the skills in .claude/skills is then redundant
+    # (and duplicates the skills). Green = the copy is needed (S8, checked 2026-12-18 on 2.1.352).
+    res.check("claude", "S8: .agents/skills not read", "zz-s8-probe" not in skills, f"{skills}")
+    res.check("claude", "ck guard hooks in the settings", "ck guard" in
               (repo / ".claude/settings.local.json").read_text("utf-8"))
 
 
@@ -196,8 +196,8 @@ def check_codex(repo: Path, env: dict, res: Results) -> None:
         return
     out = r.stdout
     res.check("codex", f"agent {AGENT}", AGENT in out)
-    res.check("codex", "skille ck-harness, ck-greeting", "ck-harness" in out and "ck-greeting" in out)
-    res.check("codex", "komendy $ck, $ck:help, $ck:hello", "ck:help" in out and "ck:hello" in out)
+    res.check("codex", "skills ck-harness, ck-greeting", "ck-harness" in out and "ck-greeting" in out)
+    res.check("codex", "commands $ck, $ck:help, $ck:hello", "ck:help" in out and "ck:hello" in out)
 
 
 def _gemini(repo: Path, env: dict) -> str:
@@ -217,21 +217,21 @@ def check_gemini(repo: Path, env: dict, res: Results) -> None:
     (gdir / "settings.json").write_text(json.dumps({"security": {"auth": {"selectedType": "gemini-api-key"}}}), "utf-8")
     before = _gemini(repo, env)
     if not before:
-        res.check("gemini", "żądanie do API", False, "gemini niczego nie wysłał")
+        res.check("gemini", "API request", False, "gemini sent nothing")
         return
-    res.check("gemini", "skille ck-harness, ck-greeting", "ck-harness" in before and "ck-greeting" in before)
-    res.check("gemini", f"bez zgody: brak {AGENT}", AGENT not in before)
+    res.check("gemini", "skills ck-harness, ck-greeting", "ck-harness" in before and "ck-greeting" in before)
+    res.check("gemini", f"without consent: no {AGENT}", AGENT not in before)
     ck = [sys.executable, "-m", "ck", "info", "--json"]
     pending = json.loads(run(ck, repo, env).stdout or "{}").get("geminiAgentsPending")
-    res.check("gemini", "ck info: agenci czekają na zgodę", pending == AGENTS, f"{pending}")
+    res.check("gemini", "ck info: agents wait for consent", pending == AGENTS, f"{pending}")
     agent = (repo / ".gemini/agents" / f"{AGENT}.md").read_text("utf-8")
     ack = gdir / "acknowledgments" / "agents.json"
     ack.parent.mkdir(exist_ok=True)
     ack.write_text(json.dumps({str(repo): {AGENT: hashlib.sha256(agent.encode("utf-8")).hexdigest()}}), "utf-8")
     pending = json.loads(run(ck, repo, env).stdout or "{}").get("geminiAgentsPending")
-    res.check("gemini", "ck info: po zgodzie ta sama suma", pending == AGENTS[1:], f"{pending}")
+    res.check("gemini", "ck info: same checksum after consent", pending == AGENTS[1:], f"{pending}")
     after = _gemini(repo, env)
-    res.check("gemini", f"ze zgodą: agent {AGENT}", AGENT in after)
+    res.check("gemini", f"with consent: agent {AGENT}", AGENT in after)
 
 
 CHECKS = {"claude": check_claude, "codex": check_codex, "gemini": check_gemini}
@@ -240,7 +240,7 @@ CHECKS = {"claude": check_claude, "codex": check_codex, "gemini": check_gemini}
 def main(argv: list[str]) -> int:
     ap = argparse.ArgumentParser(description=__doc__.split("\n", 1)[0])
     ap.add_argument("--only", default="claude,codex,gemini")
-    ap.add_argument("--require", action="store_true", help="brak CLI to błąd, nie pominięcie")
+    ap.add_argument("--require", action="store_true", help="a missing CLI is an error, not skipped")
     args = ap.parse_args(argv)
     tools = [t for t in args.only.split(",") if t]
     res = Results()
@@ -249,10 +249,10 @@ def main(argv: list[str]) -> int:
         if shutil.which(t):
             present.append(t)
         elif args.require:
-            res.check(t, "CLI w PATH", False, "brak")
+            res.check(t, "CLI in PATH", False, "missing")
         else:
-            res.skip(t, "brak CLI w PATH")
-    res.skip("copilot", "wymaga tokenu z Copilotem; sprawdzany ręcznie")
+            res.skip(t, "CLI not in PATH")
+    res.skip("copilot", "needs a token with Copilot; checked by hand")
     if present:
         with tempfile.TemporaryDirectory(prefix="ck-conformance-") as tmp:
             repo, env = setup(Path(tmp), ["claude", "codex", "gemini", "copilot"])
@@ -260,7 +260,7 @@ def main(argv: list[str]) -> int:
                 try:
                     CHECKS[t](repo, env, res)
                 except subprocess.TimeoutExpired:
-                    res.check(t, "czas", False, "CLI nie skończyło w czasie")
+                    res.check(t, "time", False, "the CLI did not finish in time")
     print(res.render())
     return 1 if res.failed else 0
 

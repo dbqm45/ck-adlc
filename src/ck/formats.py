@@ -1,6 +1,6 @@
-"""Odczyt formatów spoza biblioteki standardowej 3.10 (ADR-0005): frontmatter YAML i TOML.
+"""Reading formats missing from the 3.10 standard library (ADR-0005): YAML frontmatter and TOML.
 
-Jedyny moduł, który importuje `ck._vendor`. YAML tylko przez `safe_load` (bez tworzenia obiektów Pythona).
+The only module that imports `ck._vendor`. YAML only through `safe_load` (no Python object creation).
 """
 
 from __future__ import annotations
@@ -10,7 +10,7 @@ from typing import Any
 
 if sys.version_info >= (3, 11):
     import tomllib as _toml
-else:  # pragma: no cover - zależne od wersji Pythona
+else:  # pragma: no cover - depends on the Python version
     from ck._vendor import tomli as _toml
 
 from ck._vendor import yaml as _yaml
@@ -19,21 +19,21 @@ __all__ = ["FormatError", "load_yaml", "split_frontmatter", "load_toml"]
 
 
 class FormatError(ValueError):
-    """Błąd składni pliku; komunikat nadaje się do pokazania człowiekowi."""
+    """File syntax error; the message is fit to show to the human."""
 
 
 def load_yaml(text: str) -> Any:
     try:
         return _yaml.safe_load(text)
     except _yaml.YAMLError as e:
-        raise FormatError(f"niepoprawny YAML: {e}") from e
+        raise FormatError(f"invalid YAML: {e}") from e
 
 
 def split_frontmatter(text: str) -> tuple[dict, str]:
-    """Dzieli dokument Markdown na frontmatter (słownik) i treść.
+    """Splits a Markdown document into frontmatter (a dict) and body.
 
-    Frontmatter to blok YAML między liniami `---` na samym początku pliku. Brak bloku → ({}, cały tekst).
-    Frontmatter, który nie jest mapowaniem, to błąd.
+    Frontmatter is a YAML block between `---` lines at the very start of the file. No block → ({}, the whole text).
+    Frontmatter that is not a mapping is an error.
     """
     text = text.lstrip("\ufeff").replace("\r\n", "\n")
     lines = text.split("\n")
@@ -41,12 +41,12 @@ def split_frontmatter(text: str) -> tuple[dict, str]:
         return {}, text
     end = next((i for i in range(1, len(lines)) if lines[i].rstrip() == "---"), None)
     if end is None:
-        raise FormatError("frontmatter bez zamykającej linii ---")
+        raise FormatError("frontmatter without a closing --- line")
     data = load_yaml("\n".join(lines[1:end]))
     if data is None:
         data = {}
     if not isinstance(data, dict):
-        raise FormatError("frontmatter musi być mapowaniem klucz: wartość")
+        raise FormatError("frontmatter must be a key: value mapping")
     return data, "\n".join(lines[end + 1:])
 
 
@@ -54,4 +54,4 @@ def load_toml(text: str) -> dict:
     try:
         return _toml.loads(text)
     except _toml.TOMLDecodeError as e:
-        raise FormatError(f"niepoprawny TOML: {e}") from e
+        raise FormatError(f"invalid TOML: {e}") from e

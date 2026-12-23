@@ -13,7 +13,7 @@ history and CHANGELOG checks. Standard library only; also works as a module (imp
         # bump from Conventional Commits since the last vX.Y.Z tag (or --since): BREAKING → major,
         # feat → minor, fix/perf → patch; in the 0.y.z phase BREAKING → minor, feat and fix → patch (unstable API, rule 4)
   python3 semver.py check-changelog CHANGELOG.md [--version-file VERSION] [--strict-from 1.35.0]
-        # headings „## [X.Y.Z]” valid, descending and without repeats; the newest = the version file; from --strict-from the kind
+        # headings "## [X.Y.Z]" valid, descending and without repeats; the newest = the version file; from --strict-from the kind
         # of bump matches the entry's sections (Niezgodne/Usunięte → major; Nowe/Wycofywane → at least minor)
 """
 from __future__ import annotations

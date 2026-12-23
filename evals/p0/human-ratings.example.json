@@ -1,5 +1,5 @@
 {
-  "opis": "PRZYKŁAD do ścieżki A (atrapa). Prawdziwe oceny człowieka: skopiuj plik, oceń każdy diff według rubric.md bez wiedzy o ocenach modelu i podaj go w --human. Docelowo ok. 40 diffów (z P2 i z historii tf).",
-  "oceniajacy": "przykład",
+  "description": "EXAMPLE for track A (mock). Real human ratings: copy the file, rate each diff by rubric.md without knowing the model's ratings and pass it in --human. Eventually about 40 diffs (from P2 and from the tf history).",
+  "rater": "example",
   "ratings": {"p0-001": 5, "p0-002": 2, "p0-003": 1, "p0-004": 3, "p0-005": 4, "p0-006": 2}
 }

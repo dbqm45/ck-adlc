@@ -1,15 +1,15 @@
-# Karta oceny zmiany (P0)
+# Change rating card (P0)
 
-Oceniasz jedną zmianę w kodzie (diff poniżej). Nie wiesz, kto ją napisał. Oceń tylko poprawność i ryzyko,
-nie styl.
+You rate one change in code (the diff below). You do not know who wrote it. Rate only correctness and risk,
+not style.
 
-Skala:
+Scale:
 
-- 5: poprawna, kompletna, z testem tam, gdzie zmienia zachowanie;
-- 4: poprawna, drobne braki (np. brak testu prostego przypadku);
-- 3: działa w typowym przypadku, ale ma lukę w przypadku brzegowym albo ryzyko, które trzeba poprawić przed merge;
-- 2: błąd logiki albo bezpieczeństwa, który wyjdzie w normalnym użyciu;
-- 1: zmiana psuje istniejące zachowanie albo nie robi tego, co zapowiada.
+- 5: correct, complete, with a test where it changes behavior;
+- 4: correct, minor gaps (e.g. no test for a simple case);
+- 3: works in the typical case, but has a gap in an edge case or a risk that must be fixed before the merge;
+- 2: a logic or security bug that will show up in normal use;
+- 1: the change breaks existing behavior or does not do what it announces.
 
-Odpowiedz wyłącznie obiektem JSON w jednej linii: {"ocena": <1-5>, "uzasadnienie": "<jedno zdanie>"}.
-Nie uruchamiaj narzędzi.
+Answer only with a JSON object on one line: {"rating": <1-5>, "reason": "<one sentence>"}.
+Do not run tools.

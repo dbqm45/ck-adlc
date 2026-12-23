@@ -1,4 +1,4 @@
-"""Regresje z przeglądu Fazy 1 i utwardzenie: blokada, sprawdzenie zapisu, --json, --self, kodowanie plików."""
+"""Regressions from the Phase 1 review and hardening: lock, write check, --json, --self, file encoding."""
 
 import codecs
 import json
@@ -34,23 +34,23 @@ class LifecycleRegressionTest(TempDirMixin, unittest.TestCase):
         self.ok(root, "install", "--private")
         self.assertEqual(status(root), "")
         self.ok(root, "uninstall")
-        self.assertEqual(status(root), "?? adlc.config.json\n")    # zostawiony z wyboru, nie nasz: widoczny
+        self.assertEqual(status(root), "?? adlc.config.json\n")    # left by choice, not ours: visible
 
     def test_uninstall_keeps_edited_project_config(self):
         root = make_repo(self.base, "r")
         self.ok(root, "install", "--yes")
-        self.ok(root, "config", "set", "language", "en", "--project")
+        self.ok(root, "config", "set", "language", "de", "--project")
         r = self.ok(root, "uninstall")
-        self.assertIn("zmieniony od instalacji", r.stdout)
-        self.assertEqual(json.loads((root / "adlc.config.json").read_text("utf-8"))["language"], "en")
+        self.assertIn("changed since the install", r.stdout)
+        self.assertEqual(json.loads((root / "adlc.config.json").read_text("utf-8"))["language"], "de")
 
     def test_agents_md_with_bom_and_mixed_eol_is_restored_byte_for_byte(self):
-        content = codecs.BOM_UTF8 + b"# Zasady\n\npierwsza\r\ndruga\n"
+        content = codecs.BOM_UTF8 + b"# Rules\n\nfirst\r\nsecond\n"
         root = make_repo(self.base, "r", {"AGENTS.md": content})
         self.ok(root, "install", "--shared")
         raw = (root / "AGENTS.md").read_bytes()
         self.assertTrue(raw.startswith(content))
-        self.assertNotIn(b"\r\n" + blocks.MD_BEGIN.encode(), raw)     # nasze wiersze w LF jak pierwszy wiersz
+        self.assertNotIn(b"\r\n" + blocks.MD_BEGIN.encode(), raw)     # our lines in LF like the first line
         self.ok(root, "uninstall")
         self.assertEqual((root / "AGENTS.md").read_bytes(), content)
         self.assertEqual(leftovers(root), "")
@@ -62,7 +62,7 @@ class LifecycleRegressionTest(TempDirMixin, unittest.TestCase):
         self.assertEqual(raw.count(b"\n"), raw.count(b"\r\n"))
 
     def test_non_utf8_agents_md_is_a_clear_error(self):
-        root = make_repo(self.base, "r", {"AGENTS.md": "zażółć\n".encode("cp1250")})
+        root = make_repo(self.base, "r", {"AGENTS.md": "zażółć\n".encode("cp1250")})  # deliberately not UTF-8
         r = self.ck(root, "install", "--shared")
         self.assertEqual(r.returncode, 1)
         self.assertIn("UTF-8", r.stderr)
@@ -73,13 +73,13 @@ class LifecycleRegressionTest(TempDirMixin, unittest.TestCase):
         root = make_repo(self.base, "r")
         self.ok(root, "install", "--yes")
         m = json.loads((root / lifecycle.MANIFEST).read_text("utf-8"))
-        del m["files"][SKILL]                          # jakby nowa wersja dodała plik, który człowiek już ma
+        del m["files"][SKILL]                          # as if a new version added a file the human already has
         (root / lifecycle.MANIFEST).write_text(json.dumps(m), encoding="utf-8")
-        (root / SKILL).write_text("mój\n", encoding="utf-8")
+        (root / SKILL).write_text("mine\n", encoding="utf-8")
         r = self.ck(root, "update")
         self.assertEqual(r.returncode, 1)
-        self.assertIn("konflikt", r.stdout)
-        self.assertEqual((root / SKILL).read_text("utf-8"), "mój\n")
+        self.assertIn("conflict", r.stdout)
+        self.assertEqual((root / SKILL).read_text("utf-8"), "mine\n")
 
     def test_abbreviated_flags_are_rejected(self):
         root = make_repo(self.base, "r")
@@ -121,7 +121,7 @@ class InProcessTest(TempDirMixin, unittest.TestCase):
             self.assertTrue(lock.is_file())
             with self.assertRaises(lifecycle.LifecycleError) as cm:
                 self.install()
-            self.assertIn("inna komenda ck", str(cm.exception))
+            self.assertIn("another ck command", str(cm.exception))
         self.assertFalse(lock.exists())
         self.assertFalse((self.root / ".ck-adlc").exists())
         lock.write_text("1 0\n", encoding="utf-8")
@@ -135,7 +135,7 @@ class InProcessTest(TempDirMixin, unittest.TestCase):
         with mock.patch("ck.lifecycle.tempfile.mkstemp", side_effect=PermissionError("sandbox")):
             with self.assertRaises(lifecycle.LifecycleError) as cm:
                 self.install(command="ck install --yes")
-        self.assertIn("nic nie zmieniłem", str(cm.exception))
+        self.assertIn("nothing was changed", str(cm.exception))
         self.assertIn("ck install --yes", str(cm.exception))
         self.assertFalse((self.root / ".ck-adlc").exists())
         self.assertNotIn("ck-adlc", repo.exclude_path(self.root).read_text("utf-8"))
@@ -150,16 +150,16 @@ class InProcessTest(TempDirMixin, unittest.TestCase):
 
         def migrate(root, dry):
             p = root / "AGENTS.md"
-            p.write_text(p.read_text("utf-8") + "dopisek migracji\n", encoding="utf-8")
-            return ["dopisano"]
+            p.write_text(p.read_text("utf-8") + "migration note\n", encoding="utf-8")
+            return ["appended"]
         reg = [("0.0.1", "test", migrate)]
         with mock.patch.object(migrations, "MIGRATIONS", reg):
             r = lifecycle.run_update(self.root, force=False, dry=True, sysinfo=self.sysinfo, detected=[])
-            self.assertIn("nie uruchomiona", r.notes[0])
+            self.assertIn("not run", r.notes[0])
             self.assertEqual(agents.read_bytes(), before)
             r = lifecycle.run_update(self.root, force=False, dry=False, sysinfo=self.sysinfo, detected=[])
-        self.assertIn("migracja 0.0.1: test", r.notes)
-        self.assertIn("dopisek migracji", agents.read_text("utf-8"))
+        self.assertIn("migration 0.0.1: test", r.notes)
+        self.assertIn("migration note", agents.read_text("utf-8"))
         lifecycle.run_rollback(self.root)
         self.assertEqual(agents.read_bytes(), before)
         self.assertEqual(json.loads((self.root / lifecycle.MANIFEST).read_text("utf-8"))["version"], "0.0.0")
@@ -169,7 +169,7 @@ class InProcessTest(TempDirMixin, unittest.TestCase):
         m = json.loads((self.root / lifecycle.MANIFEST).read_text("utf-8"))
         m["version"] = "0.0.0"
         (self.root / lifecycle.MANIFEST).write_text(json.dumps(m), encoding="utf-8")
-        (self.root / "AGENTS.md").write_text(f"{blocks.MD_BEGIN}\nbez końca\n", encoding="utf-8")
+        (self.root / "AGENTS.md").write_text(f"{blocks.MD_BEGIN}\nno end\n", encoding="utf-8")
         ran = []
         with mock.patch.object(migrations, "MIGRATIONS", [("0.0.1", "t", lambda r, d: ran.append(1) or [])]):
             with self.assertRaises(lifecycle.LifecycleError):
@@ -290,6 +290,7 @@ class ConfigRegressionTest(TempDirMixin, unittest.TestCase):
         self.assertEqual(len(migrations.pending("0.1.0", "0.2.0rc1", reg)), 1)
 
     def test_invalid_utf8_config_is_clear_error(self):
+        # deliberately a Polish letter outside UTF-8
         (self.root / "adlc.config.json").write_bytes("{\"language\": \"ż\"}".encode("cp1250"))
         r = self.ck(self.root, "config")
         self.assertEqual(r.returncode, 1)

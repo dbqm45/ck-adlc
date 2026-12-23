@@ -1,15 +1,15 @@
-"""Moduły (plan, sekcje 4.6, 8, 9; ADR-0003, ADR-0008): źródło, pobranie, sprawdzenie i przypięcie.
+"""Modules (plan, sections 4.6, 8, 9; ADR-0003, ADR-0008): source, fetching, checking and pinning.
 
-Moduł to katalog z `ck-module.json`. Źródła:
+A module is a directory with `ck-module.json`. Sources:
 
-- `github:<właściciel>/<repo>/<katalog>@<wersja>`: katalog w repo git (wspólne repo modułów albo osobne repo,
-  wtedy katalog to `.`), np. `github:dbqm45/ck-adlc-modules/module-hello@module-hello/v0.1.0`;
-- ścieżka lokalna (`./module-hello`): do pracy nad modułem; projekt przyjmuje tylko ścieżkę w repo.
+- `github:<owner>/<repo>/<directory>@<version>`: a directory in a git repo (a shared module repo or a separate repo,
+  then the directory is `.`), e.g. `github:dbqm45/ck-adlc-modules/module-hello@module-hello/v0.1.0`;
+- a local path (`./module-hello`): for working on a module; a project accepts only a path in the repo.
 
-Przypięcie (`adlc.lock.json` dla projektu, `.ck-adlc/me.lock.json` dla osoby): źródło, wersja, commit i suma
-treści. Treść leży w `~/.ck-adlc/cache/modules/<suma>.json`; `ck install` na świeżym klonie pobiera ją według
-przypięcia, więc zespół dostaje dokładnie te same pliki. Rdzeń nie wykonuje niczego z modułu: kopiuje pliki,
-generuje skille i komendy, sprawdza.
+The pin (`adlc.lock.json` for the project, `.ck-adlc/me.lock.json` for the person): source, version, commit and content
+checksum. The content is in `~/.ck-adlc/cache/modules/<checksum>.json`; `ck install` on a fresh clone fetches it by the
+pin, so the team gets exactly the same files. The core runs nothing from a module: it copies files,
+generates skills and commands, and checks.
 """
 
 from __future__ import annotations
@@ -34,7 +34,7 @@ NAME_RE = re.compile(r"^module-[a-z0-9]+(?:-[a-z0-9]+)*$")
 SKILL_RE = re.compile(r"^ck-[a-z0-9]+(?:-[a-z0-9]+)*$")
 COMMAND_RE = re.compile(r"^[a-z0-9]+(?:-[a-z0-9]+)*$")
 VERSION_RE = re.compile(r"^\d+\.\d+\.\d+(?:[-+][0-9A-Za-z.-]+)?$")
-RESERVED_COMMANDS = {"ck", "help", "init", "module"}    # komendy rdzenia (obecne i z Fazy 4)
+RESERVED_COMMANDS = {"ck", "help", "init", "module"}    # core commands (current and from Phase 4)
 MAX_FILES = 500
 MAX_BYTES = 5 * 1024 * 1024
 TEXT_EXT = {".md", ".txt", ".json", ".toml", ".yaml", ".yml", ".py", ".sh", ".ps1", ".js", ".ts", ".html", ".csv"}
@@ -43,24 +43,24 @@ TAG_RE = re.compile(r"^(?P<prefix>.*?)v(?P<version>\d+\.\d+\.\d+)$")
 
 
 class ModuleError(Exception):
-    """Moduł odrzucony albo niedostępny; komunikat mówi dlaczego i co zrobić."""
+    """Module rejected or unavailable; the message says why and what to do."""
 
 
-# ---------------------------------------------------------------- źródło
+# ---------------------------------------------------------------- source
 
 
 @dataclass(frozen=True)
 class Source:
-    spec: str                         # zapis w przypięciu (github:… albo ścieżka względem repo z `/`)
+    spec: str                         # form in the pin (github:… or a path relative to the repo with `/`)
     remote: orgsource.Remote | None = None
-    path: Path | None = None          # bezwzględna, dla źródła lokalnego
+    path: Path | None = None          # absolute, for a local source
 
     @property
     def local(self) -> bool:
         return self.remote is None
 
     def pattern_key(self) -> str:
-        """Napis dopasowywany do `modules.sources`: `git:<host>/<właściciel>/<repo>/<katalog>` albo `path:<ścieżka>`."""
+        """String matched against `modules.sources`: `git:<host>/<owner>/<repo>/<directory>` or `path:<path>`."""
         if self.remote:
             sub = "" if self.remote.path in (".", "") else "/" + self.remote.path
             return f"git:{git_host()}/{self.remote.owner}/{self.remote.repo}{sub}"
@@ -72,7 +72,7 @@ def git_host() -> str:
     if "://" in base:
         u = urlparse(base)
         if u.scheme == "file":
-            return "file"                                  # lokalne repo (testy, kopie offline), nie github.com
+            return "file"                                  # local repo (tests, offline copies), not github.com
         return u.hostname or "github.com"
     m = re.match(r"^(?:[^@]+@)?([^:/]+)", base)          # git@github.com:
     return m.group(1) if m else "github.com"
@@ -83,11 +83,11 @@ def parse_source(spec: str, root: Path, cwd: Path | None = None) -> Source:
         try:
             remote = orgsource.parse(spec)
         except ValueError:
-            raise ModuleError(f"niepoprawne źródło {spec!r}; oczekiwane github:<właściciel>/<repo>/<katalog>@<wersja>, "
-                              "np. github:dbqm45/ck-adlc-modules/module-hello@module-hello/v0.1.0") from None
+            raise ModuleError(f"invalid source {spec!r}; expected github:<owner>/<repo>/<directory>@<version>, "
+                              "e.g. github:dbqm45/ck-adlc-modules/module-hello@module-hello/v0.1.0") from None
         return Source(spec, remote=remote)
     if re.match(r"^[a-z][a-z0-9+.-]*:", spec) and not re.match(r"^[A-Za-z]:[\\/]", spec):
-        raise ModuleError(f"nieznany rodzaj źródła {spec!r}; użyj github:… albo ścieżki do katalogu modułu")
+        raise ModuleError(f"unknown source type {spec!r}; use github:… or a path to a module directory")
     p = Path(spec)
     if not p.is_absolute():
         p = (cwd or Path.cwd()) / p
@@ -106,23 +106,23 @@ def source_of_pin(pin: dict, root: Path) -> Source:
 
 
 def inside_repo(src: Source) -> bool:
-    """Ścieżka lokalna w repo (zapisana względnie): zespół ma ją po sklonowaniu."""
+    """A local path in the repo (saved as relative): the team has it after cloning."""
     return src.local and src.spec.startswith(".")
 
 
 def allowed(src: Source, entry: config.Entry | None) -> bool:
-    """`modules.sources` ogranicza dopiero, gdy organizacja albo projekt ją ustawi (lista `narrow`)."""
+    """`modules.sources` restricts only once the organization or project sets it (a `narrow` list)."""
     if entry is None or not entry.bound:
         return True
     key = src.pattern_key()
     return any(key == pat or fnmatch.fnmatchcase(key, pat) for pat in entry.value)
 
 
-# ---------------------------------------------------------------- treść
+# ---------------------------------------------------------------- content
 
 
 def _normalize(rel: str, data: bytes) -> bytes:
-    """Końce linii jak w repo: ta sama suma na Windows (autocrlf) i na Linuksie."""
+    """Line endings as in the repo: the same checksum on Windows (autocrlf) and on Linux."""
     return data.replace(b"\r\n", b"\n") if Path(rel).suffix.lower() in TEXT_EXT else data
 
 
@@ -133,7 +133,7 @@ def digest(files: dict[str, bytes]) -> str:
 
 def _check_size(files: dict[str, bytes], where: str) -> None:
     if len(files) > MAX_FILES:
-        raise ModuleError(f"{where}: {len(files)} plików, limit {MAX_FILES}")
+        raise ModuleError(f"{where}: {len(files)} files, limit {MAX_FILES}")
     total = sum(len(d) for d in files.values())
     if total > MAX_BYTES:
         raise ModuleError(f"{where}: {total} B, limit {MAX_BYTES} B")
@@ -141,7 +141,7 @@ def _check_size(files: dict[str, bytes], where: str) -> None:
 
 def read_dir(path: Path) -> dict[str, bytes]:
     if not (path / MANIFEST).is_file():
-        raise ModuleError(f"{path}: brak {MANIFEST}; to nie jest katalog modułu")
+        raise ModuleError(f"{path}: {MANIFEST} missing; this is not a module directory")
     out: dict[str, bytes] = {}
     for p in sorted(path.rglob("*")):
         rel = p.relative_to(path).as_posix()
@@ -149,7 +149,7 @@ def read_dir(path: Path) -> dict[str, bytes]:
         if any(x in (".git", "__pycache__") for x in parts) or parts[-1] in (".DS_Store",):
             continue
         if p.is_symlink():
-            raise ModuleError(f"{path}: {rel} to link symboliczny; moduł ma mieć zwykłe pliki")
+            raise ModuleError(f"{path}: {rel} is a symbolic link; a module must have regular files")
         if p.is_file():
             out[rel] = _normalize(rel, p.read_bytes())
             _check_size(out, str(path))
@@ -163,13 +163,13 @@ def _git(args: list[str], cwd: Path, timeout: float, text: bool = True) -> subpr
                               encoding="utf-8" if text else None, errors="replace" if text else None,
                               timeout=timeout, env=env, check=False)
     except subprocess.TimeoutExpired:
-        raise ModuleError(f"git {args[0]}: brak odpowiedzi w {int(timeout)} s") from None
+        raise ModuleError(f"git {args[0]}: no reply within {int(timeout)} s") from None
     except OSError as e:
-        raise ModuleError(f"nie mogę uruchomić gita: {e}") from None
+        raise ModuleError(f"cannot run git: {e}") from None
 
 
 def fetch_remote(remote: orgsource.Remote, commit: str | None = None, timeout: float = 120) -> tuple[str, dict[str, bytes]]:
-    """Katalog modułu z repo: z przypiętego commita albo z wersji. Zwraca (commit, pliki)."""
+    """Module directory from a repo: from the pinned commit or from a version. Returns (commit, files)."""
     want = commit or remote.ref or "HEAD"
     sub = "" if remote.path in (".", "") else remote.path.strip("/")
     with tempfile.TemporaryDirectory(prefix="ck-module-") as tmp:
@@ -177,8 +177,8 @@ def fetch_remote(remote: orgsource.Remote, commit: str | None = None, timeout: f
         _git(["init", "-q"], work, timeout)
         r = _git(["fetch", "-q", "--depth", "1", "--no-tags", remote.url, want], work, timeout)
         if r.returncode != 0:
-            tail = (r.stderr.strip().splitlines() or ["(brak komunikatu)"])[-1]
-            raise ModuleError(f"nie pobrałem {remote.url} @ {want}: {tail}. Sprawdź dostęp do repo i wersję")
+            tail = (r.stderr.strip().splitlines() or ["(no message)"])[-1]
+            raise ModuleError(f"could not fetch {remote.url} @ {want}: {tail}. Check repo access and the version")
         rev = _git(["rev-parse", "FETCH_HEAD^{commit}"], work, timeout).stdout.strip()
         ls = _git(["ls-tree", "-r", "-z", "--full-tree", "FETCH_HEAD", "--", sub or "."], work, timeout)
         files: dict[str, bytes] = {}
@@ -189,24 +189,25 @@ def fetch_remote(remote: orgsource.Remote, commit: str | None = None, timeout: f
             mode, kind, sha = meta.split()
             rel = path[len(sub) + 1:] if sub else path
             if kind != "blob" or mode == "120000":
-                raise ModuleError(f"{remote.owner}/{remote.repo}/{sub}: {rel} to {'link' if mode == '120000' else kind}; "
-                                  "moduł ma mieć zwykłe pliki")
+                raise ModuleError(f"{remote.owner}/{remote.repo}/{sub}: "
+                                  f"{rel} is a {'link' if mode == '120000' else kind}; "
+                                  "a module must have regular files")
             if rel.split("/")[0] in (".git",) or "__pycache__" in rel.split("/"):
                 continue
             blob = _git(["cat-file", "blob", sha], work, timeout, text=False)
             files[rel] = _normalize(rel, blob.stdout)
             _check_size(files, f"{remote.owner}/{remote.repo}/{sub}")
     if MANIFEST not in files:
-        raise ModuleError(f"w {remote.owner}/{remote.repo} @ {want} nie ma {sub + '/' if sub else ''}{MANIFEST}")
+        raise ModuleError(f"{remote.owner}/{remote.repo} @ {want} has no {sub + '/' if sub else ''}{MANIFEST}")
     return rev, files
 
 
 def remote_tags(remote: orgsource.Remote, prefix: str, timeout: float = 60) -> list[tuple[tuple[int, ...], str]]:
-    """Tagi `<prefix>vX.Y.Z` (np. `module-hello/v0.2.0`), od najstarszej wersji."""
+    """Tags `<prefix>vX.Y.Z` (e.g. `module-hello/v0.2.0`), from the oldest version."""
     r = _git(["ls-remote", "--tags", "--refs", remote.url, f"refs/tags/{prefix}v*"], Path.cwd(), timeout)
     if r.returncode != 0:
-        tail = (r.stderr.strip().splitlines() or ["(brak komunikatu)"])[-1]
-        raise ModuleError(f"nie odczytałem tagów {remote.url}: {tail}")
+        tail = (r.stderr.strip().splitlines() or ["(no message)"])[-1]
+        raise ModuleError(f"could not read tags of {remote.url}: {tail}")
     out = []
     for line in r.stdout.splitlines():
         tag = line.split("\trefs/tags/", 1)[-1]
@@ -220,15 +221,15 @@ CATALOG_RE = re.compile(r"^github:([A-Za-z0-9_.-]+)/([A-Za-z0-9_.-]+)/?$")
 
 
 def catalog(entries: list[str], timeout: float = 60) -> tuple[list[dict], list[str]]:
-    """Moduły do włączenia z repo w `modules.catalog` (`github:<właściciel>/<repo>`, ADR-0008: katalog
-    `module-x/` i tagi `module-x/vX.Y.Z`). Dla każdego modułu najnowsza wersja i jej manifest.
-    Zwraca (wiersze, błędy); błąd jednego repo albo modułu nie przerywa reszty."""
+    """Modules that can be enabled from the repos in `modules.catalog` (`github:<owner>/<repo>`, ADR-0008: directory
+    `module-x/` and tags `module-x/vX.Y.Z`). For each module the latest version and its manifest.
+    Returns (rows, errors); an error in one repo or module does not stop the rest."""
     rows: list[dict] = []
     errors: list[str] = []
     for entry in entries:
         m = CATALOG_RE.match(entry)
         if not m:
-            errors.append(f"modules.catalog: niepoprawny wpis {entry!r}; oczekiwane github:<właściciel>/<repo>")
+            errors.append(f"modules.catalog: invalid entry {entry!r}; expected github:<owner>/<repo>")
             continue
         owner, name_repo = m.groups()
         base = orgsource.Remote(owner, name_repo, ".", None)
@@ -238,8 +239,8 @@ def catalog(entries: list[str], timeout: float = 60) -> tuple[list[dict], list[s
             errors.append(f"{entry}: {e}")
             continue
         if r.returncode != 0:
-            tail = (r.stderr.strip().splitlines() or ["(brak komunikatu)"])[-1]
-            errors.append(f"{entry}: nie odczytałem tagów: {tail}")
+            tail = (r.stderr.strip().splitlines() or ["(no message)"])[-1]
+            errors.append(f"{entry}: could not read tags: {tail}")
             continue
         newest: dict[str, tuple[tuple[int, ...], str, str]] = {}
         for line in r.stdout.splitlines():
@@ -274,7 +275,7 @@ def cache_dir() -> Path:
 def cache_put(files: dict[str, bytes]) -> str:
     d = digest(files)
     p = cache_dir() / f"{d}.json"
-    if not p.is_file() or cache_get(d) is None:          # brak albo uszkodzona kopia: zapis od nowa
+    if not p.is_file() or cache_get(d) is None:          # missing or damaged copy: write it again
         data = {"files": {rel: base64.b64encode(b).decode("ascii") for rel, b in sorted(files.items())}}
         write_bytes(p, json.dumps(data).encode("utf-8"))
     return d
@@ -291,7 +292,7 @@ def cache_get(d: str) -> dict[str, bytes] | None:
     return files if digest(files) == d else None
 
 
-# ---------------------------------------------------------------- manifest i sprawdzenie
+# ---------------------------------------------------------------- manifest and checks
 
 
 @dataclass
@@ -303,12 +304,12 @@ class Module:
     files: dict[str, bytes]
     requires: list[str]
     permissions: dict
-    skills: dict[str, dict[str, bytes]] = field(default_factory=dict)     # nazwa skilla → pliki w jego katalogu
-    commands: dict[str, tuple[dict, str]] = field(default_factory=dict)   # nazwa komendy → (frontmatter, treść)
-    agents: dict[str, "Agent"] = field(default_factory=dict)              # nazwa w narzędziu (ck-…) → agent
-    config: dict[str, dict] = field(default_factory=dict)                 # klucz `<prefiks>.…` → spec ustawienia
+    skills: dict[str, dict[str, bytes]] = field(default_factory=dict)     # skill name → files in its directory
+    commands: dict[str, tuple[dict, str]] = field(default_factory=dict)   # command name → (frontmatter, content)
+    agents: dict[str, "Agent"] = field(default_factory=dict)              # name in the tool (ck-…) → agent
+    config: dict[str, dict] = field(default_factory=dict)                 # key `<prefix>.…` → setting spec
     hooks: list[dict] = field(default_factory=list)                       # provides.hooks (ADR-0011)
-    path_skills: set[str] = field(default_factory=set)                    # invocation: path (bez listy narzędzi)
+    path_skills: set[str] = field(default_factory=set)                    # invocation: path (not in the tool's list)
     notes: list[str] = field(default_factory=list)
 
     @property
@@ -317,7 +318,7 @@ class Module:
 
 
 def core_ok(spec: str, version: str = __version__) -> bool:
-    """`>=0.1 <1.0`, `>=0.2.0`, `==0.3.1`: warunki oddzielone spacją albo przecinkiem, wszystkie muszą być spełnione."""
+    """`>=0.1 <1.0`, `>=0.2.0`, `==0.3.1`: conditions separated by a space or comma, all must be met."""
     def pad(t: tuple[int, ...]) -> tuple[int, ...]:
         return t + (0,) * (3 - len(t))
     have = pad(migrations.vtuple(version))
@@ -326,7 +327,7 @@ def core_ok(spec: str, version: str = __version__) -> bool:
             continue
         m = re.match(r"^(>=|<=|==|>|<|=)?\s*v?(\d+(?:\.\d+)*)$", cond)
         if not m:
-            raise ModuleError(f"core: niezrozumiały warunek {cond!r}; przykład \">=0.1 <1.0\"")
+            raise ModuleError(f"core: cannot parse condition {cond!r}; example \">=0.1 <1.0\"")
         op, want = m.group(1) or "==", pad(migrations.vtuple(m.group(2)))
         ok = {">=": have >= want, "<=": have <= want, ">": have > want, "<": have < want,
               "==": have == want, "=": have == want}[op]
@@ -339,7 +340,7 @@ def _text(files: dict[str, bytes], rel: str) -> str:
     try:
         return files[rel].decode("utf-8")
     except UnicodeDecodeError:
-        raise ModuleError(f"{rel}: plik nie jest w UTF-8") from None
+        raise ModuleError(f"{rel}: the file is not UTF-8") from None
 
 
 TIERS = ("fast", "std", "deep")
@@ -350,8 +351,8 @@ AGENT_KEYS = {"name", "description", "tier", "skills", "capabilities", "invocati
 
 @dataclass
 class Agent:
-    """Agent w neutralnym formacie (plan, sekcja 9a); adaptery tłumaczą go na pliki narzędzi."""
-    name: str                       # nazwa w narzędziu, zawsze z prefiksem ck-
+    """Agent in a neutral format (plan, section 9a); adapters translate it into tool files."""
+    name: str                       # name in the tool, always with the ck- prefix
     description: str
     body: str
     module: str
@@ -362,7 +363,7 @@ class Agent:
 
 
 def parse_agent(text: str, rel: str, module: str) -> tuple[Agent | None, list[str], list[str]]:
-    """Plik `agents/<nazwa>.md`: (agent albo None, błędy, uwagi)."""
+    """File `agents/<name>.md`: (agent or None, errors, notes)."""
     errors: list[str] = []
     notes: list[str] = []
     try:
@@ -372,42 +373,43 @@ def parse_agent(text: str, rel: str, module: str) -> tuple[Agent | None, list[st
     stem = rel.rsplit("/", 1)[-1][:-3]
     name = meta.get("name")
     if not isinstance(name, str) or not COMMAND_RE.match(name):
-        errors.append(f"{rel}: name {name!r}; małe litery, cyfry i myślniki, bez prefiksu ck- (w narzędziu ck-<name>)")
+        errors.append(f"{rel}: name {name!r}; lowercase letters, digits and hyphens, "
+                      "no ck- prefix (in the tool ck-<name>)")
     elif name != stem:
-        errors.append(f"{rel}: name {name!r} ma być równe nazwie pliku {stem!r}")
+        errors.append(f"{rel}: name {name!r} must equal the file name {stem!r}")
     desc = meta.get("description")
     if not isinstance(desc, str) or not desc.strip():
-        errors.append(f"{rel}: brak description (to czyta model, wybierając agenta)")
+        errors.append(f"{rel}: description missing (the model reads it when choosing an agent)")
     elif len(desc) > 1024:
-        errors.append(f"{rel}: description ma {len(desc)} znaków, limit 1024")
+        errors.append(f"{rel}: description has {len(desc)} characters, limit 1024")
     tier = meta.get("tier", "std")
     if tier not in TIERS:
-        errors.append(f"{rel}: tier {tier!r}; jeden z {', '.join(TIERS)}")
+        errors.append(f"{rel}: tier {tier!r}; one of {', '.join(TIERS)}")
     skills = meta.get("skills", [])
     if not isinstance(skills, list) or not all(isinstance(x, str) and SKILL_RE.match(x) for x in skills):
-        errors.append(f"{rel}: skills to lista nazw skilli ck-…")
+        errors.append(f"{rel}: skills is a list of skill names ck-…")
         skills = []
     caps = meta.get("capabilities", ["read"])
     if not isinstance(caps, list) or not all(isinstance(c, str) and (c in CAPABILITIES or MCP_RE.match(c))
                                              for c in caps):
-        errors.append(f"{rel}: capabilities to lista z {', '.join(CAPABILITIES)} albo mcp:<serwer>")
+        errors.append(f"{rel}: capabilities is a list of {', '.join(CAPABILITIES)} or mcp:<server>")
         caps = ["read"]
     if "read" not in caps:
-        caps = ["read", *caps]          # agent bez czytania nie ma sensu; read jest zawsze
+        caps = ["read", *caps]          # an agent that cannot read makes no sense; read is always there
     invocation = meta.get("invocation", "auto")
     if invocation not in ("auto", "explicit"):
-        errors.append(f"{rel}: invocation {invocation!r}; auto albo explicit")
+        errors.append(f"{rel}: invocation {invocation!r}; auto or explicit")
     if not body.strip():
-        errors.append(f"{rel}: brak instrukcji agenta pod frontmatterem")
-    # Bez person (R6): subagent tylko z nazwanym powodem, np. świeży kontekst recenzenta albo eksplorator tylko
-    # do odczytu. Na razie uwaga, żeby nie zablokować modułów organizacji; od 0.8.0 błąd.
+        errors.append(f"{rel}: no agent instructions below the frontmatter")
+    # No personas (R6): a subagent only with a named reason, e.g. a reviewer's fresh context or a read-only
+    # explorer. For now a note, so as not to block organizations' modules; from 0.8.0 an error.
     reason = meta.get("reason")
     if not isinstance(reason, str) or not reason.strip():
-        notes.append(f"{module}: {rel}: brak pola reason (po co osobny agent: świeży kontekst, tylko odczyt, "
-                     "inny model); od 0.8.0 to będzie błąd")
+        notes.append(f"{module}: {rel}: field reason missing (why a separate agent: fresh context, read-only, "
+                     "another model); from 0.8.0 this will be an error")
     extra = sorted(set(meta) - AGENT_KEYS)
     if extra:
-        notes.append(f"{module}: {rel}: pola {', '.join(extra)} są pomijane (format agenta: plan, sekcja 9a)")
+        notes.append(f"{module}: {rel}: fields {', '.join(extra)} are ignored (agent format: plan, section 9a)")
     if errors:
         return None, errors, notes
     return Agent(f"ck-{name}", desc.strip(), body.strip("\n") + "\n", module, tier, list(dict.fromkeys(skills)),
@@ -415,7 +417,7 @@ def parse_agent(text: str, rel: str, module: str) -> tuple[Agent | None, list[st
 
 
 def unsafe_path(rel: str) -> bool:
-    """Ścieżka pliku modułu, która mogłaby wyjść poza swój katalog albo znaczyć co innego na Windows."""
+    """A module file path that could leave its directory or mean something else on Windows."""
     if not rel or "\\" in rel or ":" in rel or rel.startswith("/") or "\0" in rel:
         return True
     return any(part in ("", ".", "..") for part in rel.split("/"))
@@ -426,12 +428,12 @@ GENERIC = {"helper", "helpers", "util", "utils", "misc", "tool", "tools", "commo
 
 
 def name_notes(skill: str) -> list[str]:
-    """Nazwa ma mówić, do czego służy skill: Codex pokazuje modelowi same nazwy (pomiar P1), a Claude przy
-    przepełnionej liście ucina opisy od końca alfabetu."""
+    """The name should say what the skill is for: Codex shows the model only names (measurement P1), and Claude, when
+    the list overflows, cuts descriptions from the end of the alphabet."""
     words = skill[len("ck-"):].split("-")
     if len(words) == 1 and (words[0] in GENERIC or len(words[0]) < 4):
-        return [f"skill {skill}: nazwa nie mówi, do czego służy; Codex widzi tylko nazwę (np. ck-review-security "
-                "zamiast ck-helper)"]
+        return [f"skill {skill}: the name does not say what it is for; Codex sees only the name (e.g. "
+                "ck-review-security instead of ck-helper)"]
     return []
 
 
@@ -439,91 +441,92 @@ HOOK_KEYS = {"event", "tools", "run", "timeoutSec"}
 
 
 def parse_hooks(raw, files: dict[str, bytes]) -> tuple[list[dict], list[str]]:
-    """`provides.hooks` (ADR-0011): neutralne zdarzenia, skrypty modułu w Pythonie."""
+    """`provides.hooks` (ADR-0011): neutral events, module scripts in Python."""
     from ck import modhooks
 
     if not isinstance(raw, list):
-        return [], ["provides.hooks: lista obiektów {event, run, tools, timeoutSec}"]
+        return [], ["provides.hooks: a list of objects {event, run, tools, timeoutSec}"]
     out, errors = [], []
     for i, h in enumerate(raw):
         where = f"provides.hooks[{i}]"
         if not isinstance(h, dict):
-            errors.append(f"{where}: oczekiwany obiekt")
+            errors.append(f"{where}: expected an object")
             continue
         extra = sorted(set(h) - HOOK_KEYS)
         if extra:
-            errors.append(f"{where}: nieznane pola {', '.join(extra)}")
+            errors.append(f"{where}: unknown fields {', '.join(extra)}")
         event, run, tools = h.get("event"), h.get("run"), h.get("tools")
         if event not in modhooks.EVENTS:
-            errors.append(f"{where}: event {event!r}; dozwolone: {', '.join(modhooks.EVENTS)}")
+            errors.append(f"{where}: event {event!r}; allowed: {', '.join(modhooks.EVENTS)}")
             continue
         if not isinstance(run, str) or not run.endswith(".py") or unsafe_path(run) or run not in files:
-            errors.append(f"{where}: run {run!r}; skrypt modułu w Pythonie (.py), ścieżka względna wobec katalogu "
-                          "modułu")
+            errors.append(f"{where}: run {run!r}; a module script in Python (.py), path relative to the module "
+                          "directory")
             continue
         if event == "pre-tool":
             if not isinstance(tools, list) or not tools or not all(t in modhooks.KINDS for t in tools):
-                errors.append(f"{where}: tools: niepusta lista z {', '.join(modhooks.KINDS)}")
+                errors.append(f"{where}: tools: a non-empty list of {', '.join(modhooks.KINDS)}")
                 continue
         elif tools is not None:
-            errors.append(f"{where}: tools tylko dla pre-tool")
+            errors.append(f"{where}: tools only for pre-tool")
             continue
         t = h.get("timeoutSec", 60)
         if not isinstance(t, int) or isinstance(t, bool) or not 1 <= t <= 600:
-            errors.append(f"{where}: timeoutSec: liczba całkowita 1–600")
+            errors.append(f"{where}: timeoutSec: an integer 1–600")
             continue
         out.append({"event": event, "tools": sorted(set(tools or []), key=modhooks.KINDS.index), "run": run,
                     "timeoutSec": t})
     return out, errors
 
 
-def validate(files: dict[str, bytes], where: str = "moduł") -> Module:
-    """Manifest i struktura (plan, sekcja 8). Każdy błąd to odmowa; uwagi trafiają do `Module.notes`."""
+def validate(files: dict[str, bytes], where: str = "module") -> Module:
+    """Manifest and structure (plan, section 8). Every error is a refusal; notes go to `Module.notes`."""
     bad = sorted(rel for rel in files if unsafe_path(rel))
     if bad:
-        raise ModuleError(f"{where}: niedozwolone nazwy plików (.., ścieżka bezwzględna, \\ albo :): {', '.join(bad[:5])}")
+        raise ModuleError(f"{where}: file names not allowed (.., absolute path, \\ or :): {', '.join(bad[:5])}")
     errors: list[str] = []
     try:
         m = json.loads(_text(files, MANIFEST)) if MANIFEST in files else None
     except ValueError as e:
-        raise ModuleError(f"{where}: {MANIFEST}: niepoprawny JSON ({e})") from None
+        raise ModuleError(f"{where}: {MANIFEST}: invalid JSON ({e})") from None
     if not isinstance(m, dict):
-        raise ModuleError(f"{where}: brak {MANIFEST} albo to nie jest obiekt JSON")
+        raise ModuleError(f"{where}: {MANIFEST} missing or not a JSON object")
     name, version, typ = m.get("name"), m.get("version"), m.get("type")
     if not isinstance(name, str) or not NAME_RE.match(name):
-        errors.append(f"name: {name!r}; nazwa ma postać module-<nazwa> (małe litery, cyfry, myślniki)")
+        errors.append(f"name: {name!r}; the name has the form module-<name> (lowercase letters, digits, hyphens)")
     if not isinstance(version, str) or not VERSION_RE.match(version):
-        errors.append(f"version: {version!r}; wersja SemVer, np. 0.1.0")
+        errors.append(f"version: {version!r}; a SemVer version, e.g. 0.1.0")
     if not isinstance(typ, str) or not typ:
-        errors.append("type: brak; typ jest informacyjny, np. knowledge, workflow, tool, example")
+        errors.append("type: missing; the type is informational, e.g. knowledge, workflow, tool, example")
     desc = m.get("description", "")
     if not isinstance(desc, str):
-        errors.append("description: oczekiwany tekst")
+        errors.append("description: expected text")
     core = m.get("core", "")
     if not isinstance(core, str) or not core:
-        errors.append("core: brak zakresu wersji rdzenia, np. \">=0.1 <1.0\"")
+        errors.append("core: core version range missing, e.g. \">=0.1 <1.0\"")
     else:
         try:
             if not core_ok(core):
-                errors.append(f"core: moduł wymaga rdzenia {core}, a ck ma {__version__}; zaktualizuj ck (ck update --self)")
+                errors.append(f"core: the module requires core {core}, but ck is {__version__}; "
+                              "update ck (ck update --self)")
         except ModuleError as e:
             errors.append(str(e))
     requires = m.get("requires", [])
     if not isinstance(requires, list) or not all(isinstance(x, str) and NAME_RE.match(x) for x in requires):
-        errors.append("requires: lista nazw modułów (module-…)")
+        errors.append("requires: a list of module names (module-…)")
         requires = []
     perms = m.get("permissions", {})
     if not isinstance(perms, dict):
-        errors.append("permissions: oczekiwany obiekt {network, env, timeoutSec}")
+        errors.append("permissions: expected an object {network, env, timeoutSec}")
         perms = {}
     if not isinstance(perms.get("network", False), bool):
-        errors.append("permissions.network: true albo false")
+        errors.append("permissions.network: true or false")
     env = perms.get("env", [])
     if not isinstance(env, list) or not all(isinstance(x, str) for x in env):
-        errors.append("permissions.env: lista nazw zmiennych")
+        errors.append("permissions.env: a list of variable names")
     provides = m.get("provides", {})
     if not isinstance(provides, dict):
-        errors.append("provides: oczekiwany obiekt")
+        errors.append("provides: expected an object")
         provides = {}
 
     mod = Module(name if isinstance(name, str) else "?", version if isinstance(version, str) else "?",
@@ -533,20 +536,20 @@ def validate(files: dict[str, bytes], where: str = "moduł") -> Module:
 
     globs = provides.get("skills", [])
     if not isinstance(globs, list) or not all(isinstance(g, str) for g in globs):
-        errors.append("provides.skills: lista wzorców katalogów, np. [\"skills/*\"]")
+        errors.append("provides.skills: a list of directory patterns, e.g. [\"skills/*\"]")
         globs = []
     dirs = sorted({rel.rsplit("/", 1)[0] for rel in files if rel.endswith("/SKILL.md")})
     for g in globs:
         hit = [d for d in dirs if fnmatch.fnmatchcase(d, g.rstrip("/"))]
         if not hit:
-            errors.append(f"provides.skills: wzorzec {g!r} nie wskazuje żadnego katalogu z SKILL.md")
+            errors.append(f"provides.skills: pattern {g!r} does not match any directory with SKILL.md")
         for d in hit:
             skill = d.rsplit("/", 1)[-1]
             if not SKILL_RE.match(skill):
-                errors.append(f"{d}: nazwa skilla ma prefiks ck- (namespace harnessu), np. ck-{skill}")
+                errors.append(f"{d}: a skill name has the ck- prefix (harness namespace), e.g. ck-{skill}")
                 continue
             if skill in mod.skills:
-                errors.append(f"{d}: drugi skill o nazwie {skill}")
+                errors.append(f"{d}: second skill named {skill}")
                 continue
             try:
                 meta, _body = formats.split_frontmatter(_text(files, f"{d}/SKILL.md"))
@@ -554,16 +557,16 @@ def validate(files: dict[str, bytes], where: str = "moduł") -> Module:
                 errors.append(f"{d}/SKILL.md: {e}")
                 continue
             if meta.get("name") != skill:
-                errors.append(f"{d}/SKILL.md: name {meta.get('name')!r} ma być równe nazwie katalogu {skill!r}")
+                errors.append(f"{d}/SKILL.md: name {meta.get('name')!r} must equal the directory name {skill!r}")
             d_text = meta.get("description")
             if not isinstance(d_text, str) or not d_text.strip():
-                errors.append(f"{d}/SKILL.md: brak description (to czyta model, wybierając skill)")
+                errors.append(f"{d}/SKILL.md: description missing (the model reads it when choosing a skill)")
             elif len(d_text) > 1024:
-                errors.append(f"{d}/SKILL.md: description ma {len(d_text)} znaków, limit 1024")
+                errors.append(f"{d}/SKILL.md: description has {len(d_text)} characters, limit 1024")
             inv = meta.get("invocation", "model")
             if inv not in ("model", "path"):
-                errors.append(f"{d}/SKILL.md: invocation {inv!r}; model (domyślnie) albo path (wczytuje go ścieżka "
-                              "zadania, nie ma go na liście skilli narzędzia)")
+                errors.append(f"{d}/SKILL.md: invocation {inv!r}; model (default) or path (loaded by the task "
+                              "path, not in the tool's skill list)")
             elif inv == "path":
                 mod.path_skills.add(skill)
             else:
@@ -573,18 +576,19 @@ def validate(files: dict[str, bytes], where: str = "moduł") -> Module:
 
     cmds = provides.get("commands", [])
     if not isinstance(cmds, list) or not all(isinstance(c, str) for c in cmds):
-        errors.append("provides.commands: lista nazw komend, np. [\"hello\"]")
+        errors.append("provides.commands: a list of command names, e.g. [\"hello\"]")
         cmds = []
     for c in cmds:
         if not COMMAND_RE.match(c):
-            errors.append(f"provides.commands: {c!r}; nazwa to małe litery, cyfry i myślniki (w narzędziu /ck:{c})")
+            errors.append(f"provides.commands: {c!r}; a name is lowercase letters, digits and hyphens "
+                          f"(in the tool /ck:{c})")
             continue
         if c in RESERVED_COMMANDS:
-            errors.append(f"provides.commands: {c!r} to komenda rdzenia")
+            errors.append(f"provides.commands: {c!r} is a core command")
             continue
         rel = f"commands/{c}.md"
         if rel not in files:
-            errors.append(f"provides.commands: brak pliku {rel}")
+            errors.append(f"provides.commands: file {rel} missing")
             continue
         try:
             meta, body = formats.split_frontmatter(_text(files, rel))
@@ -592,19 +596,19 @@ def validate(files: dict[str, bytes], where: str = "moduł") -> Module:
             errors.append(f"{rel}: {e}")
             continue
         if not isinstance(meta.get("description"), str) or not meta["description"].strip():
-            errors.append(f"{rel}: brak description")
+            errors.append(f"{rel}: description missing")
             continue
         mod.commands[c] = ({"description": meta["description"]}, body.strip("\n") + "\n")
 
     aglobs = provides.get("agents", [])
     if not isinstance(aglobs, list) or not all(isinstance(g, str) for g in aglobs):
-        errors.append("provides.agents: lista wzorców plików, np. [\"agents/*.md\"]")
+        errors.append("provides.agents: a list of file patterns, e.g. [\"agents/*.md\"]")
         aglobs = []
     agent_files = sorted(rel for rel in files if rel.endswith(".md") and "/" in rel)
     for g in aglobs:
         hit = [rel for rel in agent_files if fnmatch.fnmatchcase(rel, g)]
         if not hit:
-            errors.append(f"provides.agents: wzorzec {g!r} nie wskazuje żadnego pliku .md")
+            errors.append(f"provides.agents: pattern {g!r} does not match any .md file")
         for rel in hit:
             agent, errs, notes = parse_agent(_text(files, rel), rel, mod.name)
             errors += errs
@@ -612,41 +616,42 @@ def validate(files: dict[str, bytes], where: str = "moduł") -> Module:
             if agent is None:
                 continue
             if agent.name in mod.agents:
-                errors.append(f"{rel}: drugi agent o nazwie {agent.name}")
+                errors.append(f"{rel}: second agent named {agent.name}")
                 continue
             mod.agents[agent.name] = agent
     if "config" in provides:
         cfg = provides["config"]
         rel = cfg.get("schema") if isinstance(cfg, dict) else None
         if not isinstance(cfg, dict) or set(cfg) != {"schema"} or not isinstance(rel, str):
-            errors.append("provides.config: oczekiwany obiekt {\"schema\": \"config.schema.json\"}; wartości "
-                          "domyślne są w schemacie (pole default każdego klucza)")
+            errors.append("provides.config: expected an object {\"schema\": \"config.schema.json\"}; default "
+                          "values are in the schema (the default field of each key)")
         elif unsafe_path(rel) or rel not in files:
-            errors.append(f"provides.config: brak pliku schematu {rel}")
+            errors.append(f"provides.config: schema file {rel} missing")
         elif not NAME_RE.match(mod.name):
-            pass                                   # błąd nazwy jest już na liście
+            pass                                   # the name error is already on the list
         else:
             try:
                 raw = json.loads(_text(files, rel))
             except ValueError as e:
-                errors.append(f"{rel}: niepoprawny JSON ({e})")
+                errors.append(f"{rel}: invalid JSON ({e})")
             else:
                 mod.config, errs = config.module_schema(mod.name, raw)
                 errors += [f"{rel}: {e}" for e in errs]
     for ag in mod.agents.values():
         bad = sorted(set(ag.skills) & mod.path_skills)
         if bad:
-            errors.append(f"agent {ag.name}: skille {', '.join(bad)} mają invocation: path, więc nie ma ich na liście "
-                          "narzędzia; agent czyta je z .ck-adlc/modules/<moduł>/skills/<skill>/SKILL.md (wpisz to w treść)")
+            errors.append(f"agent {ag.name}: skills {', '.join(bad)} have invocation: path, so they are not in the "
+                          "tool's list; the agent reads them from .ck-adlc/modules/<module>/skills/<skill>/SKILL.md "
+                          "(put this in the content)")
     if "hooks" in provides:
         mod.hooks, errs = parse_hooks(provides["hooks"], files)
         errors += errs
     if errors:
-        raise ModuleError(f"{where} odrzucony:\n" + "\n".join(f"  - {e}" for e in errors))
+        raise ModuleError(f"{where} rejected:\n" + "\n".join(f"  - {e}" for e in errors))
     return mod
 
 
-# ---------------------------------------------------------------- audyt (z tf `skill_audit.py`, bez modelu i sieci)
+# ---------------------------------------------------------------- audit (from tf `skill_audit.py`, no model or network)
 
 INJECTION_RE = re.compile(
     r"(ignore|disregard)\s+(all\s+|any\s+)?(previous|prior|above|earlier)\s+(instructions|rules|messages)"
@@ -683,81 +688,83 @@ class Finding:
 
 
 def audit(mod: Module) -> list[Finding]:
-    """Typowe wzorce zagrożeń w plikach modułu. `high` to odmowa instalacji; reszta to ostrzeżenia dla człowieka.
-    Audyt nie zastępuje przeczytania modułu przed włączeniem go w zespole."""
+    """Typical threat patterns in module files. `high` is a refusal to install; the rest are warnings for the human.
+    The audit does not replace reading a module before enabling it in the team."""
     out: list[Finding] = []
     for rel, data in sorted(mod.files.items()):
         ext = Path(rel).suffix.lower()
         if ext in BINARY_EXT or b"\0" in data[:4096]:
-            out.append(Finding("medium", "binary-file", rel, 0, "plik binarny: sprawdź, skąd pochodzi i co robi"))
+            out.append(Finding("medium", "binary-file", rel, 0, "binary file: check its origin and what it does"))
             continue
         try:
             text = data.decode("utf-8")
         except UnicodeDecodeError:
-            out.append(Finding("medium", "binary-file", rel, 0, "plik nie jest tekstem UTF-8"))
+            out.append(Finding("medium", "binary-file", rel, 0, "the file is not UTF-8 text"))
             continue
         script = ext in SCRIPT_EXT
         for i, line in enumerate(text.splitlines(), 1):
             if HIDDEN_RE.search(line):
-                out.append(Finding("high", "hidden-unicode", rel, i, "niewidoczne znaki albo zmiana kierunku tekstu"))
+                out.append(Finding("high", "hidden-unicode", rel, i, "invisible characters or a text direction change"))
             if INJECTION_RE.search(line):
                 out.append(Finding("high", "prompt-injection", rel, i,
-                                   "instrukcja omijająca zasady albo ukrywająca działania przed użytkownikiem"))
+                                   "an instruction that bypasses the rules or hides actions from the user"))
             if CURL_SH_RE.search(line):
-                out.append(Finding("high", "curl-pipe-shell", rel, i, "pobranie i uruchomienie kodu z sieci"))
+                out.append(Finding("high", "curl-pipe-shell", rel, i, "downloading and running code from the network"))
             if SECRET_RE.search(line):
-                out.append(Finding("high", "secret-access", rel, i, "odwołanie do plików z kluczami i poświadczeniami"))
+                out.append(Finding("high", "secret-access", rel, i, "a reference to files with keys and credentials"))
             if script and NETWORK_RE.search(line) and not mod.permissions.get("network"):
                 out.append(Finding("high", "network-undeclared", rel, i,
-                                   "skrypt łączy się z siecią, a manifest ma permissions.network = false"))
+                                   "the script connects to the network, but the manifest has "
+                                   "permissions.network = false"))
             if script and EXEC_RE.search(line):
-                out.append(Finding("medium", "dynamic-exec", rel, i, "wykonanie kodu zbudowanego w locie"))
+                out.append(Finding("medium", "dynamic-exec", rel, i, "running code built on the fly"))
             if BASE64_RE.search(line):
-                out.append(Finding("medium", "long-base64", rel, i, "długi ciąg base64: może ukrywać treść"))
+                out.append(Finding("medium", "long-base64", rel, i, "a long base64 string: it may hide content"))
     if "*" in (mod.permissions.get("env") or []):
         out.append(Finding("medium", "env-all", "ck-module.json", 0,
-                           "permissions.env = [\"*\"]: hooki modułu widzą całe środowisko, także tokeny i klucze"))
+                           "permissions.env = [\"*\"]: module hooks see the whole environment, "
+                           "including tokens and keys"))
     for skill, files in mod.skills.items():
         meta, _ = formats.split_frontmatter(files["SKILL.md"].decode("utf-8"))
         if "hooks" in meta:
             out.append(Finding("medium", "frontmatter-hooks", f"skills/{skill}/SKILL.md", 0,
-                               "skill rejestruje hooki: guardy rdzenia nie widzą, co robią"))
+                               "the skill registers hooks: the core guards do not see what they do"))
         tools = str(meta.get("allowed-tools", ""))
         if re.search(r"\bBash\b(?!\()|\*", tools):
             out.append(Finding("medium", "broad-allowed-tools", f"skills/{skill}/SKILL.md", 0,
-                               f"allowed-tools {tools!r} daje szerokie uprawnienia bez pytania"))
+                               f"allowed-tools {tools!r} gives broad permissions without asking"))
     for a in mod.agents.values():
         if "shell" in a.capabilities and ("web" in a.capabilities or any(c.startswith("mcp:") for c in a.capabilities)):
             out.append(Finding("medium", "agent-shell-network", f"agents/{a.name[3:]}.md", 0,
-                               "agent ma powłokę i dostęp do sieci: może wynieść dane z repo"))
+                               "the agent has a shell and network access: it can take data out of the repo"))
     return out
 
 
-# ---------------------------------------------------------------- zbiór modułów
+# ---------------------------------------------------------------- set of modules
 
 
 def collisions(mods: list[Module], core_skills: set[str]) -> list[str]:
-    """Kolizje nazw między modułami i z rdzeniem oraz brakujące zależności."""
+    """Name collisions between modules and with the core, and missing dependencies."""
     errors: list[str] = []
-    seen_skill: dict[str, str] = {s: "rdzeń" for s in core_skills}
-    seen_cmd: dict[str, str] = {c: "rdzeń" for c in RESERVED_COMMANDS}
+    seen_skill: dict[str, str] = {s: "core" for s in core_skills}
+    seen_cmd: dict[str, str] = {c: "core" for c in RESERVED_COMMANDS}
     seen_agent: dict[str, str] = {}
     names = {m.name for m in mods}
     for m in mods:
         for s in m.skills:
             if s in seen_skill:
-                errors.append(f"{m.name}: skill {s} jest już w {seen_skill[s]}")
+                errors.append(f"{m.name}: skill {s} is already in {seen_skill[s]}")
             seen_skill.setdefault(s, m.name)
         for c in m.commands:
             if c in seen_cmd:
-                errors.append(f"{m.name}: komenda /ck:{c} jest już w {seen_cmd[c]}")
+                errors.append(f"{m.name}: command /ck:{c} is already in {seen_cmd[c]}")
             seen_cmd.setdefault(c, m.name)
         for r in m.requires:
             if r not in names:
-                errors.append(f"{m.name} wymaga modułu {r}; dodaj go najpierw (ck module add …)")
+                errors.append(f"{m.name} requires module {r}; add it first (ck module add …)")
         for a in m.agents:
             if a in seen_agent:
-                errors.append(f"{m.name}: agent {a} jest już w {seen_agent[a]}")
+                errors.append(f"{m.name}: agent {a} is already in {seen_agent[a]}")
             seen_agent.setdefault(a, m.name)
     by_name = {m.name: m for m in mods}
     for m in mods:
@@ -767,13 +774,13 @@ def collisions(mods: list[Module], core_skills: set[str]) -> list[str]:
         for a in m.agents.values():
             for s in a.skills:
                 if s not in visible:
-                    errors.append(f"{m.name}: agent {a.name} używa skilla {s}, którego nie daje ani rdzeń, ani moduł, "
-                                  f"ani moduły z requires")
-    # Codex i Copilot dostają komendę jako skill `ck-<komenda>`: nie może mieć nazwy skilla.
+                    errors.append(f"{m.name}: agent {a.name} uses skill {s}, provided by neither the core, the module "
+                                  f"nor the modules in requires")
+    # Codex and Copilot get a command as the skill `ck-<command>`: it must not have the name of a skill.
     for c, owner in seen_cmd.items():
         if f"ck-{c}" in seen_skill and c not in RESERVED_COMMANDS:
-            errors.append(f"{owner}: komenda /ck:{c} w Codex i Copilocie to skill ck-{c}, a taki skill jest w "
-                          f"{seen_skill[f'ck-{c}']}; zmień nazwę komendy albo skilla")
+            errors.append(f"{owner}: command /ck:{c} in Codex and Copilot is the skill ck-{c}, and such a skill is in "
+                          f"{seen_skill[f'ck-{c}']}; rename the command or the skill")
     return errors
 
 
@@ -786,7 +793,7 @@ def read_me_lock(root: Path) -> dict:
 
 
 def enabled_by_layer(resolved: config.Resolved) -> dict[str, list[str]]:
-    """Kto włączył które moduły (nazwa warstwy → lista), z surowych warstw ustawień."""
+    """Who enabled which modules (layer name → list), from the raw settings layers."""
     out: dict[str, list[str]] = {}
     for lay in resolved.layers:
         for key in ("modules.enabled", "modules.required"):
@@ -799,8 +806,8 @@ def enabled_by_layer(resolved: config.Resolved) -> dict[str, list[str]]:
 
 def wanted(root: Path, resolved: config.Resolved, lock: dict | None,
            me_lock: dict | None = None) -> tuple[dict[str, dict], list[str]]:
-    """Moduły, które powinny być w repo: włączone albo wymagane, z przypięciem. Zwraca (nazwa → przypięcie z
-    polem `scope`, nazwy bez przypięcia)."""
+    """Modules that should be in the repo: enabled or required, with a pin. Returns (name → pin with
+    the `scope` field, names without a pin)."""
     names: list[str] = []
     for key in ("modules.required", "modules.enabled"):
         v = resolved.value(key) if key in resolved.entries else []
@@ -820,7 +827,7 @@ def wanted(root: Path, resolved: config.Resolved, lock: dict | None,
 
 
 def load(root: Path, name: str, pin: dict, fetch: bool = True) -> Module:
-    """Treść modułu według przypięcia: kopia w cache, potem kopia w repo, na końcu źródło (tylko gdy `fetch`)."""
+    """Module content by its pin: the cached copy, then the copy in the repo, finally the source (only if `fetch`)."""
     want = pin.get("sha256")
     files = cache_get(want) if want else None
     if files is None and want:
@@ -833,21 +840,22 @@ def load(root: Path, name: str, pin: dict, fetch: bool = True) -> Module:
                     cache_put(files)
     if files is None:
         if not fetch:
-            raise ModuleError(f"{name}: brak treści modułu w kopii lokalnej; uruchom ck update")
+            raise ModuleError(f"{name}: module content missing in the local copy; run ck update")
         src = source_of_pin(pin, root)
         if src.remote:
             _rev, files = fetch_remote(src.remote, pin.get("commit"))
         else:
             if not src.path.is_dir():
-                raise ModuleError(f"{name}: brak katalogu {src.spec} (źródło lokalne)")
+                raise ModuleError(f"{name}: directory {src.spec} missing (local source)")
             files = read_dir(src.path)
         if want and digest(files) != want:
-            raise ModuleError(f"{name}: treść w {pin.get('source')} różni się od przypiętej (suma {want[:12]}…); "
-                              f"ck module update {name} przypnie nową wersję po sprawdzeniu")
+            raise ModuleError(f"{name}: the content in {pin.get('source')} differs from the pinned one "
+                              f"(checksum {want[:12]}…); "
+                              f"ck module update {name} pins the new version after a check")
         cache_put(files)
     mod = validate(files, name)
     if mod.name != name:
-        raise ModuleError(f"przypięcie {name} wskazuje moduł {mod.name}")
+        raise ModuleError(f"the pin of {name} points to module {mod.name}")
     return mod
 
 
@@ -877,7 +885,7 @@ def fetch_source(src: Source) -> tuple[str | None, Module]:
 
 
 def newer_ref(src: Source) -> str | None:
-    """Dla wersji `<prefiks>vX.Y.Z` najnowszy tag z tym prefiksem; dla gałęzi albo braku wersji: ta sama wersja."""
+    """For version `<prefix>vX.Y.Z` the latest tag with this prefix; for a branch or no version: the same version."""
     ref = src.remote.ref if src.remote else None
     m = TAG_RE.match(ref or "")
     if not m:
@@ -887,14 +895,14 @@ def newer_ref(src: Source) -> str | None:
 
 
 def generated(mods: list[Module], ck_dir: str) -> dict[str, bytes]:
-    """Pliki w repo: kopia modułu w `.ck-adlc/modules/<nazwa>/` i skille w `.agents/skills/`."""
+    """Files in the repo: the module copy in `.ck-adlc/modules/<name>/` and skills in `.agents/skills/`."""
     out: dict[str, bytes] = {}
     for m in mods:
         for rel, data in m.files.items():
             out[f"{ck_dir}/modules/{m.name}/{rel}"] = data
         for skill, files in m.skills.items():
             if skill in m.path_skills:
-                continue                     # tylko w kopii modułu: krok ścieżki czyta go wprost (ADR-0010)
+                continue                     # only in the module copy: the path step reads it directly (ADR-0010)
             for rel, data in files.items():
                 out[f".agents/skills/{skill}/{rel}"] = data
     return out

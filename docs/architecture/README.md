@@ -1,32 +1,32 @@
-# Architektura ck-adlc (C4, Structurizr)
+# ck-adlc architecture (C4, Structurizr)
 
-Model źródłowy: [`workspace.dsl`](workspace.dsl) (Structurizr DSL). Obrazy w `img/` są wygenerowane z niego i nie są edytowane ręcznie.
+Source model: [`workspace.dsl`](workspace.dsl) (Structurizr DSL). The images in `img/` are generated from it and are not edited by hand.
 
-| Widok | Co pokazuje |
+| View | What it shows |
 | --- | --- |
-| [1-Kontekst](img/1-Context.png) | harness, ludzie i systemy wokół; harness nigdy nie woła modelu sam |
-| [2-Rdzen-i-moduly](img/2-Core-and-modules.png) | mały rdzeń (granatowy) i moduły `module-*`; praca nad zadaniami i review to moduły |
-| [3-Wnetrze-rdzenia](img/3-Core-internals.png) | instalacja, ustawienia (4 warstwy, z polityką organizacji), menedżer modułów, namespace skilli, adaptery, minimum bezpieczeństwa |
-| [4-Module-workflow](img/4-Module-workflow.png) | router `/ck:work`, typy pracy, osie trybu, silnik etapów i prymitywy; review zawsze z `module-review` |
-| [5-Przebieg-ck-work](img/5-ck-work-flow.png) | jedno zadanie przez `/ck:work` |
-| [6a-Instalacja-EVAPL](img/6a-Install-EVAPL.png) | trzy warstwy: rdzeń, projekt, osoba (frontend, Claude Code, `sdd first`) |
-| [6b-Instalacja-Java-Gemini](img/6b-Install-Java-Gemini.png) | ten sam rdzeń; projekt `sdd anchored`; osoba: Gemini, autonomia `auto` |
+| [1-Context](img/1-Context.png) | the harness, the people and systems around it; the harness never calls the model itself |
+| [2-Core-and-modules](img/2-Core-and-modules.png) | the small core (navy) and the `module-*` modules; task work and review are modules |
+| [3-Core-internals](img/3-Core-internals.png) | installation, settings (4 layers, with the organization policy), module manager, skill namespace, adapters, safety minimum |
+| [4-Module-workflow](img/4-Module-workflow.png) | the `/ck:work` router, work types, mode axes, stage engine and primitives; review always from `module-review` |
+| [5-ck-work-flow](img/5-ck-work-flow.png) | one task through `/ck:work` |
+| [6a-Install-EVAPL](img/6a-Install-EVAPL.png) | three layers: core, project, person (frontend, Claude Code, `sdd first`) |
+| [6b-Install-Java-Gemini](img/6b-Install-Java-Gemini.png) | the same core; project `sdd anchored`; person: Gemini, autonomy `auto` |
 
-Przegląd w jednym obrazie, zgodny z tym, co jest zbudowane (module-gates, module-paths) i co zaplanowane: [`diagram-ck-adlc.html`](diagram-ck-adlc.html). Ścieżka feature krok po kroku: [`diagram-feature.html`](diagram-feature.html). Model C4 powstał przed Etapami 2–3: tam przegląd nazywa się `module-review`, a w kodzie bramki i recenzent są w `module-gates`.
+Overview in one picture, consistent with what is built (module-gates, module-paths) and what is planned: [`diagram-ck-adlc.html`](diagram-ck-adlc.html). The feature path step by step: [`diagram-feature.html`](diagram-feature.html). The C4 model was created before Stages 2–3: there the review is called `module-review`, while in the code the gates and the reviewer are in `module-gates`.
 
-Kolory: granatowy rdzeń, szary ustawienia, niebieski praca nad zadaniami, czerwony review, morski integracje, zielony stos, brązowy wiedza i projektowanie, szary przerywany moduł odłożony.
+Colors: navy core, gray settings, blue task work, red review, teal integrations, green stack, brown knowledge and design, dashed gray for a postponed module.
 
-## Podgląd interaktywny
+## Interactive preview
 
 ```bash
 docker run -it --rm -p 8080:8080 -v "$PWD/docs/architecture:/usr/local/structurizr" structurizr/lite
 ```
 
-Potem http://localhost:8080. Można też wkleić `workspace.dsl` na https://structurizr.com/dsl.
+Then http://localhost:8080. You can also paste `workspace.dsl` into https://structurizr.com/dsl.
 
-## Ponowne wygenerowanie obrazów
+## Regenerating the images
 
-Wymaga Javy, Graphviza, [Structurizr CLI](https://github.com/structurizr/cli) i PlantUML.
+Requires Java, Graphviz, [Structurizr CLI](https://github.com/structurizr/cli) and PlantUML.
 
 ```bash
 structurizr.sh export -w docs/architecture/workspace.dsl -f plantuml/structurizr -o /tmp/c4

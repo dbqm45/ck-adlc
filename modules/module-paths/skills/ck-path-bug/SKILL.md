@@ -1,28 +1,28 @@
 ---
 name: ck-path-bug
-description: "Kroki ścieżki bug ck-adlc (Current/Expected/Unchanged, test repro przed poprawką, weryfikacja); czytany przez /ck:bug i /ck:work."
+description: "Steps of the ck-adlc bug path (Current/Expected/Unchanged, repro test before the fix, verification); read by /ck:bug and /ck:work."
 invocation: path
 ---
 # Bug
 
-Najpierw dowód, że błąd istnieje, potem poprawka, potem dowód, że zniknął. Kolejności pilnują hooki: zapis kodu
-przed zapisanym repro jest odrzucany, a koniec tury bez weryfikacji blokowany.
+First evidence that the bug exists, then the fix, then evidence that it is gone. Hooks guard the order: a code write
+before the repro is saved is rejected, and the end of the turn without verification is blocked.
 
-1. Ustal i zapisz trzy rzeczy, każdą w jednym albo dwóch zdaniach:
-   - **Current**: co się dzieje (wejście, wynik, komunikat);
-   - **Expected**: co powinno się dziać;
-   - **Unchanged**: czego poprawka nie może zmienić.
-2. `python .ck-adlc/modules/module-paths/hooks/paths.py start bug --title "<tytuł>" --current "…" --expected "…" --unchanged "…"`
-   (gdy `python` nie istnieje: `python3`).
-3. Napisz test repro w testach projektu: wywołuje dokładnie zachowanie z Current i sprawdza Expected. Kodu
-   produkcyjnego jeszcze nie zmieniaj.
-4. `python .ck-adlc/modules/module-paths/hooks/paths.py repro --cmd "<komenda uruchamiająca tylko ten test>" --expect "<fragment komunikatu, po którym widać właściwy powód>"`.
-   Polecenie sprawdza, że kod jest niezmieniony, a test pada z podanego powodu, i zapisuje wynik w pliku zadania.
-   Gdy test przechodzi albo pada z innego powodu, popraw test, nie `--expect`.
-5. Popraw kod. Najmniejsza zmiana, która spełnia Expected i nie rusza Unchanged.
-6. `python .ck-adlc/modules/module-paths/hooks/paths.py verify`: ten sam test musi przejść. Wynik trafia do pliku zadania, status zmienia się na `verified`.
-7. Zakończ raportem: przyczyna, poprawka, para uruchomień (przed i po) z pliku zadania i wynik weryfikatorów.
-   Commit z poprawką zawiera plik zadania i test repro (hook sprawdza to przy zakończeniu tury).
+1. Establish and write down three things, each in one or two sentences:
+   - **Current**: what happens (input, result, message);
+   - **Expected**: what should happen;
+   - **Unchanged**: what the fix must not change.
+2. `python .ck-adlc/modules/module-paths/hooks/paths.py start bug --title "<title>" --current "…" --expected "…" --unchanged "…"`
+   (if `python` does not exist: `python3`).
+3. Write a repro test in the project's tests: it triggers exactly the behavior from Current and checks Expected. Do not
+   change production code yet.
+4. `python .ck-adlc/modules/module-paths/hooks/paths.py repro --cmd "<command that runs only this test>" --expect "<message fragment that shows the right reason>"`.
+   The command checks that the code is unchanged and the test fails for the given reason, and saves the result in the task file.
+   If the test passes or fails for another reason, fix the test, not `--expect`.
+5. Fix the code. The smallest change that meets Expected and does not touch Unchanged.
+6. `python .ck-adlc/modules/module-paths/hooks/paths.py verify`: the same test must pass. The result goes into the task file, the status changes to `verified`.
+7. Finish with a report: the cause, the fix, the pair of runs (before and after) from the task file and the verifier results.
+   The commit with the fix contains the task file and the repro test (a hook checks this at the end of the turn).
 
-Jeśli błędu nie da się odtworzyć testem, nie poprawiaj na ślepo: zakończ raportem, co sprawdziłeś, i zaproponuj
-plan człowiekowi.
+If the bug cannot be reproduced with a test, do not fix blindly: finish with a report of what you checked and propose
+a plan to the human.

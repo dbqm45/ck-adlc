@@ -1,4 +1,4 @@
-Opis zmiany: fix(lifecycle): edge cases carried over from tf tests
+Change description: fix(lifecycle): edge cases carried over from tf tests
 
 --- a/src/ck/repo.py
 +++ b/src/ck/repo.py

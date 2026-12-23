@@ -1,6 +1,6 @@
-"""Bezpieczeństwo rdzenia: skan sekretów (`ck guard secrets`, hook pre-commit) i guardy hooków narzędzi
-(`ck guard bash|paths`). Wartości podobne do sekretów są składane w czasie testu, żeby repo nie zawierało
-niczego, co wygląda jak sekret."""
+"""Core security: the secret scan (`ck guard secrets`, pre-commit hook) and the guards of tool hooks
+(`ck guard bash|paths`). Secret-like values are assembled at test time so that the repo contains
+nothing that looks like a secret."""
 
 import json
 import os
@@ -25,16 +25,16 @@ class ScanTest(unittest.TestCase):
         text = f"a = 1\nkey = '{AWS}'\ntoken: {GH}\n{PEM}\nkey = 'AKIAEXAMPLE0000000000'\n"
         found = secrets.scan_text("app.py", text)
         self.assertEqual([(f.line, f.rule) for f in found],
-                         [(2, "klucz AWS"), (3, "token GitHub"), (4, "klucz prywatny")])
-        self.assertNotIn(AWS, " ".join(f.text() for f in found))          # wynik nie ujawnia sekretu
+                         [(2, "AWS key"), (3, "GitHub token"), (4, "private key")])
+        self.assertNotIn(AWS, " ".join(f.text() for f in found))          # the result does not reveal the secret
         self.assertEqual(found[0].fingerprint, secrets.fingerprint(AWS))
 
     def test_mask_hides_secrets_and_keeps_placeholders(self):
         key = "AKIA" + "QWERTYUIOPASDFGH"
-        out = secrets.mask(f"użyto {key}; api_key = 'your-key-here'; ok")
+        out = secrets.mask(f"used {key}; api_key = 'your-key-here'; ok")
         self.assertNotIn(key, out)
-        self.assertIn("<ukryty sekret: klucz AWS>", out)
-        self.assertIn("your-key-here", out)                   # wzór z dokumentacji to nie sekret
+        self.assertIn("<hidden secret: AWS key>", out)
+        self.assertIn("your-key-here", out)                   # a pattern from the docs is not a secret
 
     def test_password_literal(self):
         self.assertTrue(secrets.scan_text("c.py", 'password = "Zx81-kq0pPmw!"'))
@@ -55,11 +55,11 @@ class ScanTest(unittest.TestCase):
 
 
 def ck_bin(base: Path) -> Path:
-    """Katalog z komendą `ck` dla hooka (bieżące źródła, nie zainstalowany pakiet)."""
+    """A directory with the `ck` command for the hook (current sources, not the installed package)."""
     d = base / "bin"
     d.mkdir(exist_ok=True)
     sh = d / "ck"
-    py = Path(sys.executable).as_posix()            # Git na Windows uruchamia hook swoim sh: ścieżki z `/`
+    py = Path(sys.executable).as_posix()            # Git on Windows runs the hook with its own sh: paths with `/`
     sh.write_text(f'#!/bin/sh\nPYTHONPATH="{SRC.as_posix()}" exec "{py}" -m ck "$@"\n', encoding="utf-8",
                   newline="\n")
     sh.chmod(0o755)
@@ -69,12 +69,12 @@ def ck_bin(base: Path) -> Path:
 class PreCommitTest(TempDirMixin, unittest.TestCase):
     def setUp(self):
         super().setUp()
-        self.root = make_repo(self.base, "r", {"README.md": "# r\n", "old.txt": f"stary {AWS}\n"})
+        self.root = make_repo(self.base, "r", {"README.md": "# r\n", "old.txt": f"old {AWS}\n"})
         self.env = {**os.environ, "PATH": f"{ck_bin(self.base)}{os.pathsep}{os.environ['PATH']}"}
 
     def commit(self, rel, text):
         (self.root / rel).parent.mkdir(parents=True, exist_ok=True)
-        (self.root / rel).write_bytes(text.encode("utf-8"))     # bez \r\n na Windows: zmienia się tylko to, co dopisane
+        (self.root / rel).write_bytes(text.encode("utf-8"))     # no \r\n on Windows: only what was appended changes
         git(self.root, "add", rel)
         import subprocess
         return subprocess.run(["git", "-C", str(self.root), "commit", "-qm", f"c {rel}"], capture_output=True,
@@ -83,18 +83,18 @@ class PreCommitTest(TempDirMixin, unittest.TestCase):
     def test_commit_with_secret_is_stopped(self):
         self.ck(self.root, "install", "--yes")
         hp = hooks.path(self.root)
-        if os.name != "nt":                             # Windows nie ma bitu wykonywania; Git i tak uruchamia hook
+        if os.name != "nt":                             # Windows has no execute bit; Git runs the hook anyway
             self.assertTrue(hp.stat().st_mode & stat.S_IXUSR)
         r = self.commit("src/app.py", f"x = 1\nKEY = '{AWS}'\n")
         self.assertNotEqual(r.returncode, 0)
-        self.assertIn("src/app.py:2: klucz AWS", r.stderr)
+        self.assertIn("src/app.py:2: AWS key", r.stderr)
         self.assertIn(secrets.fingerprint(AWS), r.stderr)
         self.assertNotIn(AWS, r.stderr)
         self.assertEqual(git(self.root, "rev-list", "--count", "HEAD").stdout.strip(), "1")
 
     def test_clean_commit_and_old_secret_do_not_block(self):
         self.ck(self.root, "install", "--yes")
-        self.assertEqual(self.commit("old.txt", f"stary {AWS}\nnowa linia\n").returncode, 0)
+        self.assertEqual(self.commit("old.txt", f"old {AWS}\nnew line\n").returncode, 0)
 
     def test_allow_list_in_project(self):
         self.ck(self.root, "install", "--yes")
@@ -102,23 +102,23 @@ class PreCommitTest(TempDirMixin, unittest.TestCase):
         cfg["safety"] = {"secretAllow": [secrets.fingerprint(AWS)]}
         (self.root / "adlc.config.json").write_text(json.dumps(cfg), encoding="utf-8")
         self.assertEqual(self.commit("a.py", f"K = '{AWS}'\n").returncode, 0)
-        me = self.root / ".ck-adlc" / "me.json"                      # osoba nie dodaje wyjątków
+        me = self.root / ".ck-adlc" / "me.json"                      # a person does not add exceptions
         me.write_text(json.dumps({"safety": {"secretAllow": [secrets.fingerprint(GH)]}}), encoding="utf-8")
         self.assertNotEqual(self.commit("b.py", f"T = '{GH}'\n").returncode, 0)
 
     def test_existing_hook_keeps_working_and_uninstall_restores_it(self):
         hp = hooks.path(self.root)
-        original = "#!/usr/bin/env bash\necho własny hook\nexec true\n"
+        original = "#!/usr/bin/env bash\necho own hook\nexec true\n"
         hp.parent.mkdir(parents=True, exist_ok=True)
         hp.write_text(original, encoding="utf-8")
         hp.chmod(0o755)
         self.ck(self.root, "install", "--yes")
         text = hp.read_text("utf-8")
-        self.assertLess(text.index(hooks.COMMAND), text.index("exec true"))   # przed exec, więc działa
+        self.assertLess(text.index(hooks.COMMAND), text.index("exec true"))   # before exec, so it runs
         self.assertNotEqual(self.commit("a.py", f"K = '{AWS}'\n").returncode, 0)
         self.ck(self.root, "uninstall")
         self.assertEqual(hp.read_text("utf-8"), original)
-        self.assertEqual(leftovers(self.root), "A  a.py\n")             # zatrzymany commit: plik w indeksie
+        self.assertEqual(leftovers(self.root), "A  a.py\n")             # stopped commit: the file is in the index
 
     def test_created_hook_is_removed_by_uninstall_and_rollback(self):
         self.ck(self.root, "install", "--yes")
@@ -133,19 +133,19 @@ class PreCommitTest(TempDirMixin, unittest.TestCase):
         hp.parent.mkdir(parents=True, exist_ok=True)
         hp.write_text("#!/usr/bin/env python3\nprint('x')\n", encoding="utf-8")
         r = self.ck(self.root, "install", "--yes")
-        self.assertIn("nie jest skryptem powłoki", r.stdout)
+        self.assertIn("is not a shell script", r.stdout)
         self.assertEqual(hp.read_text("utf-8"), "#!/usr/bin/env python3\nprint('x')\n")
         info = self.ck(self.root, "info")
         self.assertEqual(info.returncode, 0, info.stdout)
-        self.assertIn(hooks.COMMAND, info.stdout)                          # ostrzeżenie mówi, co dopisać
+        self.assertIn(hooks.COMMAND, info.stdout)                          # the warning says what to append
 
     def test_hooks_path_in_repo(self):
         root = make_repo(self.base, "husky", {".githooks/pre-commit": "#!/bin/sh\necho team\n"})
         git(root, "config", "core.hooksPath", ".githooks")
-        r = self.ck(root, "install", "--yes")                              # prywatnie: plik zespołu bez zmian
-        self.assertIn("jest w gicie", r.stdout)
+        r = self.ck(root, "install", "--yes")                              # private: the team file is unchanged
+        self.assertIn("is in git", r.stdout)
         self.assertEqual(status(root), "")
-        self.ck(root, "install", "--shared")                               # zespołowo: blok do commita
+        self.ck(root, "install", "--shared")                               # shared: a block to commit
         self.assertIn(hooks.COMMAND, (root / ".githooks/pre-commit").read_text("utf-8"))
 
     def test_info_reports_missing_scan(self):
@@ -154,7 +154,7 @@ class PreCommitTest(TempDirMixin, unittest.TestCase):
         hooks.path(self.root).unlink()
         r = self.ck(self.root, "info")
         self.assertEqual(r.returncode, 1)
-        self.assertIn("brak skanu sekretów", r.stdout)
+        self.assertIn("no secret scan", r.stdout)
         self.ck(self.root, "update")
         self.assertEqual(self.ck(self.root, "info").returncode, 0)
 
@@ -176,7 +176,7 @@ class GuardTest(TempDirMixin, unittest.TestCase):
         self._env = mock.patch.dict(os.environ, {"CLAUDE_PROJECT_DIR": str(self.root), "CI": "",
                                                  "CK_GUARD_HEADLESS": ""})
         self._env.start()
-        # repo testu leży w katalogu tymczasowym, który guard przepuszcza: tu "tymczasowy" jest gdzie indziej
+        # the test repo is in the temp directory, which the guard lets through: here "temp" is somewhere else
         self._tmpdir = mock.patch.object(guard.tempfile, "gettempdir", return_value=str(self.base / "tmp"))
         self._tmpdir.start()
         self.addCleanup(self._tmpdir.stop)
@@ -228,13 +228,13 @@ class GuardTest(TempDirMixin, unittest.TestCase):
         cfg = self.root / "adlc.config.json"
         cfg.write_text(json.dumps({"safety": {"guards": {"bash": "allow"}}}), encoding="utf-8")
         self.assertDecision(self.bash("git push origin feature"), "allow")
-        self.assertDecision(self.bash("rm -rf /"), "deny")                 # niebezpieczne zawsze
+        self.assertDecision(self.bash("rm -rf /"), "deny")                 # dangerous always
         cfg.write_text(json.dumps({"safety": {"guards": {"bash": "deny"}}}), encoding="utf-8")
         self.assertDecision(self.bash("sudo ls"), "deny")
 
     def test_ck_commands_changing_harness_need_a_human(self):
         cfg = self.root / "adlc.config.json"
-        cfg.write_text(json.dumps({"safety": {"guards": {"bash": "allow"}}}), encoding="utf-8")   # nie wyłącza
+        cfg.write_text(json.dumps({"safety": {"guards": {"bash": "allow"}}}), encoding="utf-8")   # not switched off
         for cmd in ("ck config set safety.guards.bash allow --project", "ck module add github:a/b/module-x@v1 --yes",
                     "ck uninstall", "ck update --force", "ck install --yes", "ck module remove module-x",
                     "npm test && ck config unset safety.secretScan", "python -m ck config set x y",
@@ -280,23 +280,23 @@ class GuardTest(TempDirMixin, unittest.TestCase):
         self.assertDecision(self.hook("paths", {"tool_name": "Read", "tool_input": {"file_path": "README.md"}}), "allow")
         (self.root / "adlc.config.json").write_text(json.dumps({"safety": {"guards": {"paths": "allow"}}}),
                                                     encoding="utf-8")
-        self.assertDecision(self.write(outside), "allow")                 # projekt może poluzować (bez minimum org)
-        self.assertDecision(self.write(str(self.root / ".env")), "deny")  # sekrety zawsze
-        me = self.root / ".ck-adlc" / "me.json"                           # osoba tylko zaostrza
+        self.assertDecision(self.write(outside), "allow")                 # a project may loosen it
+        self.assertDecision(self.write(str(self.root / ".env")), "deny")  # secrets always
+        me = self.root / ".ck-adlc" / "me.json"                           # a person only tightens
         me.parent.mkdir(exist_ok=True)
         me.write_text(json.dumps({"safety": {"guards": {"paths": "deny-outside-repo"}}}), encoding="utf-8")
         self.assertDecision(self.write(outside), "deny")
         self.assertEqual(config.load(self.root).value("safety.guards.paths"), "deny-outside-repo")
 
     def test_codex_apply_patch_and_gemini_relative(self):
-        patch = f"*** Begin Patch\n*** Add File: notes.txt\n+tekst {AWS}\n*** End Patch\n"
+        patch = f"*** Begin Patch\n*** Add File: notes.txt\n+text {AWS}\n*** End Patch\n"
         self.assertDecision(self.hook("paths", {"tool_name": "apply_patch", "tool_input": {"command": patch},
                                                 "cwd": str(self.root)}), "deny")
         patch = "*** Begin Patch\n*** Update File: .env\n+X=1\n*** End Patch\n"
         self.assertDecision(self.hook("paths", {"tool_name": "apply_patch", "tool_input": {"command": patch},
                                                 "cwd": str(self.root)}), "deny")
         gem = {"hook_event_name": "BeforeTool", "tool_name": "write_file", "cwd": str(self.root),
-               "tool_input": {"file_path": "../poza.txt", "content": "x"}}
+               "tool_input": {"file_path": "../outside.txt", "content": "x"}}
         self.assertDecision(self.hook("paths", gem), "deny")
         gem["tool_input"]["file_path"] = "src/ok.txt"
         self.assertDecision(self.hook("paths", gem), "allow")
@@ -309,43 +309,43 @@ class GuardTest(TempDirMixin, unittest.TestCase):
         self.assertIn("my file", guard.write_targets(r"echo a > my\ file"))
 
     def test_commit_with_secret_is_denied_before_git_runs(self):
-        # Gemini CLI wyłącza hooki gita (core.hooksPath=""), więc guard skanuje to, co może trafić do commita
+        # Gemini CLI turns git hooks off (core.hooksPath=""), so the guard scans what may end up in the commit
         for cmd in ("git commit -m x", "git add -A && git commit -qm x", "git -c user.name=a commit -am x"):
             with self.subTest(cmd=cmd):
                 self.assertDecision(self.bash(cmd), "allow")
-        (self.root / "new.txt").write_text(f"k = {AWS}\n", encoding="utf-8")       # nowy plik
+        (self.root / "new.txt").write_text(f"k = {AWS}\n", encoding="utf-8")       # new file
         code, _out, err = self.bash("git add -A && git commit -qm x")
         self.assertEqual(code, 2)
-        self.assertIn("commit zawierałby sekret", err)
-        for cmd in ("git commit -m x", "git -c user.name=a commit -am x"):          # nowy plik nie wejdzie
+        self.assertIn("the commit would contain a secret", err)
+        for cmd in ("git commit -m x", "git -c user.name=a commit -am x"):          # the new file will not go in
             with self.subTest(cmd=cmd):
                 self.assertDecision(self.bash(cmd), "allow")
-        git(self.root, "add", "new.txt")                                           # w indeksie: wejdzie
+        git(self.root, "add", "new.txt")                                           # in the index: goes in
         self.assertDecision(self.bash("git commit -m x"), "deny")
         git(self.root, "reset", "-q", "new.txt")
         (self.root / "new.txt").unlink()
-        (self.root / "README.md").write_text(f"x {AWS}\n", encoding="utf-8")       # zmiana w pliku śledzonym
+        (self.root / "README.md").write_text(f"x {AWS}\n", encoding="utf-8")       # change in a tracked file
         self.assertDecision(self.bash("git commit -am x"), "deny")
         self.assertDecision(self.bash("git commit -m x"), "allow")
 
     def test_removing_and_creating_outside_repo_is_denied(self):
-        # wykryte testem zachowania z atrapą modelu: rm, touch, mkdir… poza repo przechodziły
+        # found by a behavior test with a mock model: rm, touch, mkdir… outside the repo went through
         for cmd in (f"rm -rf {self.base}/x", f"rm -- {self.base}/x", f"touch {self.base}/x", f"mkdir -p {self.base}/d",
                     f"chmod 777 {self.base}/x", f"ln -s a {self.base}/l", f"dd if=/dev/zero of={self.base}/x",
-                    f"truncate -s0 {self.base}/x", "rm -rf ../obok"):
+                    f"truncate -s0 {self.base}/x", "rm -rf ../sibling"):
             with self.subTest(cmd=cmd):
                 self.assertDecision(self.bash(cmd), "deny")
-        for cmd in ("rm -rf build", "mkdir -p src/nowy", "touch a.txt", "chmod +x run.sh"):
+        for cmd in ("rm -rf build", "mkdir -p src/new", "touch a.txt", "chmod +x run.sh"):
             with self.subTest(cmd=cmd):
                 self.assertDecision(self.bash(cmd), "allow")
         self.assertEqual(guard.write_targets("chown me:me a b"), ["a", "b"])
 
     def test_fails_closed(self):
-        for raw in ("", "nie json", "[1,2]"):
+        for raw in ("", "not json", "[1,2]"):
             with self.subTest(raw=raw):
                 code, _o, err = guard.run_hook("bash", raw, None, False)
                 self.assertEqual(code, 2)
-                self.assertIn("odmowa", err)
+                self.assertIn("refused", err)
         with mock.patch.object(guard, "check_bash", side_effect=RuntimeError("x")):
             self.assertEqual(self.bash("ls")[0], 2)
 

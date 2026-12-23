@@ -7,7 +7,7 @@ Stan: odłożone. Bieżący plan dotyczy tylko rdzenia: [plan.md](plan.md). Ten 
 | Szkic | Jest |
 | --- | --- |
 | trzy warstwy, organizacja odłożona | cztery warstwy: rdzeń, organizacja (`extends`, ADR-0006), projekt, osoba |
-| `provides.config` ze schematem i `defaults.json` | schemat z wartościami domyślnymi w polu `default`; klucze w przestrzeni `<nazwa bez module->.*` (0.4.0, [modules.md](modules.md#ustawienia-modułu)) |
+| `provides.config` ze schematem i `defaults.json` | schemat z wartościami domyślnymi w polu `default`; klucze w przestrzeni `<nazwa bez module->.*` (0.4.0, [modules.md](modules.md#module-settings)) |
 | `adapter-claude` w rdzeniu, Codex i Gemini później | cztery adaptery w rdzeniu: Claude Code, Codex, Gemini CLI, Copilot (ADR-0007) |
 | `uv tool install` albo `pipx` | skrypt startowy `install.sh` / `install.ps1` (instaluje przez `uv`, także Pythona) |
 | ADR-004 `module-workflow` i typy | ADR-0004 to warstwy ustawień; ADR o pracy nad zadaniami jeszcze nie powstał |

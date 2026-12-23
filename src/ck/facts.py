@@ -1,11 +1,11 @@
-"""`ck init`: fakty o repo dla `/ck:init` i sekcja projektu w `AGENTS.md`.
+"""`ck init`: facts about the repo for `/ck:init` and the project section in `AGENTS.md`.
 
-Fakty są deterministyczne: tylko pliki i `git log`, bez sieci, bez modelu, niczego nie uruchamiają.
-Agent w `/ck:init` czyta je (`ck init --facts --json`), dokłada to, co widzi w kodzie, i proponuje sekcję
-projektu; po zgodzie człowieka zapisuje ją `ck init --section PLIK`. Sekcja leży między własnymi znacznikami,
-więc ponowne `/ck:init` pokazuje różnice, a `ck uninstall` jej nie rusza (to wiedza zespołu, nie harness).
+The facts are deterministic: only files and `git log`, no network, no model, nothing is run.
+The agent in `/ck:init` reads them (`ck init --facts --json`), adds what it sees in the code and proposes a project
+section; after the human's consent `ck init --section FILE` writes it. The section lies between its own markers,
+so a repeated `/ck:init` shows the differences, and `ck uninstall` leaves it alone (it is team knowledge, not harness).
 
-Wykrywanie komend przeniesione z `tf` (`core/factory/knowledge/project.py`, rejestr transferu).
+Command detection ported from `tf` (`core/factory/knowledge/project.py`, transfer register).
 """
 
 from __future__ import annotations
@@ -43,11 +43,11 @@ SKIP_DIRS = {"node_modules", "dist", "build", "out", "target", "vendor", "covera
 CONVENTIONAL = re.compile(r"^(feat|fix|docs|style|refactor|perf|test|tests|build|ci|chore|revert)(\([^)]*\))?!?: \S")
 
 
-# ---------------------------------------------------------------- komendy (z tf)
+# ---------------------------------------------------------------- commands (from tf)
 
 def _read(path: Path) -> str:
     try:
-        return path.read_text(encoding="utf-8-sig", errors="replace")      # -sig: package.json z BOM (Windows)
+        return path.read_text(encoding="utf-8-sig", errors="replace")      # -sig: package.json with a BOM (Windows)
     except OSError:
         return ""
 
@@ -73,7 +73,7 @@ def _node(root: Path) -> dict:
     run = {"npm": "npx", "pnpm": "pnpm exec", "yarn": "yarn", "bun": "bunx"}[pm]
     for f, tool in (("nx.json", "nx run-many -t {}"), ("turbo.json", "turbo run {}")):
         if (root / f).is_file():
-            # monorepo: zadania przez narzędzie monorepo, gdy package.json w korzeniu ich nie ma
+            # monorepo: tasks through the monorepo tool when package.json in the root does not have them
             for kind in ("test", "lint", "build"):
                 if not isinstance(scripts.get(kind), str):
                     out[kind] = f"{run} {tool.format(kind)}"
@@ -98,7 +98,7 @@ def _python(root: Path) -> dict:
         return {}
     known = pyproject + reqs
     def has(name: str) -> bool:
-        # cała nazwa pakietu (mypy-boto3-s3 to nie mypy); pytest-cov i inne wtyczki oznaczają pytest
+        # the whole package name (mypy-boto3-s3 is not mypy); pytest-cov and other plugins mean pytest
         tail = r"(?![\w])" if name == "pytest" else r"(?![\w-])"
         return re.search(rf"(?<![\w.-]){name}{tail}", known, re.I) is not None
     req = sorted(root.glob("requirements*.txt"))
@@ -109,7 +109,7 @@ def _python(root: Path) -> dict:
     if has("pytest") or (root / "pytest.ini").is_file():
         out["test"] = f"{run}pytest" if run else "python -m pytest"
     elif test_dir:
-        # samo `-m unittest` znajduje tylko pakiety: tests/ bez __init__.py nie uruchomi niczego
+        # plain `-m unittest` finds only packages: tests/ without __init__.py would run nothing
         cmd = "python -m unittest" if (root / test_dir / "__init__.py").is_file() \
             else f"python -m unittest discover -s {test_dir}"
         out["test"] = f"{run}{cmd}"
@@ -167,7 +167,7 @@ FAMILIES = (("Node", _node), ("Python", _python), ("Go", _go), ("Rust", _rust), 
             (".NET", _dotnet), ("Makefile", _make))
 
 
-# ---------------------------------------------------------------- fakty
+# ---------------------------------------------------------------- facts
 
 def _git(root: Path, *args: str) -> str:
     try:
@@ -182,9 +182,9 @@ def commit_style(root: Path, limit: int = 100) -> dict:
     subjects = [s for s in _git(root, "log", f"-n{limit}", "--no-merges", "--format=%s").splitlines() if s.strip()]
     conventional = sum(1 for s in subjects if CONVENTIONAL.match(s))
     return {"sampled": len(subjects), "conventional": conventional,
-            "style": "brak commitów" if not subjects else
+            "style": "no commits" if not subjects else
             "Conventional Commits" if conventional >= 0.8 * len(subjects) else
-            "częściowo Conventional Commits" if conventional >= 0.3 * len(subjects) else "dowolny",
+            "partly Conventional Commits" if conventional >= 0.3 * len(subjects) else "free-form",
             "examples": subjects[:5]}
 
 
@@ -205,7 +205,7 @@ def structure(root: Path) -> dict:
             "workspaces": workspaces}
 
 
-# Dokumenty domeny (R11): reguły biznesu, słownik, kontekst ograniczony. Specyfikacja zmiany odwołuje się do nich.
+# Domain documents (R11): business rules, glossary, bounded context. The change specification refers to them.
 DOMAIN_GLOBS = ("DOMAIN.md", "DOMENA.md", "CONTEXT.md", "GLOSSARY.md", "docs/domena*.md", "docs/domain*.md",
                 "docs/domena/**/*.md", "docs/domain/**/*.md", "docs/glossary*.md", "docs/slownik*.md",
                 "docs/słownik*.md", "docs/business-rules*.md", "docs/reguly*.md", "docs/reguły*.md")
@@ -224,7 +224,7 @@ def domain_docs(root: Path, patterns: tuple[str, ...] | list[str] = DOMAIN_GLOBS
 
 
 def detect(root: Path) -> tuple[list[str], dict]:
-    """Stos i komendy projektu (test, lint, typecheck, build) z plików, bez gita i bez uruchamiania."""
+    """Project stack and commands (test, lint, typecheck, build) from files, without git and without running any."""
     commands, families = {}, []
     for name, fn in FAMILIES:
         found = fn(root)
@@ -237,7 +237,7 @@ def detect(root: Path) -> tuple[list[str], dict]:
 
 
 def collect(root: Path) -> dict:
-    """Wszystko, co `ck init --facts` mówi o repo. Tylko odczyt."""
+    """Everything `ck init --facts` says about the repo. Read-only."""
     families, commands = detect(root)
     workflows = root / ".github" / "workflows"
     ci = sorted(p.relative_to(root).as_posix() for p in workflows.glob("*.y*ml")) if workflows.is_dir() else []
@@ -264,52 +264,52 @@ def collect(root: Path) -> dict:
 
 
 def render(f: dict) -> list[str]:
-    lines = ["Fakty o repo (ck init --facts; tylko pliki i git log, nic nie uruchomiono):",
-             f"  stos:        {', '.join(f['stack']) or 'nie rozpoznany'}"]
+    lines = ["Facts about the repo (ck init --facts; only files and git log, nothing was run):",
+             f"  stack:       {', '.join(f['stack']) or 'not recognized'}"]
     for kind in KINDS:
         c = f["commands"].get(kind)
         lines.append(f"  {kind + ':':<12} {c['command'] + '  (' + c['source'] + ')' if c else '—'}")
     s, c = f["structure"], f["commits"]
     lines += [f"  lockfile:    {', '.join(f['lockfiles']) or '—'}",
               f"  CI:          {', '.join(f['ci']) or '—'}",
-              f"  styl kodu:   {', '.join(f['styleConfigs']) or '—'}",
-              f"  dokumenty:   {', '.join(f['docs']) or '—'}",
-              f"  domena:      {', '.join(f.get('domain') or []) or '—'}",
-              f"  instrukcje:  {', '.join(f['instructions']) or '—'}",
-              f"  commity:     {c['style']} ({c['conventional']}/{c['sampled']})",
-              f"  struktura:   {s['trackedFiles']} plików; " + (", ".join(s["topDirs"]) or "—")
+              f"  code style:  {', '.join(f['styleConfigs']) or '—'}",
+              f"  documents:   {', '.join(f['docs']) or '—'}",
+              f"  domain:      {', '.join(f.get('domain') or []) or '—'}",
+              f"  instructions: {', '.join(f['instructions']) or '—'}",
+              f"  commits:     {c['style']} ({c['conventional']}/{c['sampled']})",
+              f"  structure:   {s['trackedFiles']} files; " + (", ".join(s["topDirs"]) or "—")
               + (f"; monorepo: {', '.join(s['workspaces'])}" if s["workspaces"] else ""),
-              "  sekcja projektu w AGENTS.md: " + ("jest" if f["projectSection"] is not None else "brak")]
+              "  project section in AGENTS.md: " + ("present" if f["projectSection"] is not None else "missing")]
     return lines
 
 
-# ---------------------------------------------------------------- sekcja projektu
+# ---------------------------------------------------------------- project section
 
 class SectionError(ValueError):
     pass
 
 
 def check_section(body: str) -> str:
-    """Treść sekcji gotowa do zapisu; błąd, gdy jest za długa, zawiera znaczniki albo sekret."""
+    """Section body ready to be written; an error when it is too long or contains markers or a secret."""
     body = body.replace("\r\n", "\n").strip("\n")
     if not body.strip():
-        raise SectionError("pusta sekcja")
+        raise SectionError("empty section")
     if any(m in body for m in (PROJECT_BEGIN, PROJECT_END, blocks.MD_BEGIN, blocks.MD_END)):
-        raise SectionError("sekcja nie może zawierać znaczników ck")
+        raise SectionError("the section must not contain ck markers")
     n = body.count("\n") + 1
     if n > SECTION_MAX_LINES:
-        raise SectionError(f"sekcja ma {n} linii, limit to {SECTION_MAX_LINES}: zostaw to, czego agent nie "
-                           "wyczyta z kodu, README ani konfiguracji")
+        raise SectionError(f"the section has {n} lines, the limit is {SECTION_MAX_LINES}: keep what the agent cannot "
+                           "read from the code, README or configuration")
     found = secrets.scan_text(SECTION_FILE, body)
     if found:
-        raise SectionError("sekcja zawiera prawdopodobny sekret: " + "; ".join(x.text() for x in found[:3]))
+        raise SectionError("the section contains a probable secret: " + "; ".join(x.text() for x in found[:3]))
     return body
 
 
 def section_change(root: Path, body: str) -> tuple[str, str, str]:
-    """(stara treść pliku, nowa treść, diff sekcji) dla zapisu `body` w AGENTS.md."""
+    """(old file content, new content, section diff) for writing `body` to AGENTS.md."""
     path = root / SECTION_FILE
-    t = read_text(path)                  # nie UTF-8: błąd z wyjaśnieniem, żeby nie zepsuć treści człowieka
+    t = read_text(path)                  # not UTF-8: a clear error, so the human's content is not damaged
     bom = "\ufeff" if t.bom else ""
     old = t.text
     eol = "\r\n" if "\r\n" in old else "\n"
@@ -317,5 +317,5 @@ def section_change(root: Path, body: str) -> tuple[str, str, str]:
     prev = blocks.body(old, PROJECT_BEGIN, PROJECT_END) or ""
     diff = "".join(difflib.unified_diff([ln + "\n" for ln in prev.strip("\r\n").splitlines()],
                                         [ln + "\n" for ln in check_section(body).splitlines()],
-                                        "sekcja projektu (było)", "sekcja projektu (będzie)"))
+                                        "project section (before)", "project section (after)"))
     return bom + old, bom + new, diff

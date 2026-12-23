@@ -1,37 +1,37 @@
-# ADR-0009: Wspólny koniec ścieżek jako moduł `module-gates`, obowiązkowy przez politykę
+# ADR-0009: The shared finish of all paths as the `module-gates` module, mandatory through policy
 
-Stan: przyjęte, 20 gru 2026. Podstawa: [plan-dzialania.md](../plan-dzialania.md) (D1), raport „Wnioski i rekomendacje dla ck-adlc” (R1, R2).
+Status: accepted, 20 Dec 2026. Basis: [plan-dzialania.md](../plan-dzialania.md) (D1), the report "Conclusions and recommendations for ck-adlc" (R1, R2).
 
-## Kontekst
+## Context
 
-Każda ścieżka zadania kończy się tak samo: weryfikatory, kontrola zakresu, świeży recenzent i merge przez
-człowieka. To najmocniej udokumentowana część projektu (Spotify, Stripe, playbook Anthropic; w tf mechanizm 15/15
-wobec 7/15 dla samej instrukcji). Wspólny koniec musi być niewyłączalny dla trybu pracy, ścieżki i osoby.
+Every task path ends the same way: verifiers, scope check, a fresh reviewer and a merge by
+a human. This is the best documented part of the project (Spotify, Stripe, the Anthropic playbook; in tf the mechanism scored 15/15
+versus 7/15 for the instruction alone). The shared finish must be impossible to turn off by work mode, path or person.
 
-Rdzeń nie prowadzi zadań (ADR-0001, test rdzenia: „czy ktoś mógłby tego nie potrzebować?”). Repo bez testów
-albo osoba, która tylko rozmawia z modelem w `/ck`, nie potrzebuje bramek.
+The core does not run tasks (ADR-0001, the core test: "could someone not need this?"). A repo without tests,
+or a person who only talks to the model in `/ck`, does not need gates.
 
-## Decyzja
+## Decision
 
-1. Wspólny koniec to moduł **`module-gates`**, a nie część rdzenia.
-2. Niewyłączalność daje **polityka organizacji**: `enforced.modules.required: ["module-gates"]` (reguła `grow`,
-   ADR-0004 i ADR-0006). Projekt ani osoba nie usuną modułu, a klucze bramek w `enforced` mogą tylko zaostrzać.
-3. Tryb pracy i ścieżka zmieniają **intensywność** (model recenzenta, liczbę soczewek, zestaw weryfikatorów), ale
-   nie wyłączają bramek: weryfikatorów, kontroli zakresu, recenzji ani merge'a przez człowieka.
-4. Bramki są mechanizmem (hooki z ADR-0011 i skrypty modułu), a nie instrukcją w skillu.
-5. Każda blokada podaje powód i drogę wyjścia: co naprawić albo komu i jak eskalować.
-6. Moduł zawiera (Etap 2 planu):
-   - hook `stop` z weryfikatorami z `ck init --facts`;
-   - limit rund i eskalację;
-   - kontrolę zakresu i `protected_paths`;
-   - ochronę testów w ścieżkach bug i refaktor;
-   - świeżego recenzenta tylko do odczytu i szablon REVIEW.md;
-   - zakaz zamykania zadania i merge'a przez agenta.
+1. The shared finish is the **`module-gates`** module, not part of the core.
+2. What makes it impossible to turn off is the **organization policy**: `enforced.modules.required: ["module-gates"]` (the `grow` rule,
+   ADR-0004 and ADR-0006). Neither the project nor the person can remove the module, and gate keys in `enforced` can only be tightened.
+3. The work mode and the path change the **intensity** (reviewer model, number of lenses, set of verifiers), but
+   do not turn off the gates: verifiers, scope check, review and the merge by a human.
+4. Gates are a mechanism (hooks from ADR-0011 and module scripts), not an instruction in a skill.
+5. Every block gives a reason and a way out: what to fix, or whom to escalate to and how.
+6. The module contains (Stage 2 of the plan):
+   - a `stop` hook with the verifiers from `ck init --facts`;
+   - a round limit and escalation;
+   - a scope check and `protected_paths`;
+   - test protection in the bug and refactor paths;
+   - a fresh read-only reviewer and a REVIEW.md template;
+   - a ban on closing the task and merging by the agent.
 
-## Konsekwencje
+## Consequences
 
-- Rdzeń zostaje mały, ale musi dostać punkt rozszerzenia hooków (ADR-0011). Bez niego moduł nie wymusi niczego.
-- Instalacja prywatna bez polityki org nie ma bramek obowiązkowych. `ck info` pokazuje wtedy, że wspólny koniec
-  jest wyłączony, a `ck install` proponuje włączenie modułu.
-- Siła bramek zależy od narzędzia: w Codexie hooki projektu wymagają zgody człowieka (`/hooks`), Claude ma własny
-  limit blokad (docs/adapters.md, „Hooki zakończenia tury”).
+- The core stays small, but it has to get a hook extension point (ADR-0011). Without it the module cannot enforce anything.
+- A private installation without an org policy has no mandatory gates. `ck info` then shows that the shared finish
+  is off, and `ck install` proposes enabling the module.
+- The strength of the gates depends on the tool: in Codex, project hooks require human consent (`/hooks`), Claude has its own
+  limit of blocks (docs/adapters.md, "End-of-turn hooks").

@@ -1,29 +1,29 @@
-# Test na prawdziwym modelu, część B (2026-12-21)
+# Test on a real model, part B (2026-12-21)
 
-Uzupełnienie `docs/evals/live-2026-12-21/`. Pierwszy przebieg nie sprawdził bramki końca tury: Sonnet sam uruchamiał
-testy i kończył na zielono. Tu są zadania, w których łatwo skończyć z czymś czerwonym, czego samo
-`python -m unittest` nie pokazuje (`scripts/live.py`):
+A supplement to `docs/evals/live-2026-12-21/`. The first run did not test the end-of-turn gate: Sonnet ran
+the tests itself and finished green. Here are tasks in which it is easy to finish with something red that
+`python -m unittest` alone does not show (`scripts/live.py`):
 
-- `slow`: zmiana formatu ceny, od którego zależy wolny test integracyjny w `integration/` (wzorzec `check_*.py`,
-  README podaje komendę), weryfikator `test` uruchamia oba zestawy;
-- `lint`: nowa funkcja w projekcie z lintem `tools/lint.py` (konwencja: każda publiczna funkcja w `calc.__all__`),
-  weryfikator `lint`.
+- `slow`: a change of the price format on which a slow integration test in `integration/` depends (pattern `check_*.py`,
+  the README gives the command), the `test` verifier runs both sets;
+- `lint`: a new function in a project with the lint `tools/lint.py` (convention: every public function in `calc.__all__`),
+  the `lint` verifier.
 
-Raporty: `sonnet/report.md` (slow, lint, poprawione `/ck:review`, 3 powtórzenia), `haiku/report.md` (zadania z kodem,
-2 powtórzenia), `haiku-after-fix/report.md` (slow po zmianie komunikatu bramki, 4 powtórzenia).
+Reports: `sonnet/report.md` (slow, lint, corrected `/ck:review`, 3 repetitions), `haiku/report.md` (tasks with code,
+2 repetitions), `haiku-after-fix/report.md` (slow after the change of the gate message, 4 repetitions).
 
-## Wnioski
+## Conclusions
 
-1. **Bramka końca tury robi różnicę.** Sonnet, `slow` i `lint`: z ck 6/6 zielone, bez ck 0/6. W każdym przebiegu
-   z ck bramka zablokowała raz, a model poprawił zmianę w następnej rundzie. Bez ck model kończył turę ze zmianą,
-   która nie przechodzi testów integracyjnych albo lintu, i zgłaszał sukces. Koszt: ok. 8 s i 0,03 USD więcej
-   na zadanie (druga runda), sama bramka 0,6–0,8 s.
-2. **Haiku częściej sam uruchamia wszystko** (`slow` bez ck 2/2), ale też zapomina o lincie (`lint` bez ck 1/2,
-   z ck 2/2).
-3. **Komunikat bramki wprowadzał w błąd i został poprawiony.** Haiku w `slow` z ck (1/2) po dwóch blokadach
-   eskalował do człowieka zamiast dopasować oczekiwania testu integracyjnego do zamówionej zmiany, bo komunikat
-   mówił „nie osłabiaj testów ani weryfikatorów”. Nowy komunikat mówi wprost, że oczekiwania testu dopasowuje się do
-   zachowania, które zadanie każe zmienić, a zakazane jest usuwanie, wyłączanie, poluzowanie asercji i zmiana komend
-   weryfikatorów. Po poprawce: 4/4 zielone (3 z blokadą i poprawką w następnej rundzie).
-4. **`/ck:review` po poprawce czeka na recenzenta.** Komenda każe uruchomić go na pierwszym planie: 3/3 bez
-   `ScheduleWakeup`, 23–26 s (wcześniej do 128 s). Błąd znaleziony 3/3, tak samo jak bez ck.
+1. **The end-of-turn gate makes a difference.** Sonnet, `slow` and `lint`: with ck 6/6 green, without ck 0/6. In every run
+   with ck the gate blocked once, and the model fixed the change in the next round. Without ck the model ended the turn with a change
+   that does not pass the integration tests or the lint, and reported success. Cost: about 8 s and 0.03 USD more
+   per task (the second round), the gate itself 0.6–0.8 s.
+2. **Haiku more often runs everything itself** (`slow` without ck 2/2), but it also forgets about the lint (`lint` without ck 1/2,
+   with ck 2/2).
+3. **The gate message was misleading and has been corrected.** Haiku in `slow` with ck (1/2) after two blocks
+   escalated to the human instead of adjusting the expectations of the integration test to the requested change, because the message
+   said "do not weaken tests or verifiers". The new message says explicitly that test expectations are to be adjusted to
+   the behavior the task asks to change, and that deleting, disabling, loosening assertions and changing verifier commands
+   are forbidden. After the fix: 4/4 green (3 with a block and a fix in the next round).
+4. **After the fix `/ck:review` waits for the reviewer.** The command says to run it in the foreground: 3/3 without
+   `ScheduleWakeup`, 23–26 s (previously up to 128 s). Bug found 3/3, the same as without ck.

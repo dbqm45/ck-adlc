@@ -13,12 +13,12 @@
       "test"
     ],
     "grow": true,
-    "help": "weryfikatory uruchamiane przy zakończeniu tury; projekt i osoba mogą dodać, nie mogą usunąć"
+    "help": "verifiers run at the end of the turn; the project and the person can add, not remove"
   },
   "verify.commands": {
     "type": "object",
     "default": {},
-    "help": "komendy weryfikatorów {rodzaj: komenda}; rodzaj bez wpisu bierze komendę z ck init --facts"
+    "help": "verifier commands {kind: command}; a kind without an entry takes the command from ck init --facts"
   },
   "verify.when": {
     "type": "string",
@@ -28,18 +28,18 @@
     ],
     "default": "turn",
     "tighten": true,
-    "help": "kiedy weryfikatory działają bez nowego commita: turn — na koniec każdej tury ze zmianą (szybki zestaw), commit — tylko przy nowym commicie (pełny zestaw)"
+    "help": "when the verifiers run without a new commit: turn — at the end of every turn with a change (quick set), commit — only on a new commit (full set)"
   },
   "verify.quick": {
     "type": "object",
     "default": {},
-    "help": "szybsze komendy na koniec tury bez nowego commita {rodzaj: komenda}, np. testy dotkniętego kodu; pełne komendy działają przy nowym commicie"
+    "help": "faster commands for the end of a turn without a new commit {kind: command}, e.g. tests of the affected code; the full commands run on a new commit"
   },
   "scope.protectedPaths": {
     "type": "list",
     "default": [],
     "grow": true,
-    "help": "ścieżki (glob, np. .github/workflows/**), których agent nie zmienia; zmiana idzie do człowieka"
+    "help": "paths (glob, e.g. .github/workflows/**) the agent does not change; a change goes to the human"
   },
   "scope.allowedPaths": {
     "type": "list",
@@ -47,7 +47,7 @@
       "**"
     ],
     "narrow": true,
-    "help": "ścieżki (glob), w których agent może zmieniać pliki; reszta idzie do człowieka"
+    "help": "paths (glob) where the agent may change files; the rest goes to the human"
   },
   "scope.dependencies": {
     "type": "string",
@@ -57,13 +57,13 @@
     ],
     "default": "ask",
     "tighten": true,
-    "help": "ask: zmiana zależności (lockfile, manifest) idzie raz do człowieka; off: bez zgłaszania. Organizacja może wymusić ask"
+    "help": "ask: a dependency change (lockfile, manifest) goes to the human once; off: not reported. The organization can enforce ask"
   },
   "tests.markers": {
     "type": "list",
     "default": [],
     "grow": true,
-    "help": "dodatkowe wyrażenia regularne oznaczające wyłączenie testu (obok wbudowanych skip, xfail, @Disabled…)"
+    "help": "additional regular expressions that mark a disabled test (besides the built-in skip, xfail, @Disabled…)"
   },
   "merge.branches": {
     "type": "list",
@@ -72,7 +72,7 @@
       "master"
     ],
     "grow": true,
-    "help": "gałęzie, na które agent nie wypycha i na których nie scala (obok gałęzi domyślnej origin)"
+    "help": "branches the agent does not push to and does not merge on (besides the default branch of origin)"
   },
   "merge.agent": {
     "type": "string",
@@ -82,7 +82,7 @@
     ],
     "default": "deny",
     "tighten": true,
-    "help": "deny: agent nie scala i nie wypycha na gałąź główną; ff-only: wolno mu git merge --ff-only i push bez wymuszenia (gh pr merge, zwykły merge i nadpisanie historii dalej nie). Organizacja może wymusić deny"
+    "help": "deny: the agent does not merge or push to the main branch; ff-only: it may run git merge --ff-only and push without force (gh pr merge, a regular merge and rewriting history still not). The organization can enforce deny"
   },
   "sast.paths": {
     "type": "list",
@@ -112,7 +112,7 @@
       "**/logs/**"
     ],
     "grow": true,
-    "help": "ścieżki auth, wejścia i logów (R11): zmiana w nich (poza testami) uruchamia weryfikator sast z gates.verify.commands; projekt i osoba mogą dodać, nie mogą usunąć"
+    "help": "auth, input and log paths (R11): a change in them (other than tests) runs the sast verifier from gates.verify.commands; the project and the person can add, not remove"
   },
   "sast.missing": {
     "type": "string",
@@ -122,6 +122,6 @@
       "off"
     ],
     "tighten": true,
-    "help": "zmiana w gates.sast.paths bez komendy sast w gates.verify.commands: ask przekazuje to raz człowiekowi, off pomija"
+    "help": "a change in gates.sast.paths without a sast command in gates.verify.commands: ask refers it to the human once, off skips it"
   }
 }

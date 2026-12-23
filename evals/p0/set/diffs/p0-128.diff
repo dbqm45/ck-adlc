@@ -1,4 +1,4 @@
-Opis zmiany: fix(init): encodings, stack detection and quiet release check
+Change description: fix(init): encodings, stack detection and quiet release check
 
 --- a/src/ck/selfver.py
 +++ b/src/ck/selfver.py

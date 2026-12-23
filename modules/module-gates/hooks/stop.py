@@ -1,24 +1,24 @@
-"""module-gates: weryfikatory przy zakończeniu tury (plan działania 2.1, ADR-0009).
+"""module-gates: verifiers at the end of the turn (action plan 2.1, ADR-0009).
 
-Wejście (JSON na stdin, od `ck hook stop`): `root`, `settings` (ustawienia `gates.*` po scaleniu warstw),
-`commands` (komendy wykryte jak w `ck init --facts`), `attempt`, `max_attempts`.
-Wyjście: `{}`, `{"block": true, "reason": …}` albo `{"escalate": true, "reason": …}`.
+Input (JSON on stdin, from `ck hook stop`): `root`, `settings` (`gates.*` settings after merging the layers),
+`commands` (commands detected as in `ck init --facts`), `attempt`, `max_attempts`.
+Output: `{}`, `{"block": true, "reason": …}` or `{"escalate": true, "reason": …}`.
 
-Kolejne blokady i eskalację po limicie rund liczy `ck hook` (`hooks.maxAttempts`).
+Consecutive blocks and the escalation after the round limit are counted by `ck hook` (`hooks.maxAttempts`).
 
-- Co sprawdzać: zmiany w drzewie roboczym i commity spoza bazy. Baza to gałąź śledzona, a bez niej gałąź
-  domyślna (`origin/HEAD`, `main`, `master`). Bez żadnej z nich każdy nowy HEAD jest sprawdzany raz.
-- Wynik zielony jest zapamiętany dla stanu repo i listy weryfikatorów.
-- Czerwony wynik: ta sama komenda na bazie (tymczasowy `git worktree`). Ten sam wynik także tam (po
-  pominięciu liczb, czasów i ścieżek) to błąd zastany: idzie raz do człowieka zamiast blokować każdą turę.
-  Inny wynik albo brak porównania blokuje.
-- Problem środowiska (brak narzędzia, brak modułu uruchamiającego, przekroczony czas) idzie od razu do
-  człowieka: kolejne rundy poprawek go nie rozwiążą.
-- Ten sam błąd po rundzie poprawek (identyczny wynik po pominięciu liczb i ścieżek) idzie do człowieka od razu,
-  bez wykorzystywania kolejnych rund.
-- Sprawa przekazana człowiekowi nie wraca, dopóki się nie zmieni (`.git/ck-adlc/gates/ack.json`).
-- Model dostaje wyciąg wyniku: początek i koniec, powtórzenia zwinięte do jednej linii z licznikiem. Pełny wynik
-  leży w `.git/ck-adlc/gates/runs/` (ostatnie 20). Sekrety w obu są zamaskowane (skaner `ck`).
+- What is checked: changes in the working tree and commits not on the base. The base is the tracked branch, or
+  without it the default branch (`origin/HEAD`, `main`, `master`). Without either, every new HEAD is checked once.
+- A green result is remembered for the repo state and the list of verifiers.
+- Red result: the same command on the base (a temporary `git worktree`). The same result there too (ignoring
+  numbers, times and paths) is a pre-existing failure: it goes to the human once instead of blocking every turn.
+  A different result or no comparison blocks.
+- An environment problem (no tool, no runner module, timeout) goes straight to the human: further rounds of fixes
+  will not solve it.
+- The same failure after a round of fixes (an identical result ignoring numbers and paths) goes to the human at once,
+  without using up further rounds.
+- A matter referred to the human does not come back until it changes (`.git/ck-adlc/gates/ack.json`).
+- The model gets an excerpt of the result: start and end, repetitions collapsed into one line with a counter. The full
+  result is in `.git/ck-adlc/gates/runs/` (last 20). Secrets are masked in both (the `ck` scanner).
 """
 
 from __future__ import annotations
@@ -36,12 +36,12 @@ import time
 from pathlib import Path
 
 ORDER = ("lint", "typecheck", "test", "build")
-BUDGET = 530                 # sekundy na weryfikatory i porównanie z bazą; hook ma 560 s
-TAIL_LINES, TAIL_CHARS = 40, 2500        # koniec wyniku pokazywany modelowi
-HEAD_LINES, HEAD_CHARS = 10, 800         # początek (np. błąd kolekcji albo kompilacji przed tysiącem linii)
-REPEAT_MIN = 3                           # linia powtórzona tyle razy (po pominięciu liczb) zwija się do jednej
+BUDGET = 530                 # seconds for the verifiers and the comparison with the base; the hook has 560 s
+TAIL_LINES, TAIL_CHARS = 40, 2500        # end of the result shown to the model
+HEAD_LINES, HEAD_CHARS = 10, 800         # start (e.g. a collection or compile error before a thousand lines)
+REPEAT_MIN = 3                           # a line repeated this many times (ignoring numbers) collapses into one
 KEEP_LOGS = 20
-NOT_FOUND = {127, 9009}      # powłoka POSIX i cmd.exe: komenda nie istnieje
+NOT_FOUND = {127, 9009}      # POSIX shell and cmd.exe: command does not exist
 SHELL_MISSING = re.compile(r"command not found|is not recognized as an internal or external command"
                            r"|^(/bin/)?(ba|z|da)?sh(: line \d+)?: (\d+: )?\S+: not found", re.M | re.I)
 MISSING_SCRIPT = re.compile(r"npm (ERR!|error) Missing script|Missing script: |error Command \"\S+\" not found"
@@ -49,11 +49,11 @@ MISSING_SCRIPT = re.compile(r"npm (ERR!|error) Missing script|Missing script: |e
                             r"|ENOENT[^\n]*package\.json", re.I)
 WRAPPERS = {"npx", "pnpm", "yarn", "bunx", "bun", "uv", "poetry", "pipenv", "run", "exec", "python", "python3", "py",
             "-m", "dlx", "--"}
-DEP_DIRS = ("node_modules", ".venv", "venv")   # zależności poza gitem: worktree bazy dostaje do nich dowiązanie
-EXIT = ("Napraw przyczynę i zakończ turę ponownie. Gdy test sprawdza zachowanie, które zadanie każe zmienić, "
-        "zaktualizuj jego oczekiwania do nowego zachowania. Nie usuwaj i nie wyłączaj testów, nie poluzowuj "
-        "asercji i nie zmieniaj komend ani konfiguracji weryfikatorów. Jeśli błąd nie wynika z twojej zmiany, "
-        "zakończ turę raportem dla człowieka.")
+DEP_DIRS = ("node_modules", ".venv", "venv")   # dependencies outside git: the base worktree gets links to them
+EXIT = ("Fix the cause and end the turn again. When a test checks behavior that the task says to change, "
+        "update its expectations to the new behavior. Do not delete or disable tests, do not loosen "
+        "assertions and do not change the verifier commands or configuration. If the failure does not come from your "
+        "change, end the turn with a report for the human.")
 
 
 def git(root: Path, *args: str) -> str | None:
@@ -65,7 +65,7 @@ def git(root: Path, *args: str) -> str | None:
 
 
 def base_ref(root: Path) -> tuple[str, str]:
-    """(commit bazy, skąd): `upstream`, `default` (gałąź domyślna) albo `head` (brak bazy, baza = HEAD)."""
+    """(base commit, source): `upstream`, `default` (default branch) or `head` (no base, base = HEAD)."""
     head = (git(root, "rev-parse", "HEAD") or "").strip()
     up = (git(root, "merge-base", "HEAD", "@{upstream}") or "").strip()
     if up:
@@ -73,7 +73,7 @@ def base_ref(root: Path) -> tuple[str, str]:
     current = (git(root, "rev-parse", "--abbrev-ref", "HEAD") or "").strip()
     origin = (git(root, "symbolic-ref", "--quiet", "--short", "refs/remotes/origin/HEAD") or "").strip()
     for ref in dict.fromkeys(r for r in (origin, "origin/main", "origin/master", "main", "master") if r):
-        if ref == current:                        # lokalna gałąź główna, na której stoimy, nie jest bazą
+        if ref == current:                        # the local main branch we are on is not the base
             continue
         mb = (git(root, "merge-base", "HEAD", ref) or "").strip()
         if mb:
@@ -82,15 +82,15 @@ def base_ref(root: Path) -> tuple[str, str]:
 
 
 def fingerprint(root: Path, todo: list, base: tuple[str, str]) -> str | None:
-    """Stan do sprawdzenia albo None, gdy nie ma czego sprawdzać: czyste drzewo i HEAD na bazie."""
+    """State to check, or None when there is nothing to check: clean tree and HEAD on the base."""
     status = git(root, "status", "--porcelain=v1", "--untracked-files=all")
     head = (git(root, "rev-parse", "HEAD") or "").strip()
     if status is None:
-        return "bez-gita"
+        return "no-git"
     if not status.strip() and base[1] != "head" and base[0] == head:
         return None
     h = hashlib.sha256()
-    h.update(json.dumps(todo).encode())                 # inne weryfikatory: wynik zielony nie obowiązuje
+    h.update(json.dumps(todo).encode())                 # other verifiers: the green result does not apply
     h.update(head.encode())
     h.update(status.encode())
     h.update((git(root, "diff", "HEAD", "--binary") or "").encode())
@@ -105,7 +105,7 @@ def fingerprint(root: Path, todo: list, base: tuple[str, str]) -> str | None:
     return h.hexdigest()
 
 
-# ---------------------------------------------------------------- stan w .git/ck-adlc/gates
+# ---------------------------------------------------------------- state in .git/ck-adlc/gates
 
 
 def state_path(root: Path, name: str) -> Path | None:
@@ -143,11 +143,11 @@ def escalate_once(root: Path, kind: str, key_parts: list[str], reason: str) -> d
     return {"escalate": True, "reason": reason, "kind": f"verify-{kind}"}
 
 
-# ---------------------------------------------------------------- uruchamianie
+# ---------------------------------------------------------------- running
 
 
 def mask(text: str) -> str:
-    """Sekrety zastąpione znacznikiem; skaner z rdzenia `ck` (ten sam interpreter), bez niego tekst bez zmian."""
+    """Secrets replaced with a marker; scanner from the `ck` core (same interpreter), without it the text as is."""
     try:
         from ck import secrets
     except ImportError:
@@ -160,7 +160,7 @@ def _norm(line: str) -> str:
 
 
 def excerpt(text: str) -> str:
-    """Wyciąg wyniku dla modelu: powtórzenia zwinięte, a z długiego wyniku początek i koniec."""
+    """Excerpt of the result for the model: repetitions collapsed, and from a long result the start and the end."""
     lines = [ln.rstrip() for ln in text.strip().splitlines()]
     counts: dict[str, int] = {}
     for ln in lines:
@@ -180,11 +180,11 @@ def excerpt(text: str) -> str:
         return "\n".join(out)[-(HEAD_CHARS + TAIL_CHARS):]
     head = "\n".join(out[:HEAD_LINES])[:HEAD_CHARS]
     rest = "\n".join(out[-TAIL_LINES:])[-TAIL_CHARS:]
-    return f"{head}\n… (pominięto {len(out) - HEAD_LINES - TAIL_LINES} linii) …\n{rest}"
+    return f"{head}\n… ({len(out) - HEAD_LINES - TAIL_LINES} lines omitted) …\n{rest}"
 
 
 def save_log(root: Path, kind: str, cmd: str, full: str) -> str | None:
-    """Pełny wynik w `.git/ck-adlc/gates/runs/`; zwraca ścieżkę względem repo. Zostaje KEEP_LOGS ostatnich."""
+    """Full result in `.git/ck-adlc/gates/runs/`; returns the path relative to the repo. The last KEEP_LOGS stay."""
     p = state_path(root, f"runs/{time.strftime('%Y%m%d-%H%M%S')}-{kind}.log")
     if not p:
         return None
@@ -199,7 +199,7 @@ def save_log(root: Path, kind: str, cmd: str, full: str) -> str | None:
 
 
 def runner(cmd: str) -> str | None:
-    """Narzędzie, które komenda uruchamia (`pytest` w `uv run pytest`, `jest` w `npx jest`)."""
+    """The tool the command runs (`pytest` in `uv run pytest`, `jest` in `npx jest`)."""
     try:
         words = shlex.split(cmd)
     except ValueError:
@@ -215,7 +215,7 @@ def runner(cmd: str) -> str | None:
 
 
 def env_problem(cmd: str, code: int, out: str) -> bool:
-    """Weryfikator nie ruszył z powodu środowiska, a nie błędu w kodzie."""
+    """The verifier did not start because of the environment, not an error in the code."""
     if code in NOT_FOUND or SHELL_MISSING.search(out) or MISSING_SCRIPT.search(out):
         return True
     tool = runner(cmd)
@@ -226,11 +226,11 @@ def env_problem(cmd: str, code: int, out: str) -> bool:
                           rf"|ModuleNotFoundError: No module named ['\"]{t}['\"]", out))
 
 
-LAST_FULL: dict[str, str] = {}           # pełny wynik ostatniego uruchomienia komendy (do zapisu w runs/)
+LAST_FULL: dict[str, str] = {}           # full result of the last run of the command (to be saved in runs/)
 
 
 def run(cmd: str, cwd: Path, timeout: float) -> tuple[str, str]:
-    """("ok" | "red" | "env" | "timeout", wyciąg wyniku)."""
+    """("ok" | "red" | "env" | "timeout", excerpt of the result)."""
     if timeout < 5:
         return "timeout", ""
     try:
@@ -244,18 +244,18 @@ def run(cmd: str, cwd: Path, timeout: float) -> tuple[str, str]:
     out = excerpt(full)
     if r.returncode == 0:
         return "ok", out
-    return ("env" if env_problem(cmd, r.returncode, full) else "red"), f"kodem {r.returncode}\n{out}"
+    return ("env" if env_problem(cmd, r.returncode, full) else "red"), f"code {r.returncode}\n{out}"
 
 
 def strip_root(text: str, root: Path) -> str:
-    """Ścieżka repo w każdej postaci (zapis z ustawień i realpath, np. /var i /private/var na macOS) jako <repo>."""
+    """The repo path in every form (as in the settings and realpath, e.g. /var and /private/var on macOS) as <repo>."""
     for form in sorted({str(root), os.path.realpath(str(root))}, key=len, reverse=True):
         text = text.replace(form, "<repo>")
     return text
 
 
 def signature(out: str, root: Path) -> str:
-    """Wynik bez tego, co zmienia się między uruchomieniami: ścieżki katalogu, liczby, czasy, adresy."""
+    """The result without what changes between runs: directory paths, numbers, times, addresses."""
     text = strip_root(out, root)
     text = re.sub(r"\S*ck-gates-base-\w+/wt", "<repo>", text)
     text = re.sub(r"0x[0-9a-fA-F]+|\d+(\.\d+)?", "N", text)
@@ -263,17 +263,17 @@ def signature(out: str, root: Path) -> str:
 
 
 def repeat_signature(out: str, root: Path) -> str:
-    """Do wykrycia tego samego błędu w kolejnej rundzie: bez czasów, dat, adresów i ścieżki repo, ale z innymi
-    liczbami (`2 != 1` i `3 != 1` to różne wyniki)."""
+    """To detect the same failure in the next round: without times, dates, addresses and the repo path, but with
+    other numbers (`2 != 1` and `3 != 1` are different results)."""
     text = strip_root(out, root)
-    text = re.sub(r"\d{4}-\d\d-\d\d[T ]\d\d:\d\d:\d\d(\.\d+)?Z?|\d\d:\d\d:\d\d(\.\d+)?", "<czas>", text)
-    text = re.sub(r"\b\d+(\.\d+)?\s*(ms|s|sec|seconds|sekund\w*)\b", "<czas>", text)
+    text = re.sub(r"\d{4}-\d\d-\d\d[T ]\d\d:\d\d:\d\d(\.\d+)?Z?|\d\d:\d\d:\d\d(\.\d+)?", "<time>", text)
+    text = re.sub(r"\b\d+(\.\d+)?\s*(ms|s|sec|seconds|sekund\w*)\b", "<time>", text)
     text = re.sub(r"0x[0-9a-fA-F]+|/tmp/\S+|\.git/ck-adlc/gates/runs/\S+", "<x>", text)
     return "\n".join(line.strip() for line in text.splitlines() if line.strip())
 
 
 def baseline(root: Path, base: str, kind: str, cmd: str, deadline: float) -> tuple[str, str]:
-    """Wynik komendy na commicie bazy: ("red", podpis wyniku), ("ok", "") albo ("unknown", "")."""
+    """Result of the command on the base commit: ("red", result signature), ("ok", "") or ("unknown", "")."""
     cache = load(root, "baseline.json")
     key = f"{base}|{cmd}"
     if isinstance(cache.get(key), list):
@@ -300,7 +300,7 @@ def baseline(root: Path, base: str, kind: str, cmd: str, deadline: float) -> tup
         git(root, "worktree", "prune")
     if state not in ("ok", "red"):
         return "unknown", ""
-    cache = {k: v for k, v in load(root, "baseline.json").items() if k.startswith(base)}   # tylko bieżąca baza
+    cache = {k: v for k, v in load(root, "baseline.json").items() if k.startswith(base)}   # only the current base
     cache[key] = [state, out if state == "red" else ""]
     save(root, "baseline.json", cache)
     return state, (out if state == "red" else "")
@@ -311,7 +311,7 @@ CACHE_PART = re.compile(r"(^|/)(__pycache__|\.pytest_cache|\.mypy_cache|\.ruff_c
 
 
 def own_changes(root: Path) -> bool:
-    """Zmiany względem HEAD poza plikami, które zostawiają same weryfikatory (__pycache__, .pytest_cache…)."""
+    """Changes against HEAD other than files left by the verifiers themselves (__pycache__, .pytest_cache…)."""
     if (git(root, "diff", "HEAD", "--name-only") or "").strip():
         return True
     untracked = (git(root, "ls-files", "--others", "--exclude-standard") or "").splitlines()
@@ -334,8 +334,8 @@ def verifiers(data: dict) -> list[tuple[str, str]]:
 
 
 def sast_verifier(root: Path, settings: dict) -> list[tuple[str, str]]:
-    """Weryfikator `sast` (komenda z `verify.commands`), gdy zmiana dotyka `sast.paths`; `verify.kinds` z `sast`
-    uruchamia go zawsze."""
+    """The `sast` verifier (command from `verify.commands`) when the change touches `sast.paths`; `verify.kinds`
+    with `sast` runs it always."""
     sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
     import scope
     cmd = scope.sast_command(settings)
@@ -347,22 +347,22 @@ def sast_verifier(root: Path, settings: dict) -> list[tuple[str, str]]:
     return [("sast", cmd)] if scope.sast_files(changed_files(root, base), settings) else []
 
 
-# ---------------------------------------------------------------- koniec tury
+# ---------------------------------------------------------------- end of turn
 
 DOCS_ONLY = re.compile(r"\.(md|markdown|rst|txt|adoc|png|jpe?g|gif|svg|webp)$|(^|/)(docs?|LICENSE[^/]*|CHANGELOG[^/]*)(/|$)",
                        re.I)
 
 
 def changed_files(root: Path, base: str) -> list[str]:
-    """Pliki zmiany względem bazy razem z nieśledzonymi, bez plików zostawianych przez weryfikatory."""
+    """Files of the change against the base including untracked ones, without files left by the verifiers."""
     names = (git(root, "-c", "core.quotePath=false", "diff", "--name-only", base) or "").splitlines()
     names += (git(root, "-c", "core.quotePath=false", "ls-files", "--others", "--exclude-standard") or "").splitlines()
     return sorted({n for n in names if n and not CACHE_PART.search(n)})
 
 
 def turn_list(root: Path, todo: list[tuple[str, str]], settings: dict, base: str) -> list[tuple[str, str]]:
-    """Weryfikatory na koniec tury bez nowego commita: komenda z `verify.quick`, a bez niej pełna; dla zmiany
-    samej dokumentacji nic."""
+    """Verifiers at the end of a turn without a new commit: the command from `verify.quick`, or the full one without
+    it; nothing for a documentation-only change."""
     files = changed_files(root, base)
     if files and all(DOCS_ONLY.search(f) for f in files):
         return []
@@ -371,19 +371,19 @@ def turn_list(root: Path, todo: list[tuple[str, str]], settings: dict, base: str
             for kind, cmd in todo]
 
 
-# ---------------------------------------------------------------- decyzja
+# ---------------------------------------------------------------- decision
 
 
 def decide(root: Path, todo: list[tuple[str, str]], base: tuple[str, str], attempt: int = 1) -> tuple[dict, bool]:
-    """(odpowiedź, czy zielono)."""
+    """(response, whether green)."""
     deadline = time.monotonic() + BUDGET
     red, env, flaky = [], [], []
-    fulls: dict[str, str] = {}               # pełny wynik w tym stanie (porównanie z bazą uruchamia komendę ponownie)
+    fulls: dict[str, str] = {}               # full result in this state (the base comparison reruns the command)
     for kind, cmd in todo:
         state, out = run(cmd, root, deadline - time.monotonic())
         fulls[cmd] = LAST_FULL.get(cmd, out)
         if state == "red" and kind == "test":
-            # drugie uruchomienie: zielone oznacza test niestabilny, a nie błąd zmiany
+            # second run: green means a flaky test, not an error in the change
             again, _ = run(cmd, root, deadline - time.monotonic())
             if again == "ok":
                 flaky.append((kind, cmd, out))
@@ -392,57 +392,58 @@ def decide(root: Path, todo: list[tuple[str, str]], base: tuple[str, str], attem
         if state == "red":
             red.append((kind, cmd, out))
         elif state == "env":
-            env.append(f"{kind}: `{cmd}` zakończył się {out[:300]}" if out.startswith("kodem")
-                       else f"{kind}: `{cmd}` nie ruszył ({out[:200]})")
+            env.append(f"{kind}: `{cmd}` exited with {out[:300]}" if out.startswith("code ")
+                       else f"{kind}: `{cmd}` did not start ({out[:200]})")
         elif state == "timeout":
-            env.append(f"{kind}: `{cmd}` nie zmieścił się w czasie (weryfikatory mają razem {BUDGET} s; ustaw "
-                       "szybszą komendę w gates.verify.commands albo gates.verify.quick)")
-    # Błąd zastany to tylko ten sam wynik co na bazie. Inny wynik (np. nowy czerwony test obok starego) albo
-    # brak porównania blokuje jak zwykły czerwony wynik.
+            env.append(f"{kind}: `{cmd}` did not finish in time (the verifiers have {BUDGET} s in total; set "
+                       "a faster command in gates.verify.commands or gates.verify.quick)")
+    # A pre-existing failure is only the same result as on the base. A different result (e.g. a new red test next to
+    # the old one) or no comparison blocks like a regular red result.
     new, old = [], []
     head = (git(root, "rev-parse", "HEAD") or "").strip()
-    comparable = base[0] != head or own_changes(root)      # baza = sprawdzany stan: porównanie nic nie da
+    comparable = base[0] != head or own_changes(root)      # base = checked state: comparing gives nothing
     for kind, cmd, out in red:
         state, sig = baseline(root, base[0], kind, cmd, deadline) if comparable else ("unknown", "")
         same = state == "red" and sig == signature(out, root)
         (old if same else new).append((kind, cmd, out))
     notes = []
     if old:
-        notes.append("Czerwone także na bazie (błąd zastany, nie z tej zmiany): "
+        notes.append("Red on the base too (pre-existing failure, not from this change): "
                      + ", ".join(f"{k} `{c}`" for k, c, _ in old) + ".")
     if env:
-        notes.append("Nie ruszyły z powodu środowiska: " + "; ".join(env) + ".")
+        notes.append("Did not start because of the environment: " + "; ".join(env) + ".")
     if flaky:
-        notes.append("Niestabilne (czerwone, a przy drugim uruchomieniu zielone): "
+        notes.append("Flaky (red, and green on the second run): "
                      + "; ".join(f"{k} `{c}`: {first_failure(o)}" for k, c, o in flaky) + ".")
     if new:
         parts = []
         for k, c, o in new:
             log = save_log(root, k, c, fulls.get(c, o))
-            parts.append(f"{k}: `{c}` zakończył się {o}" + (f"\n(pełny wynik: {log})" if log else ""))
+            parts.append(f"{k}: `{c}` exited with {o}" + (f"\n(full result: {log})" if log else ""))
         sig = hashlib.sha256("\n".join(f"{c}|{repeat_signature(o, root)}" for _, c, o in new).encode()).hexdigest()
         last = load(root, "red.json").get("sig")
         save(root, "red.json", {"sig": sig})
         if attempt > 1 and last == sig:
             res = escalate_once(root, "repeat", [sig],
-                                "ten sam błąd co przed poprawką, więc kolejne rundy raczej nie pomogą. Opisz w raporcie, "
-                                "co próbowałeś i jakie masz hipotezy.\n" + "\n\n".join(parts))
+                                "the same failure as before the fix, so further rounds are unlikely to help. "
+                                "Describe in the report what you tried and your hypotheses.\n" + "\n\n".join(parts))
             if res:
                 return res, False
-        return {"block": True, "kind": "verify", "reason": "weryfikatory nie przechodzą.\n" + "\n\n".join(parts) + "\n\n"
+        return {"block": True, "kind": "verify", "reason": "verifiers do not pass.\n" + "\n\n".join(parts) + "\n\n"
                 + "".join(n + "\n" for n in notes) + EXIT}, False
     if env:
         return escalate_once(root, "env", [e.split("`")[1] for e in env] + [base[0]],
-                             "weryfikator nie uruchomił się; to sprawa środowiska, nie twojej zmiany. "
+                             "a verifier did not start; this is a matter of the environment, not your change. "
                              + " ".join(notes)), False
     if old:
         return escalate_once(root, "baseline", [f"{k}|{c}" for k, c, _ in old] + [base[0]],
-                             f"weryfikatory czerwone także na bazie ({base[0][:10]}), więc ich wynik nie mówi nic "
-                             "o tej zmianie. Nie naprawiaj błędu zastanego w tym zadaniu. " + " ".join(notes)), False
+                             f"verifiers are red on the base too ({base[0][:10]}), so their result says nothing "
+                             "about this change. Do not fix the pre-existing failure in this task. "
+                             + " ".join(notes)), False
     if flaky:
         return escalate_once(root, "flaky", [f"{c}|{signature(o, root)}" for _, c, o in flaky],
-                             "test niestabilny: nie blokuje, ale człowiek powinien o nim wiedzieć. Nie naprawiaj go "
-                             "w tym zadaniu; wspomnij o nim w raporcie. " + " ".join(notes)), True
+                             "flaky test: it does not block, but the human should know about it. Do not fix it "
+                             "in this task; mention it in the report. " + " ".join(notes)), True
     return {}, True
 
 
@@ -471,16 +472,16 @@ def main() -> int:
     full = verifiers(data)
     full += sast_verifier(root, settings)
     if not full:
-        return 0                                  # nic do uruchomienia: ck info mówi, że bramka nie ma komend
+        return 0                                  # nothing to run: ck info says the gate has no commands
     base = base_ref(root)
     head = (git(root, "rev-parse", "HEAD") or "").strip()
-    # Nowy commit (spoza bazy, jeszcze nie sprawdzony pełnym zestawem) dostaje pełne komendy. Koniec tury bez
-    # nowego commita: `verify.when` = turn — szybki zestaw; commit — nic.
+    # A new commit (not on the base, not yet checked with the full set) gets the full commands. The end of a turn
+    # without a new commit: `verify.when` = turn — the quick set; commit — nothing.
     commit = head != base[0] or base[1] == "head"
     done = load(root, "full.json")
     pending = commit and done.get("head") != head
     if not pending and done.get("state") and done.get("state") == fingerprint(root, [], base):
-        return 0                                  # ten sam stan przeszedł już pełny zestaw
+        return 0                                  # the same state has already passed the full set
     if pending:
         todo = full
     elif settings.get("verify.when", "turn") == "turn":
@@ -498,8 +499,9 @@ def main() -> int:
     if green:
         save(root, "red.json", {})
     if green or not res.get("block"):
-        # zielono albo sprawa u człowieka: ten stan nie wymaga kolejnego uruchomienia; stan po weryfikatorach,
-        # bo same testy mogą zostawić pliki (np. __pycache__ bez .gitignore)
+        # green or the matter is with the human: this state needs no further run; the state after the verifiers,
+        # because the tests themselves may leave files (e.g. __pycache__ without .gitignore)
+
         save(root, "green.json", {"fingerprint": fingerprint(root, todo, base) or fp, "t": int(time.time()),
                                   "green": green})
         if pending:

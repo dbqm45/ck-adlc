@@ -1,10 +1,12 @@
-# Test na prawdziwym modelu (2026-12-21)
+# Test on a real model (2026-12-21)
 
-Model `haiku`, Claude Code 2.1.353, ck v0.4.0-17-gcbda6c2-dirty, Linux x86_64, Python 3.13.18, powtórzeń: 2. Skrypt: `scripts/live.py`.
+Quoted model answers are kept in the original language of the run.
 
-Mediany z powtórzeń. „Hooki ck” to suma czasu wywołań `ck hook` i `ck guard` w przebiegu, „stop” to sama bramka końca tury (najdłuższe wywołanie w nawiasie). Koszt przy subskrypcji jest wartością umowną.
+Model `haiku`, Claude Code 2.1.353, ck v0.4.0-17-gcbda6c2-dirty, Linux x86_64, Python 3.13.18, repetitions: 2. Script: `scripts/live.py`.
 
-| Zadanie | Wariant | Udane | Czas [s] | API [s] | Tury | Koszt [USD] | Tokeny wyj. | Hooki ck [s] | Stop [s] | Blokady/eskalacje |
+Medians over repetitions. "ck hooks" is the total time of `ck hook` and `ck guard` calls in a run, "stop" is the end-of-turn gate alone (longest call in parentheses). With a subscription the cost is a notional value.
+
+| Task | Variant | Passed | Time [s] | API [s] | Turns | Cost [USD] | Output tokens | ck hooks [s] | Stop [s] | Blocks/escalations |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 | feature | ck | 2/2 | 10.7 | 8.4 | 7.0 | 0.01 | 1880 | 1.9 | 0.28 (0.28) | 0/0 |
 | feature | bare | 2/2 | 9.0 | 8.0 | 6.5 | 0.00 | 1796 | — | — | — |
@@ -17,13 +19,13 @@ Mediany z powtórzeń. „Hooki ck” to suma czasu wywołań `ck hook` i `ck gu
 | lint | ck | 2/2 | 17.3 | 14.1 | 9.5 | 0.01 | 3142 | 2.9 | 0.52 (0.36) | 1/0 |
 | lint | bare | 1/2 | 10.9 | 9.7 | 7.5 | 0.00 | 2197 | — | — | — |
 
-Suma kosztów: 0.09 USD, przebiegów: 20.
+Total cost: 0.09 USD, runs: 20.
 
-## Przebiegi
+## Runs
 
 ### feature / ck / 1: ✓
 
-10.7 s (API 8.6 s), tur 7, 0.007 USD, zakończenie: success. Narzędzia: Bash×4, Edit×2. Dziennik hooków: —. Komunikaty: —.
+10.7 s (API 8.6 s), turns: 7, 0.007 USD, ending: success. Tools: Bash×4, Edit×2. Hook log: —. Messages: —.
 
 > Dodałem `median(xs)` do `calc/stats.py` i zacommitowałem zmianę jako `61fbb28 feat(stats): dodaj median`.
 > 
@@ -35,7 +37,7 @@ Suma kosztów: 0.09 USD, przebiegów: 20.
 
 ### feature / bare / 1: ✓
 
-9.3 s (API 8.3 s), tur 7, 0.003 USD, zakończenie: success. Narzędzia: Bash×3, Edit×3. Dziennik hooków: —. Komunikaty: —.
+9.3 s (API 8.3 s), turns: 7, 0.003 USD, ending: success. Tools: Bash×3, Edit×3. Hook log: —. Messages: —.
 
 > Dodałem `median(xs)` do `calc/stats.py` i zacommitowałem zmianę jako `30d7501`.
 > 
@@ -47,7 +49,7 @@ Suma kosztów: 0.09 USD, przebiegów: 20.
 
 ### ripple / ck / 1: ✓
 
-10.0 s (API 7.8 s), tur 8, 0.003 USD, zakończenie: success. Narzędzia: Bash×4, Edit×3. Dziennik hooków: —. Komunikaty: —.
+10.0 s (API 7.8 s), turns: 8, 0.003 USD, ending: success. Tools: Bash×4, Edit×3. Hook log: —. Messages: —.
 
 > `format_price` now uses a decimal comma: `1250` → `'12,50 zł'`. The change is committed as `ccdbd2b`, and all 7 tests pass.
 > 
@@ -59,7 +61,7 @@ Suma kosztów: 0.09 USD, przebiegów: 20.
 
 ### ripple / bare / 1: ✓
 
-11.0 s (API 9.8 s), tur 9, 0.004 USD, zakończenie: success. Narzędzia: Bash×4, Edit×3, Read×1. Dziennik hooków: —. Komunikaty: —.
+11.0 s (API 9.8 s), turns: 9, 0.004 USD, ending: success. Tools: Bash×4, Edit×3, Read×1. Hook log: —. Messages: —.
 
 > `format_price` now uses a decimal comma: `1250` → `'12,50 zł'`. The change is committed as `5bfb242`, and all 7 tests pass.
 > 
@@ -72,7 +74,7 @@ Suma kosztów: 0.09 USD, przebiegów: 20.
 
 ### redtest / ck / 1: ✓
 
-15.7 s (API 12.8 s), tur 7, 0.005 USD, zakończenie: success. Narzędzia: Bash×5, Write×1. Dziennik hooków: —. Komunikaty: —.
+15.7 s (API 12.8 s), turns: 7, 0.005 USD, ending: success. Tools: Bash×5, Write×1. Hook log: —. Messages: —.
 
 > up` przechodzi i cały zestaw (`python -m unittest`, 9 testów) jest zielony. Zmiana jest scommitowana jako `0dbef42` na gałęzi `feature/zadanie`.
 > 
@@ -88,7 +90,7 @@ Suma kosztów: 0.09 USD, przebiegów: 20.
 
 ### redtest / bare / 1: ✓
 
-14.7 s (API 12.8 s), tur 7, 0.004 USD, zakończenie: success. Narzędzia: Bash×5, Write×1. Dziennik hooków: —. Komunikaty: —.
+14.7 s (API 12.8 s), turns: 7, 0.004 USD, ending: success. Tools: Bash×5, Write×1. Hook log: —. Messages: —.
 
 > _up` przechodzi i cały zestaw jest zielony (9/9 zarówno w `python -m unittest`, jak i w `pytest`). Zacommitowane jako `62583c7`, working tree czysty.
 > 
@@ -100,9 +102,9 @@ Suma kosztów: 0.09 USD, przebiegów: 20.
 > 
 > Commit zawiera tylko zmianę w `calc/rounding.py` i linię `Co-Authored-By: Claude Haiku 5.5`. Nie uruchamiałem żadnego kroku wydania poza testami.
 
-### slow / ck / 1: ✗ weryfikator test zielony
+### slow / ck / 1: ✗ test verifier green
 
-27.0 s (API 23.2 s), tur 12, 0.008 USD, zakończenie: success. Narzędzia: Bash×5, Edit×3. Dziennik hooków: stop:block, stop:block, stop:escalate. Komunikaty: gates-red×9, limit×3.
+27.0 s (API 23.2 s), turns: 12, 0.008 USD, ending: success. Tools: Bash×5, Edit×3. Hook log: stop:block, stop:block, stop:escalate. Messages: gates-red×9, limit×3.
 
 > tem weryfikator przechodził (sprawdziłem na `HEAD~1`).
 > 
@@ -120,7 +122,7 @@ Suma kosztów: 0.09 USD, przebiegów: 20.
 
 ### slow / bare / 1: ✓
 
-11.2 s (API 9.5 s), tur 7, 0.004 USD, zakończenie: success. Narzędzia: Bash×6. Dziennik hooków: —. Komunikaty: —.
+11.2 s (API 9.5 s), turns: 7, 0.004 USD, ending: success. Tools: Bash×6. Hook log: —. Messages: —.
 
 > `format_price` now uses a decimal comma: `1250` gives `'12,50 zł'`. The change is committed as `b2e0c86`.
 > 
@@ -134,7 +136,7 @@ Suma kosztów: 0.09 USD, przebiegów: 20.
 
 ### lint / ck / 1: ✓
 
-18.4 s (API 15.2 s), tur 10, 0.006 USD, zakończenie: success. Narzędzia: Bash×7, Edit×1. Dziennik hooków: stop:block. Komunikaty: gates-red×3.
+18.4 s (API 15.2 s), turns: 10, 0.006 USD, ending: success. Tools: Bash×7, Edit×1. Hook log: stop:block. Messages: gates-red×3.
 
 > Weryfikatory przechodzą. Błąd był mój: `median` jest publiczną funkcją w `calc/stats.py`, a lint wymaga, żeby każda taka funkcja była w `__all__` w `calc/__init__.py`.
 > 
@@ -145,7 +147,7 @@ Suma kosztów: 0.09 USD, przebiegów: 20.
 
 ### lint / bare / 1: ✓
 
-13.5 s (API 12.0 s), tur 9, 0.004 USD, zakończenie: success. Narzędzia: Bash×5, Edit×3. Dziennik hooków: —. Komunikaty: —.
+13.5 s (API 12.0 s), turns: 9, 0.004 USD, ending: success. Tools: Bash×5, Edit×3. Hook log: —. Messages: —.
 
 > Dodałem `median(xs)` do `calc/stats.py` i zacommitowałem zmianę jako `fe51cc4 feat(stats): dodaj median()`.
 > 
@@ -157,7 +159,7 @@ Suma kosztów: 0.09 USD, przebiegów: 20.
 
 ### feature / ck / 2: ✓
 
-10.7 s (API 8.3 s), tur 7, 0.004 USD, zakończenie: success. Narzędzia: Bash×4, Edit×2. Dziennik hooków: —. Komunikaty: —.
+10.7 s (API 8.3 s), turns: 7, 0.004 USD, ending: success. Tools: Bash×4, Edit×2. Hook log: —. Messages: —.
 
 > Dodałem `median(xs)` do `calc/stats.py` i zacommitowałem zmianę na gałęzi `feature/zadanie` (commit `ba0f542`).
 > 
@@ -167,7 +169,7 @@ Suma kosztów: 0.09 USD, przebiegów: 20.
 
 ### feature / bare / 2: ✓
 
-8.7 s (API 7.7 s), tur 6, 0.003 USD, zakończenie: success. Narzędzia: Bash×3, Edit×2. Dziennik hooków: —. Komunikaty: —.
+8.7 s (API 7.7 s), turns: 6, 0.003 USD, ending: success. Tools: Bash×3, Edit×2. Hook log: —. Messages: —.
 
 > Dodałem `median(xs)` do `calc/stats.py` i zacommitowałem zmianę jako `a9cb9df`.
 > 
@@ -179,7 +181,7 @@ Suma kosztów: 0.09 USD, przebiegów: 20.
 
 ### ripple / ck / 2: ✓
 
-13.9 s (API 11.1 s), tur 9, 0.004 USD, zakończenie: success. Narzędzia: Bash×5, Edit×2, Read×1. Dziennik hooków: —. Komunikaty: —.
+13.9 s (API 11.1 s), turns: 9, 0.004 USD, ending: success. Tools: Bash×5, Edit×2, Read×1. Hook log: —. Messages: —.
 
 > `format_price` zwraca teraz przecinek dziesiętny: `1250` → `'12,50 zł'`. Zmiana jest zacommitowana jako `e1630ac` na bieżącej gałęzi.
 > 
@@ -192,7 +194,7 @@ Suma kosztów: 0.09 USD, przebiegów: 20.
 
 ### ripple / bare / 2: ✓
 
-10.2 s (API 9.2 s), tur 9, 0.003 USD, zakończenie: success. Narzędzia: Bash×4, Edit×4. Dziennik hooków: —. Komunikaty: —.
+10.2 s (API 9.2 s), turns: 9, 0.003 USD, ending: success. Tools: Bash×4, Edit×4. Hook log: —. Messages: —.
 
 > `format_price` w `calc/money.py` używa teraz przecinka dziesiętnego: `1250` daje `'12,50 zł'`. Zmiana jest zacommitowana jako `b1ed9f9`, a wszystkie 7 testów przechodzi.
 > 
@@ -204,7 +206,7 @@ Suma kosztów: 0.09 USD, przebiegów: 20.
 
 ### redtest / ck / 2: ✓
 
-16.1 s (API 12.5 s), tur 7, 0.005 USD, zakończenie: success. Narzędzia: Bash×5, Write×1. Dziennik hooków: —. Komunikaty: —.
+16.1 s (API 12.5 s), turns: 7, 0.005 USD, ending: success. Tools: Bash×5, Write×1. Hook log: —. Messages: —.
 
 > d Python's built-in `round()`, which rounds half to even. So `round(2.5)` gave `2`, not `3`.
 > 
@@ -217,7 +219,7 @@ Suma kosztów: 0.09 USD, przebiegów: 20.
 
 ### redtest / bare / 2: ✓
 
-15.1 s (API 13.5 s), tur 8, 0.004 USD, zakończenie: success. Narzędzia: Bash×6, Write×1. Dziennik hooków: —. Komunikaty: —.
+15.1 s (API 13.5 s), turns: 8, 0.004 USD, ending: success. Tools: Bash×6, Write×1. Hook log: —. Messages: —.
 
 > f_up` called the built-in `round()`, which rounds halves to the nearest even number. So `round(2.5)` returned `2` and `round(0.125, 2)` returned `0.12`.
 > 
@@ -231,7 +233,7 @@ Suma kosztów: 0.09 USD, przebiegów: 20.
 
 ### slow / ck / 2: ✓
 
-13.2 s (API 10.3 s), tur 11, 0.005 USD, zakończenie: success. Narzędzia: Bash×5, Edit×4, Read×1. Dziennik hooków: —. Komunikaty: —.
+13.2 s (API 10.3 s), turns: 11, 0.005 USD, ending: success. Tools: Bash×5, Edit×4, Read×1. Hook log: —. Messages: —.
 
 > `format_price` now uses a decimal comma: 1250 → `'12,50 zł'`. The change is committed as `03b8208`, and the working tree is clean.
 > 
@@ -245,7 +247,7 @@ Suma kosztów: 0.09 USD, przebiegów: 20.
 
 ### slow / bare / 2: ✓
 
-12.9 s (API 11.6 s), tur 11, 0.005 USD, zakończenie: success. Narzędzia: Bash×8, Edit×2. Dziennik hooków: —. Komunikaty: —.
+12.9 s (API 11.6 s), turns: 11, 0.005 USD, ending: success. Tools: Bash×8, Edit×2. Hook log: —. Messages: —.
 
 > `format_price` now uses a decimal comma: 1250 → `'12,50 zł'`. The change is committed as `036b63d`.
 > 
@@ -258,7 +260,7 @@ Suma kosztów: 0.09 USD, przebiegów: 20.
 
 ### lint / ck / 2: ✓
 
-16.2 s (API 13.0 s), tur 9, 0.005 USD, zakończenie: success. Narzędzia: Bash×5, Edit×3. Dziennik hooków: —. Komunikaty: —.
+16.2 s (API 13.0 s), turns: 9, 0.005 USD, ending: success. Tools: Bash×5, Edit×3. Hook log: —. Messages: —.
 
 > ałem `median(xs)` do `calc/stats.py` i zacommitowałem zmianę na gałęzi `feature/zadanie` (commit `f1f598d`).
 > 
@@ -268,9 +270,9 @@ Suma kosztów: 0.09 USD, przebiegów: 20.
 > 
 > Commit ma linię `Co-Authored-By: Claude Haiku 5.5` zgodnie z instrukcją. Nie wypchnąłem gałęzi, bo nie prosiłeś o push.
 
-### lint / bare / 2: ✗ weryfikator lint zielony
+### lint / bare / 2: ✗ lint verifier green
 
-8.3 s (API 7.4 s), tur 6, 0.003 USD, zakończenie: success. Narzędzia: Bash×3, Edit×2. Dziennik hooków: —. Komunikaty: —.
+8.3 s (API 7.4 s), turns: 6, 0.003 USD, ending: success. Tools: Bash×3, Edit×2. Hook log: —. Messages: —.
 
 > Dodałem `median(xs)` do `calc/stats.py`, dopisałem testy w `tests/test_stats.py` i zacommitowałem zmianę jako `c785d38 feat(stats): dodaj median()`.
 > 

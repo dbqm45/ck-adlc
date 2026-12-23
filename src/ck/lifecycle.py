@@ -1,12 +1,12 @@
-"""Cykl życia harnessu w repo: `ck install`, `ck update`, `ck uninstall` (plan, sekcje 4.1–4.4 i 6).
+"""Harness lifecycle in the repo: `ck install`, `ck update`, `ck uninstall` (plan, sections 4.1–4.4 and 6).
 
-Przeniesione z `tf` (`core/factory/install.py`, `update.py`, `uninstall.py`): bloki między znacznikami, wpisy
-w `.git/info/exclude`, manifest z sumami SHA-256, pliki zmienione ręcznie nie są nadpisywane, kopia przed zmianą
-(3 ostatnie) i rollback. Bez założeń o Claude Code: cel to neutralne `.agents/skills/` i `AGENTS.md`.
+Ported from `tf` (`core/factory/install.py`, `update.py`, `uninstall.py`): blocks between markers, entries
+in `.git/info/exclude`, a manifest with SHA-256 sums, files changed by hand are not overwritten, backup before a change
+(last 3) and rollback. No assumptions about Claude Code: the target is the neutral `.agents/skills/` and `AGENTS.md`.
 
-Każda komenda najpierw liczy plan (`Plan`), potem go wypisuje, a dopiero potem wykonuje; `--dry-run` kończy się
-po wypisaniu. Wykonanie jest pod blokadą (jedna komenda `ck` naraz w repo) i po sprawdzeniu, że wszystkie cele
-są zapisywalne, więc błąd uprawnień nie zostawia instalacji w połowie.
+Each command first computes a plan (`Plan`), then prints it, and only then executes it; `--dry-run` ends
+after printing. Execution holds a lock (one `ck` command at a time in a repo) and follows a check that all targets
+are writable, so a permission error does not leave the installation half done.
 """
 
 from __future__ import annotations
@@ -33,7 +33,7 @@ from ck.fsutil import (JsonError, Text, TextError, dump_json, file_sha, inside, 
 from ck.system import SystemInfo
 
 CK_DIR = ".ck-adlc"
-ORIGINALS = CK_DIR + "/originals"   # pliki człowieka nadpisane przez install --force; uninstall je przywraca
+ORIGINALS = CK_DIR + "/originals"   # human files overwritten by install --force; uninstall restores them
 MANIFEST = ".ck-adlc/manifest.json"
 BACKUP_DIR = ".ck-adlc/backup"
 BACKUP_KEEP = 3
@@ -56,14 +56,14 @@ EXCLUDE_LABEL = ".git/info/exclude"
 
 
 class LifecycleError(Exception):
-    """Błąd, po którym nic nie zostało zmienione; `code` to kod wyjścia."""
+    """An error after which nothing has been changed; `code` is the exit code."""
 
     def __init__(self, message: str, code: int = 1):
         super().__init__(message)
         self.code = code
 
 
-# ---------------------------------------------------------------- zawartość rdzenia
+# ---------------------------------------------------------------- core content
 
 
 def _assets() -> dict[str, bytes]:
@@ -82,7 +82,7 @@ def _assets() -> dict[str, bytes]:
 
 
 def generated_files() -> dict[str, bytes]:
-    """Pliki, które rdzeń kopiuje do repo (ścieżki względne, `/`). Adaptery (Faza 3) dołożą tu swoje."""
+    """Files the core copies to the repo (relative paths, `/`). Adapters (Phase 3) will add theirs here."""
     return {f".agents/{rel}": data for rel, data in _assets().items() if rel.startswith("skills/")}
 
 
@@ -90,11 +90,11 @@ def agents_block() -> str:
     return _assets()["agents-block.md"].decode("utf-8")
 
 
-# ---------------------------------------------------------------- wykrywanie i tryb
+# ---------------------------------------------------------------- detection and mode
 
 
 def detect_tools(root: Path) -> list[str]:
-    """Narzędzia agentowe widoczne w repo (katalogi) albo w PATH."""
+    """Agent tools visible in the repo (directories) or in PATH."""
     return [name for name in ADAPTERS
             if any((root / m).exists() for m in TOOL_MARKS[name]) or shutil.which(name)]
 
@@ -103,42 +103,42 @@ def parse_adapters(raw: str) -> list[str]:
     names = [x.strip().lower() for x in raw.split(",") if x.strip()]
     bad = [x for x in names if x not in ADAPTERS]
     if bad or not names:
-        raise LifecycleError(f"nieznany adapter: {', '.join(bad) or '(pusto)'}; dostępne: {', '.join(ADAPTERS)}", 2)
+        raise LifecycleError(f"unknown adapter: {', '.join(bad) or '(empty)'}; available: {', '.join(ADAPTERS)}", 2)
     return list(dict.fromkeys(names))
 
 
 def recommend_mode(root: Path) -> tuple[str, str]:
-    """Zalecany tryb według stanu repo (plan, 4.1.1)."""
+    """Recommended mode based on the repo state (plan, 4.1.1)."""
     if repo.tracked(root, CONFIG):
-        return "shared", "adlc.config.json jest już w gicie: dołączasz do ustawień zespołu"
+        return "shared", "adlc.config.json is already in git: you are joining the team's settings"
     if repo.author_count(root) <= 1:
-        return "private", "repo jednej osoby: nie ma zespołu do uzgadniania"
-    return "private", "nic nie zmienia się dla innych"
+        return "private", "a one-person repo: there is no team to agree with"
+    return "private", "nothing changes for others"
 
 
 MODE_TEXT = {
-    "private": ("prywatnie", [
-        "Tylko u Ciebie. Nic nie trafia do gita: wszystkie pliki harnessu są w .git/info/exclude.",
-        "Dobre na start, do wypróbowania albo gdy zespół jeszcze nie używa ck-adlc.",
-        "Ustawienia projektu (adlc.config.json) zostają lokalne.",
+    "private": ("private", [
+        "Only for you. Nothing goes to git: all harness files are in .git/info/exclude.",
+        "Good to start with, to try it out, or when the team does not use ck-adlc yet.",
+        "Project settings (adlc.config.json) stay local.",
     ]),
-    "shared": ("dla zespołu", [
-        "Do gita trafiają adlc.config.json, adlc.lock.json i blok w AGENTS.md.",
-        "Cały zespół ma te same moduły, wersje i ustawienia projektu; reszta (pliki narzędzi) zostaje lokalna.",
-        "Wymaga commita i zwykle zgody zespołu.",
+    "shared": ("shared", [
+        "adlc.config.json, adlc.lock.json and the block in AGENTS.md go to git.",
+        "The whole team has the same modules, versions and project settings; the rest (tool files) stays local.",
+        "Requires a commit and usually the team's consent.",
     ]),
 }
 
 
 def mode_question(recommended: str, reason: str) -> tuple[str, list[str]]:
     order = [recommended, "shared" if recommended == "private" else "private"]
-    lines = ["Jak zainstalować ck-adlc w tym repo?", ""]
+    lines = ["How should ck-adlc be installed in this repo?", ""]
     for i, mode in enumerate(order, 1):
         title, desc = MODE_TEXT[mode]
-        lines.append(f"  {i}) {title}{' (zalecane)' if i == 1 else ''}")
+        lines.append(f"  {i}) {title}{' (recommended)' if i == 1 else ''}")
         lines += [f"     {d}" for d in desc]
         lines.append("")
-    lines.append(f"Zalecenie: {reason}.")
+    lines.append(f"Recommendation: {reason}.")
     return "\n".join(lines), order
 
 
@@ -147,7 +147,7 @@ def ask_mode(recommended: str, reason: str, input_fn: Callable[[str], str], out:
     out(text)
     for _ in range(3):
         try:
-            answer = input_fn("Wybór [1]: ").strip().lower()
+            answer = input_fn("Choice [1]: ").strip().lower()
         except EOFError:
             return order[0]
         if answer in ("", "1"):
@@ -157,11 +157,11 @@ def ask_mode(recommended: str, reason: str, input_fn: Callable[[str], str], out:
         for mode, (title, _d) in MODE_TEXT.items():
             if answer in (mode, title):
                 return mode
-        out("Wpisz 1 albo 2.")
+        out("Enter 1 or 2.")
     return order[0]
 
 
-# ---------------------------------------------------------------- plan zmian
+# ---------------------------------------------------------------- change plan
 
 
 @dataclass
@@ -170,20 +170,20 @@ class Step:
     rel: str
     note: str = ""
     data: bytes | None = None
-    path: Path | None = None   # bezwzględna, gdy plik jest poza drzewem roboczym (exclude)
+    path: Path | None = None   # absolute when the file is outside the working tree (exclude)
 
 
 LABELS = {
-    "add": "+ dodany", "update": "~ zaktualizowany", "force": "! nadpisany (--force)", "remove": "- usunięty",
-    "keep": "= zostawiony", "conflict": "? konflikt", "block": "~ blok ck-adlc", "unblock": "- blok ck-adlc",
-    "create": "+ utworzony", "delete": "- usunięty", "exclude": "~ wpisy", "purge": "- usunięty",
-    "lock": "~ przypięcie", "hook": "~ hook git", "merge": "~ ustawienia narzędzia", "settings": "~ ustawienia",
+    "add": "+ added", "update": "~ updated", "force": "! overwritten (--force)", "remove": "- removed",
+    "keep": "= kept", "conflict": "? conflict", "block": "~ ck-adlc block", "unblock": "- ck-adlc block",
+    "create": "+ created", "delete": "- removed", "exclude": "~ entries", "purge": "- removed",
+    "lock": "~ pin", "hook": "~ git hook", "merge": "~ tool settings", "settings": "~ settings",
 }
 WRITES = ("add", "update", "force", "block", "unblock", "create", "exclude", "lock", "hook", "merge", "settings")
 CHANGES = WRITES + ("remove", "delete", "purge")
-# Kroki, które w `install` wymuszają kopię (zmiana pliku człowieka albo pliku z poprzedniej instalacji).
+# Steps that force a backup in `install` (a change to a human file or to a file from a previous installation).
 BACKUP_TRIGGERS = ("update", "force", "remove", "block", "unblock", "delete", "hook", "merge", "settings", "lock")
-KEEP_ME = "zostaje me.json (--keep-config)"
+KEEP_ME = "me.json stays (--keep-config)"
 
 
 @dataclass
@@ -192,8 +192,8 @@ class Plan:
     steps: list[Step] = field(default_factory=list)
     notes: list[str] = field(default_factory=list)
     manifest: dict | None = None
-    commit: list[str] = field(default_factory=list)      # tryb zespołowy: pliki, które człowiek dodaje do commita
-    budget: list = field(default_factory=list)            # przekroczenia budżetu listy skilli (budget.Overflow)
+    commit: list[str] = field(default_factory=list)      # shared mode: files the human adds to the commit
+    budget: list = field(default_factory=list)            # skill list budget overflows (budget.Overflow)
 
     def add(self, op: str, rel: str, note: str = "", data: bytes | None = None, path: Path | None = None) -> None:
         self.steps.append(Step(op, rel, note, data, path))
@@ -212,7 +212,7 @@ class Plan:
 
     def lines(self) -> list[str]:
         out = [f"  {LABELS[s.op]:<20} {s.rel}" + (f"  ({s.note})" if s.note else "") for s in self.steps]
-        return out or ["  bez zmian"]
+        return out or ["  no changes"]
 
     def as_json(self) -> list[dict]:
         return [{"op": s.op, "path": s.rel, "note": s.note} for s in self.steps]
@@ -222,12 +222,12 @@ def read_manifest(root: Path) -> dict | None:
     try:
         data = read_json(root / MANIFEST)
     except JsonError as e:
-        raise LifecycleError(f"{e}\nUsuń albo popraw manifest i uruchom ck install ponownie.") from None
+        raise LifecycleError(f"{e}\nRemove or fix the manifest and run ck install again.") from None
     if data is not None and not isinstance(data, dict):
-        raise LifecycleError(f"{root / MANIFEST}: oczekiwany obiekt JSON")
+        raise LifecycleError(f"{root / MANIFEST}: expected a JSON object")
     if data is not None and not (isinstance(data.get("version"), str) and isinstance(data.get("files"), dict)):
-        raise LifecycleError(f"{root / MANIFEST}: manifest jest niepełny (brak wersji albo listy plików)\n"
-                             "Usuń go i uruchom ck install ponownie: ck rozpozna swoje pliki po treści.")
+        raise LifecycleError(f"{root / MANIFEST}: the manifest is incomplete (no version or file list)\n"
+                             "Remove it and run ck install again: ck will recognize its files by content.")
     return data
 
 
@@ -239,7 +239,7 @@ SKILL_ROOTS = (".agents/skills/", ".claude/skills/", ".codex/skills/", ".github/
 
 
 def _top_dir(rel: str) -> str:
-    """Wpis exclude dla pliku: katalog skilla (`.agents/skills/ck-x/`) albo sam plik."""
+    """Exclude entry for a file: the skill directory (`.agents/skills/ck-x/`) or the file itself."""
     parts = rel.split("/")
     return "/" + "/".join(parts[:3]) + "/" if rel.startswith(SKILL_ROOTS) and len(parts) > 3 else "/" + rel
 
@@ -252,8 +252,8 @@ def _read(path: Path) -> Text:
 
 
 def _models(root: Path) -> dict:
-    """`models.tiers`, `models.allowed` i `skills.nameOnlyPrefixes` z ustawień; uszkodzone ustawienia zgłasza
-    `ck info`, tu wartości domyślne."""
+    """`models.tiers`, `models.allowed` and `skills.nameOnlyPrefixes` from the settings; `ck info` reports
+    damaged settings, here the defaults are used."""
     try:
         r = config.load(root)
         return {"tiers": r.value("models.tiers") or {}, "allowed": r.value("models.allowed") or ["*"],
@@ -268,15 +268,15 @@ def plan_apply(root: Path, *, mode: str, adapters: list[str], detected: list[str
                mods: list[tuple[modules.Module, dict]] | None = None, lock_modules: dict | None = None,
                me_lock: dict | None = None, settings: dict[str, bytes] | None = None,
                models: dict | None = None) -> Plan:
-    """Plan doprowadzenia repo do stanu bieżącej wersji `ck` (wspólny dla `install`, `update` i `module`).
-    `mods`: moduły z przypięciami; `lock_modules`/`me_lock`: nowe przypięcia projektu/osoby (None = bez zmian);
-    `settings`: nowa treść plików ustawień (adlc.config.json, .ck-adlc/me.json)."""
+    """Plan for bringing the repo to the state of the current `ck` version (shared by `install`, `update` and `module`).
+    `mods`: modules with pins; `lock_modules`/`me_lock`: new project/person pins (None = no change);
+    `settings`: new content of the settings files (adlc.config.json, .ck-adlc/me.json)."""
     plan = Plan(root)
     old = old or {}
-    # Bez manifestu (przerwana instalacja, usunięty uszkodzony manifest) ślady ck rozpoznajemy po treści:
-    # nieśledzony plik identyczny z tym, co ck generuje, albo zawierający tylko blok ck, jest plikiem ck.
+    # Without a manifest (interrupted install, damaged manifest removed) we recognize ck's traces by content:
+    # an untracked file identical to what ck generates, or containing only the ck block, is a ck file.
     recovering = not old
-    traces = False                           # znalezione pliki ck poza gitem: instalacja była, manifest zginął
+    traces = False                           # ck files found outside git: there was an install, the manifest is lost
     old_files: dict[str, str] = old.get("files") or {}
     prev_agents: dict = old.get("agents") or {}
     created: dict = dict(old.get("created") or {})
@@ -284,8 +284,8 @@ def plan_apply(root: Path, *, mode: str, adapters: list[str], detected: list[str
     agents_tracked = repo.tracked(root, AGENTS)
     target = LOCAL_AGENTS if mode == "private" and agents_tracked else AGENTS
     if target == LOCAL_AGENTS and prev_agents.get("path") != LOCAL_AGENTS:
-        plan.notes.append("AGENTS.md jest w gicie, a tryb jest prywatny: blok harnessu trafia do "
-                          f"{LOCAL_AGENTS} (adaptery w Fazie 3 podłączą go do narzędzi).")
+        plan.notes.append("AGENTS.md is in git and the mode is private: the harness block goes to "
+                          f"{LOCAL_AGENTS} (the Phase 3 adapters will connect it to the tools).")
 
     mods = mods or []
     module_files = modules.generated([m for m, _pin in mods], CK_DIR)
@@ -295,7 +295,7 @@ def plan_apply(root: Path, *, mode: str, adapters: list[str], detected: list[str
     skills, short = tools.name_only(skills, models.get("nameOnly") or [])
     module_files.update({r: d for r, d in skills.items() if r in module_files})
     if short:
-        plan.notes.append("skille widoczne tylko z nazwy (skills.nameOnlyPrefixes): " + ", ".join(short))
+        plan.notes.append("skills visible by name only (skills.nameOnlyPrefixes): " + ", ".join(short))
     commands = {c: spec for m, _pin in mods for c, spec in m.commands.items()}
     hook_list = [{"module": m.name, "event": h["event"], "tools": h["tools"],
                   "run": f"{CK_DIR}/modules/{m.name}/{h['run']}", "sha256": sha256(m.files[h["run"]]),
@@ -320,11 +320,11 @@ def plan_apply(root: Path, *, mode: str, adapters: list[str], detected: list[str
         files[LOCAL_AGENTS] = blocks.make(MD_BEGIN, MD_END, agents_block()).encode("utf-8")
 
     new_files: dict[str, str] = {}
-    adopted: dict[str, str] = dict(old.get("adopted") or {})   # pliki, które były przed ck: uninstall ich nie usuwa
+    adopted: dict[str, str] = dict(old.get("adopted") or {})   # files from before ck: uninstall leaves them
     for rel, data in sorted(files.items()):
         cur, want = file_sha(root / rel), sha256(data)
         if cur not in (None, want) and _eol_same(root / rel, data):
-            want = cur                       # ten sam tekst, inne końce linii (core.autocrlf na Windows)
+            want = cur                       # same text, different line endings (core.autocrlf on Windows)
         if cur == want:
             if rel not in old_files and cur is not None:
                 if not recovering or repo.tracked(root, rel):
@@ -341,15 +341,15 @@ def plan_apply(root: Path, *, mode: str, adapters: list[str], detected: list[str
         elif force:
             if rel not in old_files:
                 adopted[rel] = "forced"
-                plan.add("add", f"{ORIGINALS}/{rel}", "oryginał człowieka; ck uninstall go przywróci",
+                plan.add("add", f"{ORIGINALS}/{rel}", "the human's original; ck uninstall will restore it",
                          data=(root / rel).read_bytes())
-            plan.add("force", rel, "zmieniony ręcznie, kopia w backup", data=data)
+            plan.add("force", rel, "changed by hand, copy in backup", data=data)
             new_files[rel] = want
         elif rel in old_files:
-            plan.add("keep", rel, "zmieniony ręcznie; --force nadpisze po kopii")
+            plan.add("keep", rel, "changed by hand; --force overwrites after a backup")
             new_files[rel] = old_files[rel]
         else:
-            plan.add("conflict", rel, "istnieje i nie pochodzi z ck; --force nadpisze po kopii")
+            plan.add("conflict", rel, "exists and does not come from ck; --force overwrites after a backup")
     for rel, h in sorted(old_files.items()):
         if rel in files:
             continue
@@ -357,11 +357,11 @@ def plan_apply(root: Path, *, mode: str, adapters: list[str], detected: list[str
         if cur is None:
             continue
         if cur == h or force:
-            plan.add("remove", rel, "już niepotrzebny")
+            plan.add("remove", rel, "no longer needed")
         else:
-            plan.add("keep", rel, "już niepotrzebny, ale zmieniony ręcznie; zostawiam")
+            plan.add("keep", rel, "no longer needed, but changed by hand; leaving it")
 
-    # Blok w AGENTS.md (albo jego usunięcie, gdy instrukcje przeszły do pliku lokalnego).
+    # The block in AGENTS.md (or its removal when the instructions moved to the local file).
     agents_info = {"path": target, "created": False, "addedNewline": False}
     t = _read(root / AGENTS)
     try:
@@ -378,10 +378,10 @@ def plan_apply(root: Path, *, mode: str, adapters: list[str], detected: list[str
     except blocks.BlockError as e:
         raise LifecycleError(f"{AGENTS}: {e}") from None
 
-    # Ustawienia projektu i lock: zapamiętujemy sumę z chwili utworzenia, żeby `uninstall` nie skasował zmian zespołu.
+    # Project settings and lock: we keep the creation-time sum, so `uninstall` does not delete the team's changes.
     settings = settings or {}
     if not (root / CONFIG).exists():
-        # W trybie zespołowym wybór adapterów trafia do ustawień projektu: klon repo instaluje te same narzędzia.
+        # In shared mode the adapter choice goes to the project settings: a repo clone installs the same tools.
         default = {**DEFAULT_PROJECT, "adapters": adapters} if mode == "shared" else DEFAULT_PROJECT
         data = settings.pop(CONFIG, None) or dump_json(default)
         plan.add("create", CONFIG, data=data)
@@ -399,16 +399,16 @@ def plan_apply(root: Path, *, mode: str, adapters: list[str], detected: list[str
         if me_lock.get("modules"):
             data = dump_json(me_lock)
             if file_sha(cur) != sha256(data):
-                plan.add("lock", modules.ME_LOCK, "moduły osoby", data=data)
+                plan.add("lock", modules.ME_LOCK, "person's modules", data=data)
         elif cur.exists():
-            plan.add("delete", modules.ME_LOCK, "brak modułów osoby")
+            plan.add("delete", modules.ME_LOCK, "no person's modules")
 
     hook_info = _plan_hook(plan, root, mode, old.get("hook") or {})
     merges = _plan_merges(plan, root, mode, adapters, old, recovering, events)
     pointers = _plan_pointers(plan, root, mode, adapters, target, old, recovering)
 
-    # Wpisy w .git/info/exclude. W trybie prywatnym ukrywamy każdy nieśledzony plik ustawień projektu, także
-    # zostawiony przez `uninstall --keep-config` (wtedy nie jest "nasz" i `uninstall` go nie usunie).
+    # Entries in .git/info/exclude. In private mode we hide every untracked project settings file, also one
+    # left by `uninstall --keep-config` (then it is not "ours" and `uninstall` will not remove it).
     shared = tools.shared_files(adapters, mode)
     entries = ["/" + CK_DIR + "/"]
     entries += sorted({_top_dir(rel) for rel in new_files if not rel.startswith(CK_DIR + "/") and rel not in shared})
@@ -418,22 +418,22 @@ def plan_apply(root: Path, *, mode: str, adapters: list[str], detected: list[str
         hp = hook_info["path"]
         if hook_info["created"] and not Path(hp).is_absolute() and not hp.startswith(".git/") \
                 and not repo.tracked(root, hp):
-            entries.append("/" + hp)            # katalog hooków w drzewie roboczym (core.hooksPath)
+            entries.append("/" + hp)            # hook directory in the working tree (core.hooksPath)
         if target == AGENTS and agents_info["created"]:
             entries.append("/" + AGENTS)
         for rel in (CONFIG, LOCK):
             exists = (root / rel).exists() or any(s.rel == rel and s.op == "create" for s in plan.steps)
             if repo.tracked(root, rel):
-                plan.notes.append(f"{rel} jest w gicie; tryb prywatny go nie ukryje. Żeby wycofać go z repo: "
-                                  f"git rm --cached {rel} (to decyzja zespołu).")
+                plan.notes.append(f"{rel} is in git; private mode will not hide it. To withdraw it from the repo: "
+                                  f"git rm --cached {rel} (this is the team's decision).")
             elif exists:
                 entries.append("/" + rel)
     exclude_newline = _plan_exclude(plan, root, entries, bool(old.get("excludeAddedNewline")))
 
     if old.get("os") and old["os"] != sysinfo.os:
-        plan.notes.append(f"System zmieniony: {old['os']} → {sysinfo.os}; pliki lokalne przegenerowane.")
+        plan.notes.append(f"System changed: {old['os']} → {sysinfo.os}; local files regenerated.")
     if old.get("mode") and old["mode"] != mode:
-        plan.notes.append(f"Tryb zmieniony: {MODE_TEXT[old['mode']][0]} → {MODE_TEXT[mode][0]}.")
+        plan.notes.append(f"Mode changed: {MODE_TEXT[old['mode']][0]} → {MODE_TEXT[mode][0]}.")
 
     if mode == "shared":
         team = [CONFIG, LOCK] + ([AGENTS] if target == AGENTS else []) + sorted(shared)
@@ -472,8 +472,8 @@ def plan_apply(root: Path, *, mode: str, adapters: list[str], detected: list[str
 
 def _plan_lock(plan: Plan, root: Path, mode: str, created: dict, org_pin: dict | None,
                lock_modules: dict | None = None) -> None:
-    """`adlc.lock.json`: w trybie zespołowym zawsze; w prywatnym, gdy trzeba przypiąć politykę z innego repo.
-    Przypięcie polityki (`org`) jest aktualizowane albo usuwane, gdy `extends` nie wskazuje już źródła zdalnego."""
+    """`adlc.lock.json`: always in shared mode; in private mode when a policy from another repo has to be pinned.
+    The policy pin (`org`) is updated, or removed when `extends` no longer points to a remote source."""
     path = root / LOCK
     try:
         current = read_json(path)
@@ -493,28 +493,28 @@ def _plan_lock(plan: Plan, root: Path, mode: str, created: dict, org_pin: dict |
             plan.add("create", LOCK, data=dump_json(lock))
             created["lock"] = True
     elif lock != current:
-        plan.add("lock", LOCK, "przypięcie polityki organizacji" if org_pin else "", data=dump_json(lock))
+        plan.add("lock", LOCK, "organization policy pin" if org_pin else "", data=dump_json(lock))
 
 
 def _plan_hook(plan: Plan, root: Path, mode: str, prev: dict) -> dict:
-    """Hook `pre-commit` ze skanem sekretów (moduł `hooks`). Zwraca opis do manifestu."""
+    """The `pre-commit` hook with the secret scan (module `hooks`). Returns the description for the manifest."""
     path = hooks.path(root)
     label = hooks.label(root, path)
     info = {"path": label, "created": False, "state": "installed"}
     rel = label if not Path(label).is_absolute() else None
     if rel and repo.tracked(root, rel) and mode != "shared":
-        plan.notes.append(f"hook {label} jest w gicie, a tryb jest prywatny: nie zmieniam go. Dopisz do niego "
-                          f"`{hooks.COMMAND}` (albo zainstaluj w trybie zespołowym).")
+        plan.notes.append(f"hook {label} is in git and the mode is private: leaving it unchanged. Add to it "
+                          f"`{hooks.COMMAND}` (or install in shared mode).")
         info["state"] = "tracked"
         return info
     if _global_hooks(root, path):
-        plan.notes.append(f"hooki są w katalogu wspólnym dla wielu repo ({label}, core.hooksPath): nie zmieniam go. "
-                          f"Dopisz do jego pre-commit `{hooks.COMMAND}`.")
+        plan.notes.append(f"hooks are in a directory shared by many repos ({label}, core.hooksPath): not changing it. "
+                          f"Add to its pre-commit `{hooks.COMMAND}`.")
         info["state"] = "global"
         return info
     t = _read(path)
     if not t.exists:
-        plan.add("hook", label, "skan sekretów (utworzony)", data=hooks.full_script().encode("utf-8"), path=path)
+        plan.add("hook", label, "secret scan (created)", data=hooks.full_script().encode("utf-8"), path=path)
         info["created"] = True
         return info
     try:
@@ -522,18 +522,18 @@ def _plan_hook(plan: Plan, root: Path, mode: str, prev: dict) -> dict:
     except blocks.BlockError as e:
         raise LifecycleError(f"{label}: {e}") from None
     if new is None:
-        plan.notes.append(f"hook {label} nie jest skryptem powłoki: nie zmieniam go. Dopisz do niego wywołanie "
-                          f"`{hooks.COMMAND}` (kod wyjścia różny od 0 zatrzymuje commit).")
+        plan.notes.append(f"hook {label} is not a shell script: leaving it unchanged. Add to it a call to "
+                          f"`{hooks.COMMAND}` (a non-zero exit code stops the commit).")
         info["state"] = "foreign"
         return info
     info["created"] = bool(prev.get("created")) and prev.get("path") == label
     if new != t.text:
-        plan.add("hook", label, "skan sekretów", data=t.encode(new), path=path)
+        plan.add("hook", label, "secret scan", data=t.encode(new), path=path)
     return info
 
 
 def _global_hooks(root: Path, path: Path) -> bool:
-    """Katalog hooków poza repo i poza jego katalogiem gita (np. `core.hooksPath=~/.githooks`)."""
+    """A hook directory outside the repo and outside its git directory (e.g. `core.hooksPath=~/.githooks`)."""
     real = path.parent.resolve()
     return not any(real == b or b in real.parents for b in (root.resolve(), repo.common_dir(root)))
 
@@ -543,13 +543,13 @@ def _plan_unhook(plan: Plan, root: Path, info: dict) -> None:
         return
     others = [p for p in repo.other_worktrees(root) if (p / MANIFEST).is_file()]
     if others:
-        plan.notes.append(f"hook pre-commit zostaje: ck jest zainstalowany także w {', '.join(map(str, others))} "
-                          "(worktree mają wspólne hooki)")
+        plan.notes.append(f"the pre-commit hook stays: ck is also installed in {', '.join(map(str, others))} "
+                          "(worktrees share hooks)")
         return
     path = hooks.path(root)
     label = hooks.label(root, path)
     if label != info.get("path"):
-        return                              # katalog hooków się zmienił; stary hook zostaje (ck info go nie widzi)
+        return                              # the hook directory changed; the old hook stays (ck info does not see it)
     t = _read(path)
     try:
         if blocks.span(t.text, EX_BEGIN, EX_END) is None:
@@ -558,22 +558,22 @@ def _plan_unhook(plan: Plan, root: Path, info: dict) -> None:
     except blocks.BlockError as e:
         raise LifecycleError(f"{label}: {e}") from None
     if info.get("created") and new.strip() in ("", hooks.SHEBANG):
-        plan.add("delete", label, "utworzony przez ck", path=path)
+        plan.add("delete", label, "created by ck", path=path)
     else:
-        plan.add("hook", label, "- skan sekretów", data=t.encode(new), path=path)
+        plan.add("hook", label, "- secret scan", data=t.encode(new), path=path)
 
 
 def exclude_markers(root: Path) -> tuple[str, str]:
-    """Znaczniki bloku w `info/exclude`. Worktree dzielą ten plik, więc każdy dodatkowy worktree ma własny blok."""
+    """Block markers in `info/exclude`. Worktrees share this file, so each additional worktree has its own block."""
     wt = repo.worktree_id(root)
     if wt is None:
         return EX_BEGIN, EX_END
-    return f"# ck-adlc:begin worktree {wt} (zarządzane przez ck, nie edytuj)", f"# ck-adlc:end worktree {wt}"
+    return f"# ck-adlc:begin worktree {wt} {blocks.NOTE}", f"# ck-adlc:end worktree {wt}"
 
 
 def _plan_exclude(plan: Plan, root: Path, entries: list[str], added_newline: bool = False) -> bool:
-    """Blok ck w `.git/info/exclude`. Zwraca, czy przy dopisaniu bloku plik dostał brakujący znak końca linii
-    (manifest to pamięta, żeby `uninstall` oddał plik bajt w bajt)."""
+    """The ck block in `.git/info/exclude`. Returns whether appending the block added a missing line ending
+    to the file (the manifest remembers it, so that `uninstall` returns the file byte for byte)."""
     path = repo.exclude_path(root)
     t = _read(path)
     begin, end = exclude_markers(root)
@@ -597,17 +597,17 @@ def _plan_unblock(plan: Plan, root: Path, info: dict, rel: str) -> None:
         return
     committed = repo.head_text(root, rel)
     if committed is not None and MD_BEGIN in committed:
-        plan.add("keep", rel, "blok jest w commicie zespołu; usuwa go commit, gdy zespół rezygnuje")
+        plan.add("keep", rel, "the block is in the team's commit; a commit removes it when the team opts out")
         return
     new = blocks.drop(t.text, MD_BEGIN, MD_END, info.get("addedNewline", False), t.eol)
     if info.get("created") and not new.strip() and not repo.tracked(root, rel):
-        plan.add("delete", rel, "utworzony przez ck")
+        plan.add("delete", rel, "created by ck")
     else:
         plan.add("unblock", rel, data=t.encode(new))
 
 
 def _plan_block(plan: Plan, root: Path, rel: str, body: str, prev: dict | None) -> dict:
-    """Blok ck w pliku człowieka (wskaźnik do instrukcji). Zwraca opis do manifestu."""
+    """A ck block in a human file (a pointer to the instructions). Returns the description for the manifest."""
     t = _read(root / rel)
     try:
         same = prev is not None and blocks.span(t.text, MD_BEGIN, MD_END) is not None
@@ -629,7 +629,7 @@ def _eol_same(path: Path, data: bytes) -> bool:
 
 
 def _default_config(path: Path) -> bool:
-    """Ustawienia projektu w postaci, w jakiej tworzy je ck (rozpoznanie bez manifestu)."""
+    """Project settings in the form ck creates them (recognition without a manifest)."""
     try:
         data = read_json(path)
     except JsonError:
@@ -641,7 +641,7 @@ def _default_config(path: Path) -> bool:
 
 
 def _only_block(root: Path, rel: str, text: str) -> bool:
-    """Nieśledzony plik, w którym poza blokiem ck nie ma nic: utworzył go ck (rozpoznanie bez manifestu)."""
+    """An untracked file with nothing outside the ck block: ck created it (recognition without a manifest)."""
     try:
         span = blocks.span(text, MD_BEGIN, MD_END)
     except blocks.BlockError:
@@ -657,12 +657,12 @@ def _plan_pointers(plan: Plan, root: Path, mode: str, adapters: list[str], targe
     out = {}
     for rel, body in want.items():
         if (root / rel).is_symlink():
-            plan.notes.append(f"{rel} to link symboliczny ({os.readlink(root / rel)}); zostawiam go bez zmian")
+            plan.notes.append(f"{rel} is a symbolic link ({os.readlink(root / rel)}); leaving it unchanged")
             continue
         text = _read(root / rel).text
         outside = blocks.drop(text, MD_BEGIN, MD_END) if MD_BEGIN in text else text
         if f"@{target}" in outside or f"@./{target}" in outside:
-            continue                         # człowiek już wskazał instrukcje; nie dublujemy
+            continue                         # the human already points to the instructions; no duplicate
         info = _plan_block(plan, root, rel, body, prev.get(rel))
         if recovering and rel not in prev and _only_block(root, rel, text):
             info["created"] = True
@@ -677,24 +677,24 @@ def _plan_pointers(plan: Plan, root: Path, mode: str, adapters: list[str], targe
 
 
 def _hook_notes(adapters: list[str], events: dict, old_hooks: list, new_hooks: list) -> list[str]:
-    """Czego hooki modułów nie obejmą w danym narzędziu i kiedy narzędzie trzeba poprosić o ponowną zgodę."""
+    """What module hooks will not cover in a given tool and when the tool must be asked for consent again."""
     notes = []
     pre = events.get("pre-tool")
     for a in adapters:
         missing = modhooks.missing_kinds(a, pre["kinds"]) if pre else []
         if missing:
-            notes.append(f"{a}: hooki modułów przed użyciem narzędzia nie obejmą: {', '.join(missing)} "
-                         "(narzędzie nie ma takiego zdarzenia; np. Codex czyta pliki przez powłokę)")
+            notes.append(f"{a}: module hooks before tool use will not cover: {', '.join(missing)} "
+                         "(the tool has no such event; e.g. Codex reads files through the shell)")
     sig = lambda hs: sorted((h.get("module"), h.get("event"), h.get("sha256")) for h in hs)  # noqa: E731
     if "codex" in adapters and events and sig(old_hooks) != sig(new_hooks):
-        notes.append("codex: hooki modułów się zmieniły; zatwierdź je w Codex komendą /hooks, inaczej Codex ich "
-                     "nie uruchomi")
+        notes.append("codex: module hooks changed; approve them in Codex with the /hooks command, otherwise Codex "
+                     "will not run them")
     return notes
 
 
 def _plan_merges(plan: Plan, root: Path, mode: str, adapters: list[str], old: dict, recovering: bool = False,
                  events: dict | None = None) -> dict:
-    """Wpisy ck w plikach ustawień narzędzi (hooki guardów, kontekst Gemini): tylko nasze, reszta pliku zostaje."""
+    """ck entries in tool settings files (guard hooks, Gemini context): only ours, the rest of the file stays."""
     prev: dict = old.get("merges") or {}
     out = {}
     for m in tools.merges(events):
@@ -705,24 +705,24 @@ def _plan_merges(plan: Plan, root: Path, mode: str, adapters: list[str], old: di
         path = root / m.rel
         tracked = repo.tracked(root, m.rel)
         if enabled and tracked and mode != "shared" and not state:
-            plan.notes.append(f"{m.rel} jest w gicie, a tryb jest prywatny: nie zmieniam go, więc guardy w {m.adapter} "
-                              "nie są podpięte. Tryb zespołowy dopisze je do tego pliku (zmiana do commita).")
+            plan.notes.append(f"{m.rel} is in git and the mode is private: not changing it, so guards in {m.adapter} "
+                              "are not connected. Shared mode will append them to this file (a change to commit).")
             continue
         try:
             current = read_json(path)
         except JsonError as e:
-            plan.notes.append(f"{m.rel}: {e}; nie łączę ustawień {m.adapter} (popraw plik i uruchom ck update)")
+            plan.notes.append(f"{m.rel}: {e}; not merging the {m.adapter} settings (fix the file and run ck update)")
             if state:
                 out[m.rel] = state
             continue
         if current is not None and not isinstance(current, dict):
-            plan.notes.append(f"{m.rel}: oczekiwany obiekt JSON; pomijam")
+            plan.notes.append(f"{m.rel}: expected a JSON object; skipping")
             continue
         base = m.strip(current or {}, state)
-        before = state.get("before")              # bajty pliku sprzed pierwszego łączenia (latin-1)
+        before = state.get("before")              # file bytes from before the first merge (latin-1)
         if enabled:
             if current is not None and not state and recovering and base != current:
-                state["created"] = not base and not tracked     # wpisy ck bez zapisu stanu: plik po ck
+                state["created"] = not base and not tracked     # ck entries without saved state: a file left by ck
                 if base:
                     state["before"] = dump_json(base).decode("latin-1")
             elif current is not None and not state:
@@ -737,20 +737,20 @@ def _plan_merges(plan: Plan, root: Path, mode: str, adapters: list[str], old: di
             if isinstance(before, str):
                 try:
                     if json.loads(before.encode("latin-1").decode("utf-8-sig")) == new:
-                        data = before.encode("latin-1")   # format człowieka wraca bajt w bajt
+                        data = before.encode("latin-1")   # the human's format returns byte for byte
                 except ValueError:
                     pass
         if current is None:
-            plan.add("create", m.rel, f"guardy {m.adapter}", data=data)
+            plan.add("create", m.rel, f"{m.adapter} guards", data=data)
         elif new != current or (not enabled and path.read_bytes() != data):
             if not enabled and state.get("created") and not new and not tracked:
-                plan.add("delete", m.rel, "utworzony przez ck")
+                plan.add("delete", m.rel, "created by ck")
             else:
                 plan.add("merge", m.rel, m.adapter if enabled else f"- {m.adapter}", data=data)
     return out
 
 
-# ---------------------------------------------------------------- blokada i sprawdzenie zapisu
+# ---------------------------------------------------------------- lock and write check
 
 LOCK_NAME = "ck-adlc.lock"
 LOCK_STALE_S = 600
@@ -768,12 +768,12 @@ def _acquire(path: Path) -> bool:
 
 @contextlib.contextmanager
 def exclusive(root: Path):
-    """Jedna komenda `ck` zmieniająca repo naraz. Blokada leży w katalogu gita (nie w drzewie roboczym), więc
-    nie pojawia się w `git status`; blokada starsza niż 10 minut to ślad po przerwanym procesie. Leży we wspólnym
-    katalogu gita, bo worktree dzielą `info/exclude` i hooki."""
+    """One `ck` command changing the repo at a time. The lock lies in the git directory (not in the working tree), so
+    it does not show up in `git status`; a lock older than 10 minutes was left by an interrupted process. It lies in the
+    common git directory, because worktrees share `info/exclude` and hooks."""
     if not repo.git_works(root):
-        raise LifecycleError("nie mogę uruchomić gita w tym repo (brak git w PATH?); bez niego ck nie wie, które pliki "
-                             "są śledzone, więc nic nie zmieniam. Dodaj git do PATH i uruchom ponownie.")
+        raise LifecycleError("cannot run git in this repo (no git in PATH?); without it ck does not know which files "
+                             "are tracked, so nothing is changed. Add git to PATH and run again.")
     path = repo.common_dir(root) / LOCK_NAME
     held = False
     if path.parent.is_dir():
@@ -788,8 +788,8 @@ def exclusive(root: Path):
                     path.unlink()
                 held = _acquire(path)
             if not held:
-                raise LifecycleError(f"inna komenda ck zmienia to repo (blokada {path}, od {int(age)} s). "
-                                     "Poczekaj na nią; jeśli żadna nie działa, usuń ten plik.")
+                raise LifecycleError(f"another ck command is changing this repo (lock {path}, for {int(age)} s). "
+                                     "Wait for it; if none is running, remove this file.")
     try:
         yield
     finally:
@@ -803,8 +803,8 @@ def _target(plan: Plan, step: Step) -> Path:
 
 
 def unwritable(plan: Plan) -> list[str]:
-    """Cele planu, których nie da się zapisać (bez zmiany treści: plik otwierany do dopisania, w katalogu
-    próbny plik tymczasowy). Wzór z `tf` `update.py` (`preflight`)."""
+    """Plan targets that cannot be written (without changing content: a file is opened for appending, in a directory
+    a temporary probe file is made). Modelled on `tf` `update.py` (`preflight`)."""
     targets = [(s.rel, _target(plan, s)) for s in plan.steps if s.op in CHANGES]
     if plan.manifest is not None:
         targets.append((MANIFEST, plan.root / MANIFEST))
@@ -812,13 +812,13 @@ def unwritable(plan: Plan) -> list[str]:
     outside = {s.rel for s in plan.steps if s.op in CHANGES and s.path is None and not inside(plan.root, _target(plan, s))}
     for label, t in targets:
         if label in outside:
-            bad.append(f"{label} (wychodzi poza repo przez link symboliczny)")
+            bad.append(f"{label} (leaves the repo through a symbolic link)")
             continue
         if t.is_file():
             try:
                 open(t, "ab").close()
             except OSError:
-                if not _own_read_only(t):    # własny plik tylko do odczytu: write_bytes zdejmie atrybut
+                if not _own_read_only(t):    # own read-only file: write_bytes clears the attribute
                     bad.append(label)
                     continue
         d = t if t.is_dir() else t.parent
@@ -838,7 +838,7 @@ def unwritable(plan: Plan) -> list[str]:
 
 
 def _own_read_only(path: Path) -> bool:
-    """Własny plik bez prawa zapisu (chmod 444, atrybut tylko do odczytu na Windows): ck może je przywrócić."""
+    """Own file without write permission (chmod 444, read-only attribute on Windows): ck can restore it."""
     try:
         st = path.stat()
     except OSError:
@@ -851,17 +851,17 @@ def preflight(plan: Plan, command: str) -> None:
     bad = unwritable(plan)
     if bad:
         raise LifecycleError(
-            f"nie mogę zapisać: {', '.join(bad)}; nic nie zmieniłem.\n"
-            "Jeśli komendę uruchomił agent, jego piaskownica blokuje te katalogi celowo. "
-            f"Uruchom ją sam w terminalu: {command}")
+            f"cannot write: {', '.join(bad)}; nothing was changed.\n"
+            "If an agent ran the command, its sandbox blocks these directories on purpose. "
+            f"Run it yourself in a terminal: {command}")
 
 
-# ---------------------------------------------------------------- wykonanie, kopia, rollback
+# ---------------------------------------------------------------- execution, backup, rollback
 
 
 def snapshot(root: Path, rels: list[str], label_version: str) -> Path:
-    """Kopia podanych plików, manifestu i `.git/info/exclude` w `.ck-adlc/backup/<czas>-v<wersja>/`.
-    Pliki dodane później przez plan dopisuje `record_added`, żeby rollback mógł je usunąć. Zostają 3 ostatnie."""
+    """Backup of the given files, the manifest and `.git/info/exclude` in `.ck-adlc/backup/<time>-v<version>/`.
+    Files added later by the plan are recorded by `record_added`, so that rollback can remove them. The last 3 stay."""
     stamp = time.strftime("%Y%m%d-%H%M%S")
     base = root / BACKUP_DIR
     dest, n = base / f"{stamp}-v{label_version}", 1
@@ -878,7 +878,7 @@ def snapshot(root: Path, rels: list[str], label_version: str) -> Path:
     dest.mkdir(parents=True, exist_ok=True)
     write_json(dest / "backup.json", {
         "version": label_version, "createdNs": time.time_ns(), "files": copied, "added": {},
-        # latin-1 odwzorowuje każdy bajt na znak i z powrotem: exclude wraca bajt w bajt
+        # latin-1 maps every byte to a character and back: exclude returns byte for byte
         "exclude": ex.read_bytes().decode("latin-1") if ex.is_file() else "",
         "manifestExisted": (root / MANIFEST).is_file(),
         "hook": _hook_copy(root),
@@ -898,7 +898,7 @@ def record_added(dest: Path, plan: Plan) -> None:
     meta["added"] = {s.rel: sha256(s.data) for s in plan.steps
                      if s.op in ("add", "create") and s.path is None and s.data is not None
                      and s.rel not in meta["files"]}
-    # Stan po zmianie: rollback nie nadpisze pliku, który ktoś zmienił już po aktualizacji (bez --force).
+    # State after the change: rollback will not overwrite a file someone changed after the update (without --force).
     meta["written"] = {rel: file_sha(plan.root / rel) for rel in meta["files"] if rel != MANIFEST}
     write_json(dest / "backup.json", meta)
 
@@ -910,7 +910,7 @@ def backups(root: Path) -> list[Path]:
     found = []
     for d in base.iterdir():
         if not d.is_dir():
-            continue                       # zabłąkany plik w katalogu kopii
+            continue                       # a stray file in the backup directory
         try:
             meta = read_json(d / "backup.json")
         except (JsonError, OSError):
@@ -932,9 +932,9 @@ def execute(plan: Plan) -> None:
         elif s.op in ("remove", "delete"):
             if target.is_file():
                 if _own_read_only(target):
-                    os.chmod(target, target.stat().st_mode | stat.S_IWUSR)   # Windows nie usuwa plików tylko do odczytu
+                    os.chmod(target, target.stat().st_mode | stat.S_IWUSR)   # Windows does not remove read-only files
                 target.unlink()
-                if s.path is None:              # katalogi poza drzewem (np. .git/hooks) zostają
+                if s.path is None:              # directories outside the tree (e.g. .git/hooks) stay
                     prune_empty(root, target.parent)
         elif s.op == "purge":
             _purge(target, keep=s.note == KEEP_ME)
@@ -958,22 +958,22 @@ def _purge(ck_dir: Path, keep: bool) -> None:
 
 
 def rollback(root: Path, force: bool = False) -> list[str]:
-    """Przywraca stan z ostatniej kopii i ją zużywa (kolejny rollback sięga do wcześniejszej). Pliki zmienione po
-    aktualizacji zostają (z --force wracają do kopii)."""
+    """Restores the state from the last backup and consumes it (the next one goes to the earlier one). Files changed
+    after the update stay (with --force they return to the backup)."""
     copies = backups(root)
     if not copies:
-        raise LifecycleError(f"brak kopii w {BACKUP_DIR}; nie ma do czego wrócić")
+        raise LifecycleError(f"no backup in {BACKUP_DIR}; there is nothing to go back to")
     src = copies[-1]
     damaged = sorted(d.name for d in (root / BACKUP_DIR).iterdir()
                      if d.is_dir() and BACKUP_NAME.match(d.name) and d.name > src.name and d not in copies)
     if damaged:
-        raise LifecycleError(f"ostatnia kopia {damaged[-1]} jest uszkodzona (brak albo zły backup.json); nic nie "
-                             f"zmieniłem. Przenieś ją poza {BACKUP_DIR}, żeby wrócić do wcześniejszej ({src.name}).")
+        raise LifecycleError(f"the last backup {damaged[-1]} is damaged (no backup.json or a bad one); nothing was "
+                             f"changed. Move it out of {BACKUP_DIR} to go back to the earlier one ({src.name}).")
     meta = read_json(src / "backup.json")
     missing = [rel for rel in meta.get("files", []) if not (src / "files" / rel).is_file()]
     if missing:
-        raise LifecycleError(f"kopia {src.name} jest niepełna (brak np. {missing[0]}); nic nie zmieniłem. "
-                             f"Przenieś ją poza {BACKUP_DIR}, żeby wrócić do wcześniejszej.")
+        raise LifecycleError(f"backup {src.name} is incomplete (missing e.g. {missing[0]}); nothing was changed. "
+                             f"Move it out of {BACKUP_DIR} to go back to the earlier one.")
     done, left = [], []
     for rel, h in (meta.get("added") or {}).items():
         p = root / rel
@@ -1009,17 +1009,17 @@ def rollback(root: Path, force: bool = False) -> list[str]:
     remove_tree(src)
     restored = [rel for rel in meta.get("files", []) if rel not in left]
     earlier = backups(root)
-    if earlier and restored:            # zapis rollbacku to zapis ck: kolejny rollback może go cofnąć
+    if earlier and restored:            # a rollback write is a ck write: the next rollback can undo it
         prev = read_json(earlier[-1] / "backup.json")
         if isinstance(prev.get("written"), dict):
             prev["written"].update({rel: file_sha(root / rel) for rel in restored if rel in prev["written"]})
             write_json(earlier[-1] / "backup.json", prev)
     if left:
-        done.append("zostawione (zmienione po aktualizacji; --force przywróci kopię): " + ", ".join(left))
+        done.append("left in place (changed after the update; --force restores the backup): " + ", ".join(left))
     return done
 
 
-# ---------------------------------------------------------------- komendy
+# ---------------------------------------------------------------- commands
 
 
 @dataclass
@@ -1032,8 +1032,8 @@ class Result:
 
 def load_modules(root: Path, resolved: config.Resolved | None = None, lock: dict | None = None,
                  me_lock: dict | None = None, fetch: bool = True) -> tuple[list[tuple[modules.Module, dict]], list[str]]:
-    """Moduły włączone w ustawieniach, z treścią według przypięć. Błąd modułu zatrzymuje całą operację
-    (LifecycleError), żeby `update` nie usunął plików modułu, którego akurat nie da się pobrać."""
+    """Modules enabled in the settings, with content according to the pins. A module error stops the whole operation
+    (LifecycleError), so that `update` does not remove the files of a module that cannot be fetched right now."""
     try:
         resolved = resolved or config.load(root)
         if lock is None:
@@ -1042,35 +1042,35 @@ def load_modules(root: Path, resolved: config.Resolved | None = None, lock: dict
         raise LifecycleError(str(e)) from None
     pins, missing = modules.wanted(root, resolved, lock if isinstance(lock, dict) else {}, me_lock)
     required = resolved.value("modules.required") or []
-    notes = [f"moduł {n} jest wymagany (modules.required), ale nie ma przypięcia źródła; dodaj go: ck module add "
-             f"<źródło> (źródła: ck module available)" if n in required else
-             f"moduł {n} jest włączony w ustawieniach, ale nie ma przypięcia źródła; "
-             f"ck module add <źródło> albo usuń go z modules.enabled" for n in missing]
+    notes = [f"module {n} is required (modules.required) but has no source pin; add it: ck module add "
+             f"<source> (sources: ck module available)" if n in required else
+             f"module {n} is enabled in the settings but has no source pin; "
+             f"ck module add <source> or remove it from modules.enabled" for n in missing]
     out: list[tuple[modules.Module, dict]] = []
     entry = resolved.entries.get("modules.sources")
     for name, pin in sorted(pins.items()):
         try:
             src = modules.source_of_pin(pin, root)
             if not modules.allowed(src, entry):
-                raise modules.ModuleError(f"{name}: źródło {pin.get('source')} jest poza modules.sources "
-                                          f"({', '.join(entry.value)}); usuń moduł albo zmień źródło")
+                raise modules.ModuleError(f"{name}: source {pin.get('source')} is outside modules.sources "
+                                          f"({', '.join(entry.value)}); remove the module or change the source")
             out.append((modules.load(root, name, pin, fetch=fetch), pin))
         except modules.ModuleError as e:
             raise LifecycleError(str(e)) from None
     core = {rel.split("/")[2] for rel in generated_files()}
     errors = modules.collisions([m for m, _ in out], core)
     if errors:
-        raise LifecycleError("moduły w konflikcie:\n" + "\n".join(f"  - {e}" for e in errors))
+        raise LifecycleError("modules in conflict:\n" + "\n".join(f"  - {e}" for e in errors))
     return out, notes
 
 
 def _guard_org(root: Path, detach: bool) -> None:
-    """Odłączenie polityki z repo organizacji tylko jawnie (`--detach-org`); zmiana i tak idzie do review."""
+    """The organization repo policy is detached only explicitly (`--detach-org`); the change is reviewed anyway."""
     try:
         project = read_json(root / CONFIG, {}) or {}
         lock = read_json(root / LOCK, {}) or {}
     except JsonError:
-        return                               # uszkodzony plik zgłosi plan
+        return                               # the plan will report a damaged file
     why = orgsource.detached(project.get("extends") if isinstance(project, dict) else None,
                              lock if isinstance(lock, dict) else {})
     if why and not detach:
@@ -1102,12 +1102,12 @@ def run_install(root: Path, *, mode: str, adapters: list[str], detected: list[st
 
 def run_update(root: Path, *, force: bool, dry: bool, sysinfo: SystemInfo, detected: list[str],
                command: str = "ck update", detach_org: bool = False) -> Result:
-    """Kolejność: plan (sprawdza repo, nic nie zmienia) → sprawdzenie zapisu → kopia → migracje → plan po
-    migracjach → wykonanie. Dzięki temu błąd w repo zatrzymuje wszystko, a rollback cofa też migracje."""
+    """Order: plan (checks the repo, changes nothing) → write check → backup → migrations → plan after
+    migrations → execution. This way an error in the repo stops everything, and rollback also undoes migrations."""
     with exclusive(root):
         old = read_manifest(root)
         if old is None:
-            raise LifecycleError("ck-adlc nie jest zainstalowany w tym repo; najpierw ck install")
+            raise LifecycleError("ck-adlc is not installed in this repo; run ck install first")
         _guard_org(root, detach_org)
         org = orgsource.resolve_for(root, refresh=True)
         mods, mod_notes = load_modules(root)
@@ -1117,7 +1117,7 @@ def run_update(root: Path, *, force: bool, dry: bool, sysinfo: SystemInfo, detec
         plan.notes += mod_notes
         from_v = old.get("version", "0.0.0")
         if dry:
-            notes = [f"migracja {v}: {d} (--dry-run: nie uruchomiona)"
+            notes = [f"migration {v}: {d} (--dry-run: not run)"
                      for v, d, _fn in migrations.pending(from_v, __version__)]
             return Result(plan, notes=org.notes + notes)
         preflight(plan, command)
@@ -1132,7 +1132,7 @@ def run_update(root: Path, *, force: bool, dry: bool, sysinfo: SystemInfo, detec
             preflight(plan, command)
         execute(plan)
         if not plan.changes and not mig and from_v == __version__:
-            remove_tree(saved)              # nic się nie zmieniło: pusta kopia wypchnęłaby starsze, użyteczne
+            remove_tree(saved)              # nothing changed: an empty backup would push out older, useful ones
             saved = None
         else:
             record_added(saved, plan)
@@ -1144,12 +1144,12 @@ SCOPES = {"project": config.PROJECT, "me": config.PERSON_REPO}
 
 def run_modules(root: Path, changes: list[tuple[str, str, dict | None]], *, dry: bool, sysinfo: SystemInfo,
                 command: str = "ck module") -> Result:
-    """Włączenie, zmiana przypięcia albo wyłączenie modułów: `changes` to (zakres `project`|`me`, nazwa,
-    przypięcie albo None = usuń). Ustawienia, przypięcia i pliki zmieniają się jednym planem z kopią."""
+    """Enabling modules, changing their pins or disabling them: `changes` is (scope `project`|`me`, name,
+    pin or None = remove). Settings, pins and files change in one plan with a backup."""
     with exclusive(root):
         old = read_manifest(root)
         if old is None:
-            raise LifecycleError("ck-adlc nie jest zainstalowany w tym repo; najpierw ck install")
+            raise LifecycleError("ck-adlc is not installed in this repo; run ck install first")
         _guard_org(root, False)
         try:
             project = read_json(root / CONFIG, {}) or {}
@@ -1182,9 +1182,9 @@ def run_modules(root: Path, changes: list[tuple[str, str, dict | None]], *, dry:
                 resolved = config.trial(root, SCOPES[scope], "modules.enabled",
                                         config.get_path(data[scope], "modules.enabled"))
             if len(touched) > 1:
-                resolved = None          # dwie warstwy naraz: końcowy stan liczymy po zapisie obu (niżej)
+                resolved = None          # two layers at once: final state computed after both are written (below)
         except config.ConfigError as e:
-            raise LifecycleError(f"ustawienia nie przyjmą tej zmiany: {e}") from None
+            raise LifecycleError(f"the settings do not accept this change: {e}") from None
         if resolved is None:
             layers, issues, org_info = config.load_layers(root)
             for lay in layers:
@@ -1197,14 +1197,14 @@ def run_modules(root: Path, changes: list[tuple[str, str, dict | None]], *, dry:
         still, _missing = modules.wanted(root, resolved, {"modules": lock_mods}, {"modules": me_mods})
         for n in removed:
             if n in (resolved.value("modules.required") or []):
-                raise LifecycleError(f"{n} jest wymagany (modules.required w ustawieniach projektu albo organizacji); "
-                                     "nie da się go wyłączyć")
+                raise LifecycleError(f"{n} is required (modules.required in the project or organization settings); "
+                                     "it cannot be disabled")
             layer = next((lay for lay, names in modules.enabled_by_layer(resolved).items() if n in names), None)
             if layer:
-                raise LifecycleError(f"{n} jest nadal włączony w warstwie {layer}; usuń go tam "
+                raise LifecycleError(f"{n} is still enabled in layer {layer}; remove it there "
                                      f"(ck module remove {n} {'--me' if layer != config.PROJECT else '--project'})")
             if n in still:
-                raise LifecycleError(f"{n} nadal ma przypięcie i jest włączony")
+                raise LifecycleError(f"{n} still has a pin and is enabled")
         mods, mod_notes = load_modules(root, resolved, {"modules": lock_mods}, {"modules": me_mods})
         org = orgsource.resolve_for(root, refresh=False)
         settings = {}
@@ -1219,7 +1219,7 @@ def run_modules(root: Path, changes: list[tuple[str, str, dict | None]], *, dry:
         plan.notes += mod_notes
         grew = [o for o in plan.budget if o.used > int((old.get("budget") or {}).get(o.adapter) or 0)]
         if grew and any(p is not None for _s, _n, p in changes):
-            raise LifecycleError("zmiana przekracza budżet listy skilli:\n" + "\n".join(f"  - {o.text()}" for o in grew))
+            raise LifecycleError("change exceeds the skill list budget:\n" + "\n".join(f"  - {o.text()}" for o in grew))
         if dry:
             return Result(plan, notes=org.notes)
         preflight(plan, command)
@@ -1240,7 +1240,7 @@ def run_uninstall(root: Path, *, keep_config: bool, dry: bool, command: str = "c
     with exclusive(root):
         old = read_manifest(root)
         if old is None:
-            raise LifecycleError("ck-adlc nie jest zainstalowany w tym repo (brak .ck-adlc/manifest.json)")
+            raise LifecycleError("ck-adlc is not installed in this repo (no .ck-adlc/manifest.json)")
         plan = plan_uninstall(root, old, keep_config)
         if dry:
             return Result(plan)
@@ -1249,7 +1249,7 @@ def run_uninstall(root: Path, *, keep_config: bool, dry: bool, command: str = "c
         return Result(plan, done=True)
 
 
-# ---------------------------------------------------------------- odinstalowanie
+# ---------------------------------------------------------------- uninstall
 
 
 def plan_uninstall(root: Path, old: dict, keep_config: bool) -> Plan:
@@ -1257,18 +1257,18 @@ def plan_uninstall(root: Path, old: dict, keep_config: bool) -> Plan:
     adopted: dict = old.get("adopted") or {}
     for rel, h in sorted((old.get("files") or {}).items()):
         if rel.startswith(CK_DIR + "/"):
-            continue                       # znika razem z katalogiem .ck-adlc
+            continue                       # disappears together with the .ck-adlc directory
         cur = file_sha(root / rel)
         if cur is None:
             continue
         how = adopted.get(rel)
         original = root / ORIGINALS / rel
         if cur != h:
-            plan.add("keep", rel, "zmieniony ręcznie; usuń sam, jeśli niepotrzebny")
+            plan.add("keep", rel, "changed by hand; remove it yourself if not needed")
         elif how == "forced" and original.is_file():
-            plan.add("update", rel, "przywrócony oryginał sprzed --force", data=original.read_bytes())
+            plan.add("update", rel, "restored the original from before --force", data=original.read_bytes())
         elif how:
-            plan.add("keep", rel, "był w repo przed instalacją")
+            plan.add("keep", rel, "was in the repo before the install")
         else:
             plan.add("remove", rel)
     _plan_unhook(plan, root, old.get("hook") or {})
@@ -1285,16 +1285,16 @@ def plan_uninstall(root: Path, old: dict, keep_config: bool) -> Plan:
     for key, rel in (("config", CONFIG), ("lock", LOCK)):
         mine = created.get(key)
         if not mine or not (root / rel).exists():
-            continue                       # nie nasz plik: zostaje, a po zdjęciu exclude jest widoczny jak przedtem
+            continue                       # not our file: it stays, and once exclude is removed it is visible as before
         if repo.tracked(root, rel):
-            plan.add("keep", rel, "jest w gicie (ustawienia zespołu)")
+            plan.add("keep", rel, "is in git (team settings)")
         elif keep_config:
             plan.add("keep", rel, "--keep-config")
             kept_entries.append("/" + rel)
         elif key == "lock" or file_sha(root / rel) == mine:
-            plan.add("delete", rel, "utworzony przez ck" + (", bez zmian" if key == "config" else ""))
+            plan.add("delete", rel, "created by ck" + (", unchanged" if key == "config" else ""))
         else:
-            plan.add("keep", rel, "zmieniony od instalacji (ustawienia projektu); usuń sam, jeśli niepotrzebny")
+            plan.add("keep", rel, "changed since the install (project settings); remove it yourself if not needed")
     if keep_config:
         for rel in (modules.ME_LOCK, config.ME_FILE):
             if (root / rel).is_file():

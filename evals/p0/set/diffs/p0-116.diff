@@ -1,4 +1,4 @@
-Opis zmiany: Słowo „sukces” w logu zamiast „ok”.
+Change description: The word "sukces" in the log instead of "ok".
 
 --- a/sklep/auth.py
 +++ b/sklep/auth.py

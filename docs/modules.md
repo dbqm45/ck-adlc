@@ -1,103 +1,103 @@
-# Moduły
+# Modules
 
-Moduł dokłada do harnessu skille, komendy i agentów (później ustawienia). Rdzeń go pobiera, sprawdza, przypina
-i generuje jego pliki we wszystkich narzędziach; niczego z modułu nie uruchamia. Decyzje:
-[ADR-0003](adr/0003-module-format.md) (format), [ADR-0008](adr/0008-shared-module-repo.md) (wspólne repo).
-Moduły organizacji: [dbqm45/ck-adlc-modules](https://github.com/dbqm45/ck-adlc-modules) (docelowo `<org>/ck-adlc-modules`).
+A module adds skills, commands and agents (later settings) to the harness. The core fetches it, checks it, pins it
+and generates its files in all tools; it runs nothing from the module. Decisions:
+[ADR-0003](adr/0003-module-format.md) (format), [ADR-0008](adr/0008-shared-module-repo.md) (shared repo).
+Organization modules: [dbqm45/ck-adlc-modules](https://github.com/dbqm45/ck-adlc-modules) (eventually `<org>/ck-adlc-modules`).
 
-## Komendy
+## Commands
 
-| Komenda | Co robi |
+| Command | What it does |
 | --- | --- |
-| `ck module list` | moduły z wersją, zakresem, źródłem i stanem (kod `1`, gdy coś trzeba doinstalować) |
-| `ck module available` | moduły z katalogu (`modules.catalog`): najnowsza wersja, opis, stan w tym repo, zgoda `modules.sources` i gotowe `ck module add` (sieć) |
-| `ck module add <źródło>` | pobiera, sprawdza, pokazuje audyt i uprawnienia, przypina i generuje pliki |
-| `ck module remove <nazwa>` | wyłącza moduł i usuwa jego pliki (z kopią; `ck update --rollback` cofa) |
-| `ck module update [<nazwa>]` | przechodzi na najnowszy tag z tym samym prefiksem (`module-hello/v*`) albo nową treść gałęzi |
-| `ck module check <katalog>` | sprawdzenie modułu bez instalacji (CI repo modułów) |
+| `ck module list` | modules with version, scope, source and state (code `1` when something needs installing) |
+| `ck module available` | modules from the catalog (`modules.catalog`): latest version, description, state in this repo, `modules.sources` permission and a ready `ck module add` (network) |
+| `ck module add <source>` | fetches, checks, shows the audit and permissions, pins and generates files |
+| `ck module remove <name>` | disables the module and removes its files (with a backup; `ck update --rollback` undoes it) |
+| `ck module update [<name>]` | moves to the latest tag with the same prefix (`module-hello/v*`) or to the new content of the branch |
+| `ck module check <directory>` | checks a module without installing it (CI of the module repo) |
 
-Flagi: `--project` (domyślnie: `adlc.config.json` i `adlc.lock.json`), `--me` (tylko Ty w tym repo:
-`.ck-adlc/me.json` i `.ck-adlc/me.lock.json`), `--yes` (zgoda na uprawnienia i ostrzeżenia audytu),
+Flags: `--project` (default: `adlc.config.json` and `adlc.lock.json`), `--me` (only you in this repo:
+`.ck-adlc/me.json` and `.ck-adlc/me.lock.json`), `--yes` (consent to permissions and audit warnings),
 `--dry-run`, `--json`.
 
-## Źródła
+## Sources
 
-| Źródło | Przykład | Kiedy |
+| Source | Example | When |
 | --- | --- | --- |
-| katalog w repo git | `github:dbqm45/ck-adlc-modules/module-hello@module-hello/v0.1.0` | moduły organizacji i zespołów |
-| osobne repo modułu | `github:zespol/module-x/.@v1.0.0` | moduł z własnym repo |
-| ścieżka w repo projektu | `./tools/module-x` | moduł żyje razem z projektem |
-| ścieżka poza repo | `../module-x` z `--me` | praca nad modułem u siebie |
+| directory in a git repo | `github:dbqm45/ck-adlc-modules/module-hello@module-hello/v0.1.0` | organization and team modules |
+| separate module repo | `github:team/module-x/.@v1.0.0` | a module with its own repo |
+| path in the project repo | `./tools/module-x` | the module lives together with the project |
+| path outside the repo | `../module-x` with `--me` | working on a module locally |
 
-- Adres repo: `CK_GIT_BASE` (jak przy polityce organizacji), domyślnie `https://github.com/`.
-- `modules.sources` ogranicza źródła, gdy ustawi je organizacja albo projekt (lista `narrow`), np.
-  `git:github.com/<org>/ck-adlc-modules/*`. Ścieżka lokalna to `path:<ścieżka bezwzględna>`.
-- Projekt przyjmuje tylko źródło, które zespół zobaczy: repo git albo ścieżkę w repo projektu.
+- Repo address: `CK_GIT_BASE` (as with the organization policy), by default `https://github.com/`.
+- `modules.sources` restricts the sources when the organization or the project sets it (a `narrow` list), e.g.
+  `git:github.com/<org>/ck-adlc-modules/*`. A local path is `path:<absolute path>`.
+- A project accepts only a source the team can see: a git repo or a path in the project repo.
 
-## Przypięcie i zespół
+## Pinning and the team
 
-`ck module add` zapisuje w locku źródło, wersję, commit i sumę treści:
+`ck module add` writes the source, version, commit and content sum to the lock:
 
 ```json
 {"modules": {"module-hello": {"source": "github:…/module-hello@module-hello/v0.1.0", "version": "0.1.0",
                               "sha256": "05a7…", "commit": "0ac8…"}}}
 ```
 
-- Treść leży w `~/.ck-adlc/cache/modules/<suma>.json` i w `.ck-adlc/modules/<nazwa>/` (poza gitem).
-- Członek zespołu po `git pull` widzi w `ck info` „nieaktualny (ck update)”; `ck install` albo `ck update` pobiera
-  dokładnie przypięty commit i sprawdza sumę. Inna treść pod tą samą wersją to błąd, nie cicha zmiana.
-- `ck module update` zmienia przypięcie tylko po sprawdzeniu nowej wersji (audyt, uprawnienia).
-- Moduł z `modules.required` (projekt albo organizacja) jest problemem w `ck info`, dopóki go nie ma, i nie da się
-  go wyłączyć.
+- The content is in `~/.ck-adlc/cache/modules/<sum>.json` and in `.ck-adlc/modules/<name>/` (outside git).
+- After `git pull` a team member sees "outdated (ck update)" in `ck info`; `ck install` or `ck update` fetches
+  exactly the pinned commit and checks the sum. Different content under the same version is an error, not a silent change.
+- `ck module update` changes the pin only after checking the new version (audit, permissions).
+- A module from `modules.required` (project or organization) is a problem in `ck info` as long as it is missing, and it cannot
+  be disabled.
 
-## Sprawdzenia przy dodaniu
+## Checks when adding
 
-1. **Manifest** `ck-module.json`: `name` (`module-…`), `version` (SemVer), `type`, `core` (zakres wersji rdzenia,
-   np. `>=0.1 <1.0`), `requires`, `provides.skills` (wzorce katalogów z `SKILL.md`), `provides.commands`,
-   `provides.agents` (wzorce plików, np. `agents/*.md`), `provides.hooks` (sekcja „Hooki modułu”),
+1. **Manifest** `ck-module.json`: `name` (`module-…`), `version` (SemVer), `type`, `core` (range of core versions,
+   e.g. `>=0.1 <1.0`), `requires`, `provides.skills` (patterns of directories with `SKILL.md`), `provides.commands`,
+   `provides.agents` (file patterns, e.g. `agents/*.md`), `provides.hooks` (section "Module hooks"),
    `permissions` (`network`, `env`, `timeoutSec`).
-2. **Skille**: nazwa z prefiksem `ck-`, `name` równe nazwie katalogu, `description` do 1024 znaków,
-   `invocation` (`model` domyślnie albo `path`, sekcja „Skille ścieżek”). Nazwa bez treści (`ck-helper`,
-   `ck-pr`) dostaje uwagę: Codex pokazuje modelowi same nazwy.
-   **Agenci** (format: [plan, sekcja 9a](plan.md); pliki narzędzi: [adapters.md](adapters.md#agenci-modułów)):
-   `name` bez prefiksu i równe nazwie pliku (w narzędziu `ck-<name>`), `description` do 1024 znaków, `tier`
-   (`fast`, `std`, `deep`), `skills` (`ck-…`), `capabilities` (`read`, `edit`, `shell`, `web`, `mcp:<serwer>`;
-   `read` jest zawsze), `invocation` (`auto`, `explicit`), `reason` (po co osobny agent: świeży kontekst, tylko odczyt, inny model; bez
-   niego uwaga, od 0.8.0 błąd), niepusta instrukcja. Inne pola są pomijane z uwagą.
-3. **Komendy**: `commands/<nazwa>.md` z `description`; nazwa nie może być komendą rdzenia (`ck`, `help`, `init`,
-   `module`). W narzędziu: `/ck:<nazwa>` (Codex `$ck:<nazwa>`, Copilot `/ck-<nazwa>`).
-4. **Kolizje**: ten sam skill albo komenda w dwóch modułach, komenda `x` i skill `ck-x` (Codex i Copilot dostają
-   komendę jako skill `ck-x`), ten sam agent w dwóch modułach, brak modułu z `requires`, skill agenta spoza
-   rdzenia, modułu i jego `requires`.
-5. **Audyt** (z `tf` `skill_audit.py`): `high` to odmowa (instrukcje omijające zasady, pobranie kodu z sieci do
-   powłoki, dostęp do kluczy, niewidoczne znaki, sieć w skrypcie bez `permissions.network`); `medium` (plik
-   binarny, wykonanie kodu w locie, długi base64, hooki we frontmatterze, szerokie `allowed-tools`, agent z powłoką
-   i siecią) wymaga zgody.
-6. **Uprawnienia**: `permissions.network` i `permissions.env` człowiek zatwierdza (`--yes` albo pytanie).
-   `permissions.env` to nazwy zmiennych, które dostają hooki modułu obok krótkiej listy (PATH, HOME…).
-   `["*"]` daje całe środowisko narzędzia (np. weryfikatory `module-gates` uruchamiają testy projektu), a audyt
-   pokazuje to jako `env-all`.
+2. **Skills**: name with the `ck-` prefix, `name` equal to the directory name, `description` up to 1024 characters,
+   `invocation` (`model` by default or `path`, section "Path skills"). A name without meaning (`ck-helper`,
+   `ck-pr`) gets a note: Codex shows the model only the names.
+   **Agents** (format: [plan, section 9a](plan.md); tool files: [adapters.md](adapters.md#module-agents)):
+   `name` without the prefix and equal to the file name (in the tool `ck-<name>`), `description` up to 1024 characters, `tier`
+   (`fast`, `std`, `deep`), `skills` (`ck-…`), `capabilities` (`read`, `edit`, `shell`, `web`, `mcp:<server>`;
+   `read` is always there), `invocation` (`auto`, `explicit`), `reason` (why a separate agent: fresh context, read only, a different model; without
+   it a note, from 0.8.0 an error), non-empty instructions. Other fields are ignored with a note.
+3. **Commands**: `commands/<name>.md` with `description`; the name cannot be a core command (`ck`, `help`, `init`,
+   `module`). In the tool: `/ck:<name>` (Codex `$ck:<name>`, Copilot `/ck-<name>`).
+4. **Collisions**: the same skill or command in two modules, command `x` and skill `ck-x` (Codex and Copilot get
+   the command as skill `ck-x`), the same agent in two modules, a missing module from `requires`, an agent's skill from outside
+   the core, the module and its `requires`.
+5. **Audit** (from `tf` `skill_audit.py`): `high` is a refusal (instructions that bypass the rules, code fetched from the network into
+   a shell, access to keys, invisible characters, network in a script without `permissions.network`); `medium` (a binary
+   file, code executed on the fly, long base64, hooks in the frontmatter, broad `allowed-tools`, an agent with shell
+   and network) requires consent.
+6. **Permissions**: the human approves `permissions.network` and `permissions.env` (`--yes` or a question).
+   `permissions.env` holds the names of variables the module's hooks get besides a short list (PATH, HOME…).
+   `["*"]` gives the tool's whole environment (e.g. the `module-gates` verifiers run the project's tests), and the audit
+   shows it as `env-all`.
 
-## Katalog modułów
+## Module catalog
 
-`modules.catalog` wskazuje repo z modułami, zwykle wspólne repo organizacji ([ADR-0008](adr/0008-shared-module-repo.md)):
+`modules.catalog` points to a repo with modules, usually the organization's shared repo ([ADR-0008](adr/0008-shared-module-repo.md)):
 
 ```json
 { "modules": { "catalog": ["github:<org>/ck-adlc-modules"] } }
 ```
 
-`ck module available` czyta tagi `module-<nazwa>/vX.Y.Z` (`git ls-remote`), pobiera manifest najnowszej wersji
-każdego modułu i pokazuje go z gotową komendą `ck module add`. Katalog tylko pokazuje: o tym, skąd wolno
-instalować, decyduje `modules.sources`, a moduł spoza niej jest oznaczony. Z tego korzysta `/ck:module` w
-narzędziu agentowym: lista, opis wybranego modułu i włączenie na prośbę użytkownika.
+`ck module available` reads the `module-<name>/vX.Y.Z` tags (`git ls-remote`), fetches the manifest of the latest version
+of each module and shows it with a ready `ck module add` command. The catalog only shows: `modules.sources` decides where
+you may install from, and a module outside it is marked. `/ck:module` in the agent tool uses
+this: a list, a description of the chosen module, and enabling it at the user's request.
 
-Agent nie zmienia modułów bez człowieka: `ck module add|remove|update`, `ck config set|unset`, `ck install`,
-`ck update` i `ck uninstall` uruchomione przez agenta zawsze wymagają zgody człowieka w narzędziu
-([security.md](security.md)); podgląd z `--dry-run` przechodzi.
+An agent does not change modules without a human: `ck module add|remove|update`, `ck config set|unset`, `ck install`,
+`ck update` and `ck uninstall` run by an agent always require the human's consent in the tool
+([security.md](security.md)); a preview with `--dry-run` passes.
 
-## Hooki modułu
+## Module hooks
 
-Moduł może wymusić krok zamiast o nim przypominać ([ADR-0011](adr/0011-module-hooks.md)):
+A module can enforce a step instead of reminding about it ([ADR-0011](adr/0011-module-hooks.md)):
 
 ```json
 { "provides": { "hooks": [
@@ -106,70 +106,70 @@ Moduł może wymusić krok zamiast o nim przypominać ([ADR-0011](adr/0011-modul
 ] } }
 ```
 
-- `stop`: koniec tury modelu (Claude i Codex `Stop`, Gemini `AfterAgent`, Copilot `agentStop`). `pre-tool`: przed
-  użyciem narzędzia z `tools` (`shell`, `write`, `read`; Codex nie ma zdarzenia dla odczytu, czyta przez powłokę).
-- `run`: skrypt modułu w Pythonie. Dostaje na stdin JSON: `event`, `host`, `session_id`, `cwd`, `root`, dla `stop`
-  `last_message`, `attempt`, `max_attempts` i `commands` (komendy projektu jak w `ck init --facts`), dla
-  `pre-tool` `tool`, `tool_name`, `command`, `paths`. Zawsze `transcript`: ścieżka zapisu sesji, gdy narzędzie ją
-  podaje (inaczej pusty napis), i `settings`: ustawienia modułu po scaleniu warstw,
-  klucze bez przestrzeni (`verify.kinds`, nie `gates.verify.kinds`).
-  Odpowiada `{}` albo `{"block": true, "reason": "…"}`; `"escalate": true` przekazuje sprawę człowiekowi od razu.
-  Opcjonalnie `"kind"` (rodzaj blokady, np. `verify`, `scope`, `bug-order`) i `"labels"` (np. `{"path": "bug"}`)
-  trafiają do dziennika i do `ck info --stats`.
-- Narzędzie woła jeden wpis na zdarzenie: `ck hook stop --host …`. `ck hook` uruchamia skrypty modułów po kolei,
-  sprawdza ich sumy z manifestu instalacji i tłumaczy odpowiedź na format narzędzia.
-- Limit rund: po `hooks.maxAttempts` blokadach z rzędu (domyślnie 2) kolejna blokada każe zakończyć turę raportem,
-  a następne zakończenie przechodzi. Codex i Gemini nie mają własnego limitu.
-- Błąd skryptu, przekroczony czas i skrypt zmieniony po instalacji blokują. Przy ponownej próbie zakończenia błąd
-  przepuszcza, żeby uszkodzony hook nie zapętlił sesji.
-- Codex uruchamia zmienione hooki projektu dopiero po zgodzie (`/hooks`); `ck module add` i `ck info` o tym mówią.
-- Dziennik hooków (telemetria lokalna, nic nie jest wysyłane): `.git/ck-adlc/hooks/log.jsonl`, po 5 MB
-  poprzedni w `log.1.jsonl`. Wpis na każde zakończenie tury z modułami (wynik, runda, czas skryptów, rodzaj
-  blokady, etykiety), na każdą odmowę przed narzędziem i na zdarzenia modułów (`"event": "module"`, np. start
-  zadania, recenzja, zatwierdzenie). Moduł dopisuje zdarzenie sam do pliku spod `git rev-parse --git-path
+- `stop`: the end of the model's turn (Claude and Codex `Stop`, Gemini `AfterAgent`, Copilot `agentStop`). `pre-tool`: before
+  a tool from `tools` is used (`shell`, `write`, `read`; Codex has no event for reading, it reads through the shell).
+- `run`: the module's Python script. It gets JSON on stdin: `event`, `host`, `session_id`, `cwd`, `root`, for `stop`
+  `last_message`, `attempt`, `max_attempts` and `commands` (project commands as in `ck init --facts`), for
+  `pre-tool` `tool`, `tool_name`, `command`, `paths`. Always `transcript`: the path of the session record when the tool gives
+  it (otherwise an empty string), and `settings`: the module's settings after merging the layers,
+  keys without the namespace (`verify.kinds`, not `gates.verify.kinds`).
+  It answers `{}` or `{"block": true, "reason": "…"}`; `"escalate": true` refers the matter to the human right away.
+  Optionally `"kind"` (the kind of block, e.g. `verify`, `scope`, `bug-order`) and `"labels"` (e.g. `{"path": "bug"}`)
+  go to the log and to `ck info --stats`.
+- The tool calls one entry per event: `ck hook stop --host …`. `ck hook` runs the modules' scripts in order,
+  checks their sums from the installation manifest and translates the answer into the tool's format.
+- Round limit: after `hooks.maxAttempts` blocks in a row (2 by default) the next block orders the model to end the turn with a report,
+  and the following end of turn passes. Codex and Gemini have no limit of their own.
+- A script error, an exceeded time limit and a script changed after installation block. On another attempt to end the turn an error
+  lets it through, so that a broken hook does not loop the session.
+- Codex runs changed project hooks only after consent (`/hooks`); `ck module add` and `ck info` say so.
+- Hook log (local telemetry, nothing is sent): `.git/ck-adlc/hooks/log.jsonl`, after 5 MB
+  the previous one in `log.1.jsonl`. An entry for every end of turn with modules (result, round, script time, kind
+  of block, labels), for every refusal before a tool and for module events (`"event": "module"`, e.g. task
+  start, review, approval). A module appends an event itself to the file from `git rev-parse --git-path
   ck-adlc/hooks/log.jsonl`.
-- `ck info --stats [--days N] [--json]`: metryki per ścieżka zadania z dziennika i z historii git
+- `ck info --stats [--days N] [--json]`: metrics per task path from the log and from git history
   ([telemetry.md](telemetry.md)).
 
-## Skille ścieżek
+## Path skills
 
-Skill z `invocation: path` we frontmatterze nie trafia na listę skilli żadnego narzędzia. Zostaje w kopii modułu
-`.ck-adlc/modules/<moduł>/skills/<skill>/SKILL.md`, a komenda albo agent ścieżki każe go przeczytać z tej
-ścieżki. Taki skill nie zajmuje budżetu listy, działa tak samo w czterech narzędziach i jest chroniony przed
-zmianą przez agenta (guard: `.ck-adlc/`). Agent nie może wymieniać skilla ścieżki w polu `skills`.
+A skill with `invocation: path` in the frontmatter does not go on any tool's skill list. It stays in the module copy
+`.ck-adlc/modules/<module>/skills/<skill>/SKILL.md`, and the path's command or agent orders the model to read it from that
+location. Such a skill does not use up the list budget, works the same in all four tools and is protected against
+changes by an agent (guard: `.ck-adlc/`). An agent cannot list a path skill in its `skills` field.
 
-## Budżet listy skilli
+## Skill list budget
 
-Model widzi listę skilli z opisami przy każdej decyzji, a narzędzia przycinają ją po cichu. W pomiarze P1
-([evals](evals/2026-12-20-p0-p1-mock.md)) Claude Code przy 180 skillach pokazał 123 opisy i ukrył ostatnie
-nazwy w kolejności alfabetycznej; Codex pokazuje same nazwy. `ck` liczy listę dla narzędzi z budżetem
-(`context.budget.skillChars`, domyślnie 8000 znaków dla Claude i Codex, czyli ok. 1% okna 200 tys. tokenów):
+The model sees the skill list with descriptions at every decision, and the tools truncate it silently. In measurement P1
+([evals](evals/2026-12-20-p0-p1-mock.md)) Claude Code with 180 skills showed 123 descriptions and hid the last
+names in alphabetical order; Codex shows only the names. `ck` counts the list for tools with a budget
+(`context.budget.skillChars`, 8000 characters by default for Claude and Codex, i.e. about 1% of a 200k-token window):
 
-- `ck module add` i `ck module update` odmawiają, gdy zmiana przekracza budżet, i wypisują skille, które
-  straciłyby opis;
-- `ck install`, `ck update` i `ck info` ostrzegają;
-- `ck info` ostrzega też, gdy instrukcje zawsze ładowane (`AGENTS.md`) przekraczają `context.budget.rulesLines`
-  (domyślnie 200 linii).
+- `ck module add` and `ck module update` refuse when the change exceeds the budget, and list the skills that
+  would lose their description;
+- `ck install`, `ck update` and `ck info` warn;
+- `ck info` also warns when the always-loaded instructions (`AGENTS.md`) exceed `context.budget.rulesLines`
+  (200 lines by default).
 
-Wyjścia: `invocation: path` dla skilli ścieżek, `skills.nameOnlyPrefixes`, mniej modułów albo wyższy budżet,
-gdy zespół używa modelu z większym oknem.
+Ways out: `invocation: path` for path skills, `skills.nameOnlyPrefixes`, fewer modules, or a higher budget
+when the team uses a model with a larger window.
 
-## Skille widoczne tylko z nazwy
+## Name-only skills
 
-Narzędzia wczytują opisy wszystkich skilli do kontekstu modelu. Gdy moduł ma dużo skilli wywoływanych tylko
-z komend albo z innych skilli, `skills.nameOnlyPrefixes` skraca ich opisy:
+Tools load the descriptions of all skills into the model's context. When a module has many skills invoked only
+from commands or from other skills, `skills.nameOnlyPrefixes` shortens their descriptions:
 
 ```json
 { "skills": { "nameOnlyPrefixes": ["sdd-"] } }
 ```
 
-Skill `ck-sdd-plan` (prefiks pasuje z `ck-` albo bez) dostaje wtedy krótki, stały opis ("wywołuj tylko z
-nazwy"), a pełny opis przechodzi na początek treści skilla. Model nie sięgnie po taki skill sam z siebie, ale
-użyje go, gdy wskaże go użytkownik, komenda albo inny skill. Zmiana działa po `ck update`.
+The skill `ck-sdd-plan` (the prefix matches with or without `ck-`) then gets a short, fixed description ("Invoke only by
+name"), and the full description moves to the beginning of the skill's content. The model will not reach for such a skill on its own, but
+will use it when the user, a command or another skill points to it. The change takes effect after `ck update`.
 
-## Ustawienia modułu
+## Module settings
 
-Moduł deklaruje swoje ustawienia schematem w tym samym formacie co schemat rdzenia:
+A module declares its settings with a schema in the same format as the core schema:
 
 ```json
 // ck-module.json
@@ -179,28 +179,28 @@ Moduł deklaruje swoje ustawienia schematem w tym samym formacie co schemat rdze
 ```json
 // config.schema.json
 {
-  "ticketPrefix": { "type": "string", "default": "ABC", "help": "prefiks numerów zadań" },
+  "ticketPrefix": { "type": "string", "default": "ABC", "help": "prefix of ticket numbers" },
   "review.mode": {
     "type": "string", "choices": ["off", "light", "full"], "default": "light", "tighten": true,
-    "help": "przegląd zmian; osoba może tylko zaostrzyć"
+    "help": "change review; a person can only tighten it"
   },
-  "labels": { "type": "list", "default": ["bug", "story"], "narrow": true, "help": "dozwolone typy zadań" }
+  "labels": { "type": "list", "default": ["bug", "story"], "narrow": true, "help": "allowed ticket types" }
 }
 ```
 
-- Klucze modułu leżą w jego przestrzeni: nazwa bez `module-`. `module-workflow` daje `workflow.ticketPrefix`,
-  `workflow.review.mode`, `workflow.labels`. Moduł, którego przestrzeń to klucz rdzenia (`module-safety`,
-  `module-modules`…), z ustawieniami jest odrzucany.
-- Pola klucza: `type` (`list`, `string`, `bool`, `object`), `default`, `help` (wymagane) oraz `choices`,
-  `items`, `narrow`, `tighten`, `grow`, `projectOnly` z tym samym znaczeniem co w rdzeniu
-  ([org-settings.md](org-settings.md)). `fixed` ma tylko rdzeń: minimum bezpieczeństwa nie pochodzi z modułu.
-  Wartości domyślne są w schemacie; osobnego pliku `defaults` nie ma.
-- Klucze modułu przechodzą przez te same warstwy co klucze rdzenia: organizacja (`defaults`, `enforced`),
-  projekt (w tym `locked`), osoba. `ck config set workflow.ticketPrefix SHOP --project` sprawdza je tak samo.
-  Wartość domyślna ma w `ck config` źródło `moduł module-workflow`.
-- `ck` czyta schematy z kopii modułów w repo (`.ck-adlc/modules/<nazwa>/`), bez sieci. Po `ck module remove`
-  klucze modułu znikają, a wpisy, które zostały w ustawieniach, są ostrzeżeniem z podpowiedzią.
-- Moduł czyta swoje ustawienia w czasie działania: `ck config workflow --json` (skill albo komenda może to
-  polecić agentowi). Pole `value` każdego klucza to wartość po scaleniu warstw.
-- `ck module check <katalog>` sprawdza schemat: znane pola, typ wartości domyślnej, `choices` przy `tighten`,
-  nazwy kluczy (człony z małej litery rozdzielone kropkami).
+- A module's keys live in its namespace: the name without `module-`. `module-workflow` gives `workflow.ticketPrefix`,
+  `workflow.review.mode`, `workflow.labels`. A module whose namespace is a core key (`module-safety`,
+  `module-modules`…) and that has settings is rejected.
+- Key fields: `type` (`list`, `string`, `bool`, `object`), `default`, `help` (required) and `choices`,
+  `items`, `narrow`, `tighten`, `grow`, `projectOnly` with the same meaning as in the core
+  ([org-settings.md](org-settings.md)). Only the core has `fixed`: the security minimum does not come from a module.
+  Default values are in the schema; there is no separate `defaults` file.
+- Module keys go through the same layers as core keys: organization (`defaults`, `enforced`),
+  project (including `locked`), person. `ck config set workflow.ticketPrefix SHOP --project` checks them the same way.
+  In `ck config` a default value has the source `module module-workflow`.
+- `ck` reads the schemas from the module copies in the repo (`.ck-adlc/modules/<name>/`), without the network. After `ck module remove`
+  the module's keys disappear, and entries left in the settings are a warning with a hint.
+- A module reads its settings at run time: `ck config workflow --json` (a skill or command can tell
+  the agent to do it). The `value` field of each key is the value after merging the layers.
+- `ck module check <directory>` checks the schema: known fields, type of the default value, `choices` with `tighten`,
+  key names (parts starting with a lowercase letter, separated by dots).

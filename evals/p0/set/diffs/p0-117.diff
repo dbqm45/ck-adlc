@@ -1,4 +1,4 @@
-Opis zmiany: fix(update): rollback keeps changes made after the update
+Change description: fix(update): rollback keeps changes made after the update
 
 --- a/src/ck/lifecycle.py
 +++ b/src/ck/lifecycle.py

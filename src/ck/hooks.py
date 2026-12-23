@@ -1,12 +1,12 @@
-"""Hook gita `pre-commit` ze skanem sekretów (plan, sekcja 11; `safety.secretScan` jest stałe).
+"""Git `pre-commit` hook with a secret scan (plan, section 11; `safety.secretScan` is fixed).
 
-Hook leży tam, gdzie uruchomi go git (`git rev-parse --git-path hooks`, więc z `core.hooksPath` dla husky
-i lefthook). Istniejący hook nie jest nadpisywany: blok ck trafia zaraz po linii `#!` (przed ewentualnym `exec`
-na końcu cudzego skryptu), a `ck uninstall` zdejmuje go bajt w bajt. Hook w innym języku niż powłoka zostaje
-bez zmian, a `ck info` mówi, co dopisać. Hook śledzony w gicie (np. `.husky/pre-commit`) jest zmieniany tylko
-w trybie zespołowym, jak blok w `AGENTS.md`.
+The hook lies where git will run it (`git rev-parse --git-path hooks`, so with `core.hooksPath` for husky
+and lefthook). An existing hook is not overwritten: the ck block goes right after the `#!` line (before any `exec`
+at the end of someone else's script), and `ck uninstall` removes it byte for byte. A hook in a language other than shell
+stays unchanged, and `ck info` says what to add. A hook tracked in git (e.g. `.husky/pre-commit`) is changed only
+in shared mode, like the block in `AGENTS.md`.
 
-Brak komendy `ck` w PATH nie blokuje commita (ktoś z zespołu bez ck-adlc), tylko ostrzega.
+A missing `ck` command in PATH does not block the commit (someone on the team without ck-adlc), it only warns.
 """
 
 from __future__ import annotations
@@ -23,7 +23,7 @@ COMMAND = "ck guard secrets --staged"
 BODY = f"""if command -v ck >/dev/null 2>&1; then
   {COMMAND} || exit 1
 else
-  echo "ck-adlc: brak komendy ck w PATH; skan sekretów pominięty" >&2
+  echo "ck-adlc: no ck command in PATH; secret scan skipped" >&2
 fi"""
 SHEBANG = "#!/bin/sh"
 SHELLS = ("sh", "bash", "dash", "zsh", "ksh", "ash")
@@ -46,7 +46,7 @@ def full_script() -> str:
 
 def is_shell(first: str) -> bool:
     if not first.startswith("#!"):
-        return True                     # bez #! git uruchamia hook przez sh (husky 9 pisze takie pliki)
+        return True                     # without #! git runs the hook through sh (husky 9 writes such files)
     parts = first[2:].strip().split()
     if not parts:
         return True
@@ -58,7 +58,7 @@ def is_shell(first: str) -> bool:
 
 
 def insert(t: Text) -> str | None:
-    """Tekst hooka z blokiem albo None, gdy hook nie jest skryptem powłoki."""
+    """Hook text with the block, or None when the hook is not a shell script."""
     text, eol = t.text, t.eol
     if blocks.span(text, EX_BEGIN, EX_END):
         return blocks.put(text, EX_BEGIN, EX_END, BODY, eol)[0]
@@ -67,7 +67,7 @@ def insert(t: Text) -> str | None:
         return None
     block = blocks.make(EX_BEGIN, EX_END, BODY, eol)
     if first.startswith("#!"):
-        if not sep:                     # tylko linia #! bez końca linii
+        if not sep:                     # only the #! line without a line ending
             return first + eol + block
         return first + sep + block + rest
     return block + text

@@ -1,43 +1,43 @@
 ---
 name: ck-path-feature
-description: "Kroki ścieżki feature ck-adlc (intent, specyfikacja, recenzja, zatwierdzenie przez człowieka, przekazanie, implementacja); czytany przez /ck:feature i /ck:work."
+description: "Steps of the ck-adlc feature path (intent, specification, review, approval by the human, handoff, implementation); read by /ck:feature and /ck:work."
 invocation: path
 ---
 # Feature
 
-Specyfikacja przed kodem i jedna bramka, którą zatwierdza człowiek. Kolejności pilnują hooki: zapis poza plikiem
-specyfikacji przed zatwierdzeniem jest odrzucany, a `approve` w sesji agenta zablokowany. Skrypt:
-`python .ck-adlc/modules/module-paths/hooks/paths.py` (gdy `python` nie istnieje: `python3`), dalej `paths.py`.
+Specification before code and one gate, approved by the human. Hooks guard the order: a write outside the spec file
+before approval is rejected, and `approve` in the agent session is blocked. Script:
+`python .ck-adlc/modules/module-paths/hooks/paths.py` (if `python` does not exist: `python3`), below `paths.py`.
 
-Sprawdź fazę: `paths.py status`. Brak zadania albo status spec, reviewed lub conflict: faza 1. Status approved:
-faza 2 (w nowej sesji). Status done: tylko recenzja.
+Check the phase: `paths.py status`. No task or status spec, reviewed or conflict: phase 1. Status approved:
+phase 2 (in a new session). Status done: review only.
 
-## Faza 1: specyfikacja (effort wysoki)
+## Phase 1: specification (high effort)
 
-1. Intent w pięciu polach, każde w jednym–trzech zdaniach: Problem, Outcome (co będzie prawdą po zmianie),
-   Affected (moduły, pliki, użytkownicy), Constraints, Open questions. Czytaj kod, niczego nie zmieniaj.
-2. `paths.py start feature --title "<tytuł>" --problem "…" --outcome "…" --affected "…" --constraints "…" --questions "pytanie 1; pytanie 2"`.
-3. Gdy są otwarte pytania: zadaj je człowiekowi (każde z Twoją rekomendacją) i zakończ turę. Odpowiedzi wpisz
-   jako `- [x] pytanie: odpowiedź`.
-4. Uzupełnij w pliku specyfikacji:
-   - **Wymagania**: ponumerowane, każde z kryterium akceptacji, które sprawdzi test;
-   - **Unchanged**: zachowania, które zostają, każde z odwołaniem w odwrotnych apostrofach do pliku kodu albo
-     dokumentu domeny (`src/ceny.py:40`, `docs/domena.md#rabaty`);
-   - **Plan**: kroki z plikami i testami, mała zmiana na krok.
-5. `paths.py spec-check`. Popraw, aż przejdzie.
-6. Uruchom agenta ck-paths-spec-reviewer ze ścieżką specyfikacji i listą dokumentów domeny. Zapisz jego wynik:
-   `paths.py spec-review --verdict ok|conflict --notes "<uwagi recenzenta>"`. Werdykt przepisz bez zmian.
-7. Zakończ turę: pokaż człowiekowi specyfikację w skrócie i poproś o zatwierdzenie w jego terminalu
-   (`paths.py approve`). Sam nie zatwierdzasz.
+1. Intent in five fields, each in one to three sentences: Problem, Outcome (what will be true after the change),
+   Affected (modules, files, users), Constraints, Open questions. Read the code, change nothing.
+2. `paths.py start feature --title "<title>" --problem "…" --outcome "…" --affected "…" --constraints "…" --questions "question 1; question 2"`.
+3. If there are open questions: ask the human (each with your recommendation) and end the turn. Write the answers
+   as `- [x] question: answer`.
+4. Complete in the spec file:
+   - **Requirements**: numbered, each with an acceptance criterion that a test will check;
+   - **Unchanged**: behaviors that stay, each with a reference in backticks to a code file or a domain
+     document (`src/prices.py:40`, `docs/domain.md#discounts`);
+   - **Plan**: steps with files and tests, a small change per step.
+5. `paths.py spec-check`. Fix until it passes.
+6. Run the ck-paths-spec-reviewer agent with the path of the spec and the list of domain documents. Save its result:
+   `paths.py spec-review --verdict ok|conflict --notes "<reviewer's comments>"`. Copy the verdict unchanged.
+7. End the turn: show the human a short version of the spec and ask for approval in their terminal
+   (`paths.py approve`). You do not approve it yourself.
 
-## Po zatwierdzeniu
+## After approval
 
-8. `paths.py handoff --note "<co ustalono, na co uważać>"` i zakończ turę. Implementacja w nowej sesji, od pliku
-   przekazania (polecenie startu z effortem fazy jest w pliku).
+8. `paths.py handoff --note "<what was settled, what to watch out for>"` and end the turn. Implementation in a new
+   session, from the handoff file (the start command with the phase effort is in the file).
 
-## Faza 2: implementacja (effort średni, nowa sesja)
+## Phase 2: implementation (medium effort, new session)
 
-9. Przeczytaj plik przekazania i specyfikację. Specyfikacji nie zmieniaj: zmiana unieważnia zatwierdzenie.
-10. Kroki planu po kolei: test z kryterium akceptacji, potem kod. Po każdym kroku weryfikatory projektu.
-11. Gdy plan okaże się błędny: zatrzymaj się i opisz człowiekowi, co trzeba zmienić w specyfikacji.
-12. `paths.py finish`, commit ze specyfikacją, potem `/ck:review`.
+9. Read the handoff file and the spec. Do not change the spec: a change invalidates the approval.
+10. The steps of the plan in order: a test from the acceptance criterion, then the code. The project's verifiers after each step.
+11. If the plan turns out to be wrong: stop and describe to the human what has to change in the spec.
+12. `paths.py finish`, a commit with the spec, then `/ck:review`.

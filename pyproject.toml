@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "ck-adlc"
-description = "Harness dla narzędzi agentowych (Claude Code, Codex, Gemini, Copilot): mały rdzeń i moduły."
+description = "Harness for agentic tools (Claude Code, Codex, Gemini, Copilot): a small core and modules."
 readme = "README.md"
 requires-python = ">=3.10"
 dependencies = []

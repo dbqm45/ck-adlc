@@ -1,24 +1,24 @@
-# Rozwój ck-adlc
+# Developing ck-adlc
 
-## Zasady
+## Rules
 
-- **Tylko biblioteka standardowa Pythona 3.10+** w `src/ck/`. Wyjątki (np. dołączony parser frontmattera) przez ADR.
-- **Linux, macOS i Windows na równi.** Ścieżki przez `pathlib`, pliki zawsze z `encoding="utf-8"`, procesy przez `subprocess` z listą argumentów (bez powłoki), bez linków symbolicznych. CI sprawdza trzy systemy.
-- **Komendy `ck` są deterministyczne**: nie wołają modelu, działają w CI. Kody wyjścia: `0` OK, `1` problem do naprawy, `2` błąd użycia.
-- **Transfer z `tf`** tylko przez [rejestr](docs/transfer-register.md): wpis, kod z testami, wersja `tf`.
+- **Only the Python 3.10+ standard library** in `src/ck/`. Exceptions (e.g. a bundled frontmatter parser) through an ADR.
+- **Linux, macOS and Windows on equal terms.** Paths through `pathlib`, files always with `encoding="utf-8"`, processes through `subprocess` with a list of arguments (no shell), no symbolic links. CI checks the three systems.
+- **`ck` commands are deterministic**: they do not call a model, they work in CI. Exit codes: `0` OK, `1` a problem to fix, `2` usage error.
+- **Transfer from `tf`** only through the [register](docs/transfer-register.md): entry, code with tests, `tf` version.
 
-## Testy
+## Tests
 
 ```bash
 PYTHONPATH=src python -m unittest discover -s tests -v
 ```
 
-Na Windows w PowerShell: `$env:PYTHONPATH="src"; python -m unittest discover -s tests -v`.
+On Windows in PowerShell: `$env:PYTHONPATH="src"; python -m unittest discover -s tests -v`.
 
-## Commity i wersje
+## Commits and versions
 
-Conventional Commits, sprawdzane hookiem: `git config core.hooksPath .githooks`. Wersje SemVer, numer w `src/ck/__init__.py`. Wydania: [docs/RELEASING.md](docs/RELEASING.md).
+Conventional Commits, checked by a hook: `git config core.hooksPath .githooks`. SemVer versions, the number is in `src/ck/__init__.py`. Releases: [docs/RELEASING.md](docs/RELEASING.md).
 
-## Dołączone biblioteki
+## Bundled libraries
 
-`src/ck/_vendor/` (PyYAML, tomli) tylko przez `ck.formats`; nie edytujemy, zasady w [VENDOR.md](src/ck/_vendor/VENDOR.md) i ADR-0005.
+`src/ck/_vendor/` (PyYAML, tomli) only through `ck.formats`; we do not edit them, the rules are in [VENDOR.md](src/ck/_vendor/VENDOR.md) and ADR-0005.

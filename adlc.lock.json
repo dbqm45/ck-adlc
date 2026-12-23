@@ -3,13 +3,13 @@
   "modules": {
     "module-gates": {
       "source": "./modules/module-gates",
-      "version": "0.4.0",
-      "sha256": "5e3cd74b6c4f0a355a2a1ee9d3e74945fc8f618e1fb3abd711d3d0a59454b2a6"
+      "version": "0.5.0",
+      "sha256": "21bbec5d9ddc8140c8622e515b1e8f1c2530326b877f7c8983d9a5f505471c13"
     },
     "module-paths": {
       "source": "./modules/module-paths",
-      "version": "0.3.1",
-      "sha256": "e848bb5292f061878424b235551d86679ae631fcba4f0ab049cdf167dde05a29"
+      "version": "0.4.0",
+      "sha256": "09534bedd35686fb4b7ae2e45840f59a9d8dedaa05c5024856afeb4f747aca00"
     }
   }
 }

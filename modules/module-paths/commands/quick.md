@@ -1,6 +1,6 @@
 ---
-description: "ck-adlc: szybka zmiana: DoD w jednym zdaniu, bez planu, w progach linii i plików"
+description: "ck-adlc: quick change: DoD in one sentence, no plan, within the line and file limits"
 ---
-Szybka zmiana: {{args}}
+Quick change: {{args}}
 
-Przeczytaj `.ck-adlc/modules/module-paths/skills/ck-path-quick/SKILL.md` i wykonaj kroki.
+Read `.ck-adlc/modules/module-paths/skills/ck-path-quick/SKILL.md` and follow the steps.

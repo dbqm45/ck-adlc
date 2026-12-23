@@ -1,4 +1,4 @@
-Opis zmiany: feat(gates): verifier logs, repeat stop, diff secrets, CI and deps
+Change description: feat(gates): verifier logs, repeat stop, diff secrets, CI and deps
 
 --- a/src/ck/secrets.py
 +++ b/src/ck/secrets.py

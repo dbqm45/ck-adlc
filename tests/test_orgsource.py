@@ -1,6 +1,6 @@
-"""Polityka organizacji z innego repo (ADR-0006, krok 2): `extends: github:…@wersja`, pobieranie tylko
-w install/update, kopia lokalna, przypięcie w adlc.lock.json, różnice w update. Repo "GitHub" to lokalne repo
-git (`CK_GIT_BASE=file://…`), więc test nie potrzebuje sieci."""
+"""Organization policy from another repo (ADR-0006, step 2): `extends: github:…@version`, fetched only
+in install/update, local copy, pin in adlc.lock.json, differences in update. The "GitHub" repo is a local git
+repo (`CK_GIT_BASE=file://…`), so the test needs no network."""
 
 import json
 import os
@@ -34,7 +34,7 @@ class OrgSourceTest(TempDirMixin, unittest.TestCase):
         self._env.stop()
         super().tearDown()
 
-    def ck(self, root, *args):          # proces potomny dostaje CK_GIT_BASE z os.environ
+    def ck(self, root, *args):          # the child process gets CK_GIT_BASE from os.environ
         return super().ck(root, *args)
 
     def ok(self, *args):
@@ -67,12 +67,12 @@ class OrgSourceTest(TempDirMixin, unittest.TestCase):
     def test_install_pins_and_reads_offline(self):
         self.extends("github:acme/policy/org/policy.json@v1")
         r = self.ok("install", "--yes")
-        self.assertIn("przypięta", r.stdout)
+        self.assertIn("pinned", r.stdout)
         pin = self.lock()["org"]
         self.assertEqual(pin["extends"], "github:acme/policy/org/policy.json@v1")
         self.assertEqual(pin["commit"], git(self.policy_repo, "rev-parse", "v1").stdout.strip())
-        self.assertEqual(status(self.root), "")              # tryb prywatny: lock też poza gitem
-        with mock.patch.dict(os.environ, {"CK_GIT_BASE": "file:///nie/ma/"}):   # "offline"
+        self.assertEqual(status(self.root), "")              # private mode: the lock is outside git too
+        with mock.patch.dict(os.environ, {"CK_GIT_BASE": "file:///not/there/"}):   # "offline"
             r = config.load(self.root)
             self.assertEqual(r.value("models.allowed"), ["claude-*"])
             self.assertEqual((r.org["commit"], r.org["source"]), (pin["commit"], "github"))
@@ -84,11 +84,11 @@ class OrgSourceTest(TempDirMixin, unittest.TestCase):
         self.ok("install", "--yes")
         first = self.lock()["org"]
         self.extends("github:acme/policy/org/policy.json@v2")
-        self.assertEqual(self.ck(self.root, "info").returncode, 1)   # odwołanie zmienione, nie pobrane
+        self.assertEqual(self.ck(self.root, "info").returncode, 1)   # reference changed, not fetched
         self.release_v2()
         r = self.ok("update", "--dry-run")
         self.assertIn('"gemini-*"', r.stdout)
-        self.assertEqual(self.lock()["org"], first)                    # --dry-run nie zmienia locka
+        self.assertEqual(self.lock()["org"], first)                    # --dry-run does not change the lock
         r = self.ok("update")
         self.assertIn('+        "gemini-*"', r.stdout)
         self.assertEqual(config.load(self.root).value("models.allowed"), ["claude-*", "gemini-*"])
@@ -98,37 +98,37 @@ class OrgSourceTest(TempDirMixin, unittest.TestCase):
     def test_install_honours_pin_even_if_ref_moved(self):
         self.extends("github:acme/policy/org/policy.json@main")
         r = self.ok("install", "--yes")
-        self.assertIn("nieprzypięta", r.stdout)
+        self.assertIn("not pinned", r.stdout)
         pinned = self.lock()["org"]
-        self.release_v2(tag=None)                                      # main poszedł dalej
+        self.release_v2(tag=None)                                      # main moved on
         cache = orgsource.cache_path(pinned["sha256"])
-        cache.unlink()                                                 # świeża maszyna (np. CI)
+        cache.unlink()                                                 # a fresh machine (e.g. CI)
         self.ok("install", "--yes")
         self.assertEqual(self.lock()["org"], pinned)
         self.assertEqual(config.load(self.root).value("models.allowed"), ["claude-*"])
         info = json.loads(self.ck(self.root, "info", "--json").stdout)
-        self.assertTrue(any("nieprzypięta" in w for w in info["warnings"]))
+        self.assertTrue(any("not pinned" in w for w in info["warnings"]))
         self.ok("update")
         self.assertNotEqual(self.lock()["org"]["sha256"], pinned["sha256"])
 
     def test_fetch_failure_does_not_break_install(self):
-        self.extends("github:acme/nie-ma/org.json@v1")
+        self.extends("github:acme/not-there/org.json@v1")
         r = self.ck(self.root, "install", "--yes")
         self.assertEqual(r.returncode, 0, r.stderr)
-        self.assertIn("nie pobrałem", r.stdout)
+        self.assertIn("could not fetch", r.stdout)
         r = self.ck(self.root, "info")
         self.assertEqual(r.returncode, 1)
-        self.assertIn("nie jest jeszcze pobrana", r.stdout)
-        self.extends("github:acme/policy/brak.json@v1")
-        self.assertIn("nie ma pliku brak.json", self.ck(self.root, "install", "--yes").stdout)
+        self.assertIn("has not been fetched yet", r.stdout)
+        self.extends("github:acme/policy/missing.json@v1")
+        self.assertIn("has no file missing.json", self.ck(self.root, "install", "--yes").stdout)
 
     def test_tampered_cache_is_not_used(self):
         self.extends("github:acme/policy/org/policy.json@v1")
         self.ok("install", "--yes")
         orgsource.cache_path(self.lock()["org"]["sha256"]).write_text('{"enforced": {}}', encoding="utf-8")
         r = config.load(self.root)
-        self.assertTrue(any(i.key == "extends" and "brak lokalnej kopii" in i.message for i in r.issues))
-        self.ok("install", "--yes")                                    # pobiera przypiętą wersję ponownie
+        self.assertTrue(any(i.key == "extends" and "no local copy" in i.message for i in r.issues))
+        self.ok("install", "--yes")                                    # fetches the pinned version again
         self.assertEqual(config.load(self.root).value("models.allowed"), ["claude-*"])
 
     def test_shared_mode_lock_is_for_commit_and_back_to_local(self):
@@ -137,10 +137,10 @@ class OrgSourceTest(TempDirMixin, unittest.TestCase):
         self.assertIn("adlc.lock.json", status(self.root))
         self.extends("./local.json")
         (self.root / "local.json").write_text(json.dumps(V2), encoding="utf-8")
-        self.ok("update", "--detach-org")                               # tylko jawnie
-        self.assertNotIn("org", self.lock())                            # przypięcie zdalne usunięte
+        self.ok("update", "--detach-org")                               # only explicitly
+        self.assertNotIn("org", self.lock())                            # the remote pin is removed
 
-    # ---- polityka z repo organizacji jest jednokierunkowa (nie da się jej zmienić lokalnie)
+    # ---- a policy from the organization repo is one-way (it cannot be changed locally)
 
     def pinned(self):
         self.extends("github:acme/policy/org/policy.json@v1")
@@ -156,7 +156,7 @@ class OrgSourceTest(TempDirMixin, unittest.TestCase):
                     self.extends(ref)
                 (self.root / "local.json").write_text(json.dumps({"enforced": {}}), encoding="utf-8")
                 r = config.load(self.root)
-                self.assertEqual(r.value("models.allowed"), ["claude-*"])      # nadal polityka z lockiem
+                self.assertEqual(r.value("models.allowed"), ["claude-*"])      # still the policy with the lock
                 self.assertIn("org-detached", [i.kind for i in r.issues if i.problem])
                 self.assertEqual(self.ck(self.root, "info").returncode, 1)
                 for cmd in (("update",), ("install", "--yes")):
@@ -179,11 +179,11 @@ class OrgSourceTest(TempDirMixin, unittest.TestCase):
         self.ok("install", "--shared")
         (self.root / "org.json").write_text(json.dumps(V2), encoding="utf-8")
         self.assertEqual(config.load(self.root).value("models.allowed"), ["claude-*", "gemini-*"])
-        self.assertIn("edytowalny", self.ok("info").stdout)
-        self.extends("./other.json")                                     # lokalną można też odłączyć
+        self.assertIn("editable", self.ok("info").stdout)
+        self.extends("./other.json")                                     # a local one can also be detached
         self.assertNotIn("org-detached", [i.kind for i in config.load(self.root).issues])
 
-    # ---- sprawdzenie w CI: ck info --verify-org / --require-org (sieć)
+    # ---- check in CI: ck info --verify-org / --require-org (network)
 
     def test_verify_org_passes_for_honest_pin(self):
         self.pinned()
@@ -194,60 +194,60 @@ class OrgSourceTest(TempDirMixin, unittest.TestCase):
     def test_verify_org_detects_hand_edited_lock(self):
         self.pinned()
         lock = self.lock()
-        # podmiana kopii i sumy w locku: lokalnie spójne, ale niezgodne z repo organizacji
+        # copy and checksum in the lock replaced: consistent locally, but not with the organization repo
         fake = json.dumps({"enforced": {}}).encode()
         lock["org"]["sha256"] = orgsource.store(fake)
         (self.root / "adlc.lock.json").write_text(json.dumps(lock), encoding="utf-8")
-        self.assertEqual(config.load(self.root).value("models.allowed"), ["*"])   # lokalnie da się oszukać…
+        self.assertEqual(config.load(self.root).value("models.allowed"), ["*"])   # locally it can be fooled…
         r = self.ck(self.root, "info", "--verify-org")
-        self.assertEqual(r.returncode, 1)                                          # …ale CI to wykrywa
-        self.assertIn("suma w adlc.lock.json", r.stdout)
+        self.assertEqual(r.returncode, 1)                                          # …but CI detects it
+        self.assertIn("checksum in adlc.lock.json", r.stdout)
 
     def test_verify_org_detects_commit_outside_version(self):
         self.pinned()
-        self.release_v2(tag=None)                       # commit w repo organizacji, ale nie wersja v1
+        self.release_v2(tag=None)                       # a commit in the organization repo, but not version v1
         lock = self.lock()
         lock["org"]["commit"] = git(self.policy_repo, "rev-parse", "HEAD").stdout.strip()
         (self.root / "adlc.lock.json").write_text(json.dumps(lock), encoding="utf-8")
         r = self.ck(self.root, "info", "--verify-org")
         self.assertEqual(r.returncode, 1)
-        self.assertIn("nie pochodzi z tej wersji", r.stdout)
+        self.assertIn("does not come from this version", r.stdout)
 
     def test_verify_org_floating_ref_older_commit_is_warning(self):
         self.extends("github:acme/policy/org/policy.json@main")
         self.ok("install", "--shared")
         self.release_v2(tag=None)
         r = self.ok("info", "--verify-org")
-        self.assertIn("nowsza wersja polityki", r.stdout)
+        self.assertIn("newer version of policy", r.stdout)
 
     def test_verify_org_moved_major_tag_is_warning(self):
         self.pinned()                                   # @v1
         self.release_v2(tag=None)
-        git(self.policy_repo, "tag", "-f", "v1")        # wydanie v1.1: ruchomy v1 idzie dalej
+        git(self.policy_repo, "tag", "-f", "v1")        # release v1.1: the moving v1 goes on
         r = self.ok("info", "--verify-org")
-        self.assertIn("nowsza wersja polityki", r.stdout)
+        self.assertIn("newer version of policy", r.stdout)
         self.ok("update")
-        self.assertNotIn("nowsza", self.ok("info", "--verify-org").stdout)
+        self.assertNotIn("newer", self.ok("info", "--verify-org").stdout)
         self.assertEqual(config.load(self.root).value("models.allowed"), ["claude-*", "gemini-*"])
 
     def test_require_org_fails_without_or_with_other_policy(self):
         r = self.ck(self.root, "info", "--require-org", "github:acme/policy/org/policy.json")
         self.assertEqual(r.returncode, 1)
-        self.assertIn("musi dziedziczyć", r.stdout)
+        self.assertIn("must inherit", r.stdout)
         (self.root / "org.json").write_text(json.dumps(V1), encoding="utf-8")
         self.extends("./org.json")
         self.assertEqual(self.ck(self.root, "info", "--require-org", "github:acme/policy/org/policy.json").returncode, 1)
         self.pinned()
         r = self.ck(self.root, "info", "--require-org", "github:acme/policy/org/policy.json@v2")
         self.assertEqual(r.returncode, 1)
-        self.assertIn("wymagana wersja v2", r.stdout)
+        self.assertIn("required version v2", r.stdout)
 
     def test_uninstall_removes_lock_created_for_pin(self):
         self.extends("github:acme/policy/org/policy.json@v1")
         self.ok("install", "--yes")
         self.ok("uninstall")
         self.assertFalse((self.root / "adlc.lock.json").exists())
-        self.assertEqual(leftovers(self.root), "?? adlc.config.json\n")   # nasz test go napisał, nie ck
+        self.assertEqual(leftovers(self.root), "?? adlc.config.json\n")   # written by our test, not by ck
 
 
 if __name__ == "__main__":

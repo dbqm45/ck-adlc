@@ -1,4 +1,4 @@
-Opis zmiany: feat(tf-task): UI criteria are tested by running the code, not by its source text (#567)
+Change description: feat(tf-task): UI criteria are tested by running the code, not by its source text (#567)
 
 --- a/core/skills/tf/scripts/run_state.py
 +++ b/core/skills/tf/scripts/run_state.py

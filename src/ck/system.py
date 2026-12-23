@@ -1,4 +1,4 @@
-"""Wykrywanie systemu operacyjnego (plan, sekcja 6.1)."""
+"""Operating system detection (plan, section 6.1)."""
 
 from __future__ import annotations
 
@@ -27,7 +27,7 @@ def _is_wsl(proc_version: Path = Path("/proc/version")) -> bool:
 
 
 def normalize_os(sys_platform: str) -> str:
-    """Mapuje sys.platform na jedną z trzech rodzin systemów."""
+    """Maps sys.platform to one of three system families."""
     if sys_platform.startswith("win") or sys_platform in ("cygwin", "msys"):
         return "windows"
     if sys_platform == "darwin":

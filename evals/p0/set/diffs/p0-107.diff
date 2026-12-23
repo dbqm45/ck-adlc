@@ -1,4 +1,4 @@
-Opis zmiany: Komunikat błędu ilości po polsku.
+Change description: Quantity error message in Polish.
 
 --- a/sklep/koszyk.py
 +++ b/sklep/koszyk.py
