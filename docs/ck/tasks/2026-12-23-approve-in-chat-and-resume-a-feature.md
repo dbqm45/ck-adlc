@@ -1,7 +1,7 @@
 # Feature: Approve in chat and resume a feature
 
 Path: feature
-Status: reviewed
+Status: approved
 Start: 2026-12-23T13:01:14+00:00
 
 ## Intent
@@ -132,4 +132,10 @@ Two reviews by fresh agents, both with the verdict ok. The comments are worked i
 
 ## Approval
 
-(written by the human: `paths.py approve` in their terminal)
+2026-12-23T13:22:00+00:00, Claude, hash `298acb9d0d65dae2`
+
+Approved by the project owner in the conversation. The agent only recorded it, with the owner's one-time consent, because a
+cloud session has no terminal for the human; the name above comes from the git settings of that machine.
+
+Changing the spec after approval requires a new review and approval.
+
