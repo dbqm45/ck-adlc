@@ -222,6 +222,67 @@ class GuardTest(TempDirMixin, unittest.TestCase):
             with self.subTest(cmd=cmd):
                 self.assertDecision(self.bash(cmd), "allow")
 
+    def test_irreversible_data_commands_ask(self):
+        for cmd in ("psql -c 'DROP DATABASE prod'", 'psql mydb -c "DELETE FROM users"', "mysql -e 'TRUNCATE users'",
+                    "sqlite3 app.db 'drop table users'", "echo 'DROP SCHEMA public CASCADE' | psql",
+                    "docker compose exec db psql -U x -c 'UPDATE users SET admin = true'", "dropdb prod",
+                    "psql <<EOF\nDROP TABLE users;\nEOF", "bash <<EOF\ndropdb prod\nEOF", "mongosh --eval 'db.dropDatabase()'", "redis-cli -n 1 FLUSHALL",
+                    "python3 -c \"import db; db.execute('DROP TABLE users')\"", "ssh host 'dropdb prod'",
+                    "npx prisma migrate reset --force", "python manage.py flush --noinput", "bin/rails db:drop",
+                    "php artisan migrate:fresh", "flyway clean", "dotnet ef database drop", "alembic downgrade base",
+                    "aws s3 rm s3://b --recursive", "aws rds delete-db-instance --db-instance-identifier x",
+                    "gcloud sql instances delete x", "gsutil -m rm -r gs://b", "az group delete -n x", "gh repo delete a/b",
+                    "pulumi destroy --yes", "kubectl delete namespace prod", "docker volume prune -f",
+                    "docker compose down -v", "docker system prune -af", "git checkout -- .", "git restore .",
+                    "git stash clear", "git filter-branch --all", "git reflog expire --expire=now --all",
+                    "git ls-files | xargs rm -f", "rm -rf $DIR/*", "shutdown -h now"):
+            with self.subTest(cmd=cmd):
+                self.assertDecision(self.bash(cmd), "ask")
+                self.assertDecision(self.bash(cmd, headless=True), "deny")
+
+    def test_sql_file_is_read_before_it_runs(self):
+        (self.root / "drop.sql").write_text("-- cleanup\nDROP TABLE users;\n", encoding="utf-8")
+        (self.root / "ok.sql").write_text("SELECT 1;\nDELETE FROM t WHERE id = 1;\n", encoding="utf-8")
+        for cmd in ("psql -f drop.sql", "psql --file=drop.sql", "mysql db < drop.sql", "cat drop.sql | psql"):
+            with self.subTest(cmd=cmd):
+                self.assertDecision(self.bash(cmd), "ask")
+        self.assertDecision(self.bash("psql -f ok.sql"), "allow")
+        self.assertDecision(self.bash("cat drop.sql"), "allow")
+
+    def test_bulk_delete_asks_only_for_work_git_cannot_restore(self):
+        (self.root / ".gitignore").write_text("dist/\n", encoding="utf-8")
+        for rel in ("src/a.py", "dist/x.js"):
+            (self.root / rel).parent.mkdir(exist_ok=True)
+            (self.root / rel).write_text("x", encoding="utf-8")
+        git(self.root, "add", "-A")
+        git(self.root, "commit", "-qm", "src")
+        remove = ("rm -rf src", "rm -r ./src", "cd src && rm -rf ../src", "find src -type f -delete",
+                  "python3 -c \"import shutil; shutil.rmtree('src')\"", "Remove-Item -Recurse -Force src")
+        for cmd in (*remove, "rm -rf dist"):
+            with self.subTest(committed=cmd):
+                self.assertDecision(self.bash(cmd), "allow")
+        (self.root / "src/a.py").write_text("changed", encoding="utf-8")
+        for cmd in remove:
+            with self.subTest(uncommitted=cmd):
+                self.assertDecision(self.bash(cmd), "ask")
+        for cmd in ("rm -rf dist", "rm src/a.py", "find . -name '*.pyc' -delete"):
+            with self.subTest(everyday=cmd):
+                self.assertDecision(self.bash(cmd), "allow")
+        for cmd in ("rm -rf ./*", "find . -type f -delete"):
+            with self.subTest(everything=cmd):
+                self.assertDecision(self.bash(cmd), "deny")
+
+    def test_words_about_destruction_pass(self):
+        for cmd in ("git commit -m 'fix: DROP TABLE in psql script'", "grep -rn 'DROP TABLE' migrations", "psql -c 'SELECT 1'",
+                    "psql -c 'DELETE FROM t WHERE id = 1'", "psql -c \"UPDATE t SET a = 1 WHERE id = 1\"",
+                    "rails db:migrate", "npx prisma migrate dev", "python manage.py migrate", "aws s3 ls", "docker compose down",
+                    "docker compose up -d", "git restore --staged .", "git checkout -b x", "git checkout main",
+                    "git stash pop", "git restore a.py", "alembic downgrade -1", "redis-cli GET x", "kubectl get pods",
+                    "rg 'dropdb|FLUSHALL'", "git commit -m 'stop find . -delete'",
+                    "cat > notes.md <<'EOF'\nfind . -delete\npsql -c 'DROP TABLE x'\ndropdb prod\nrm -rf src\nEOF"):
+            with self.subTest(cmd=cmd):
+                self.assertDecision(self.bash(cmd), "allow")
+
     def test_everyday_commands_pass(self):
         for cmd in ("npm test", "git status", "git log --grep vite", "ls -la", "pytest -q", "git commit -m 'fix env'",
                     "cat README.md", "cat .env.example", "echo x > build.log", "rm -rf node_modules",

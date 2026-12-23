@@ -28,7 +28,7 @@ import tempfile
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from ck import config, repo, secrets
+from ck import config, destructive, repo, secrets
 
 ALLOW, ASK, DENY = "allow", "ask", "deny"
 _RANK = {ALLOW: 0, ASK: 1, DENY: 2}
@@ -42,7 +42,7 @@ SECRET_FILE_ARG = (r"(\.env(?!\.(example|sample|template|dist))\b(?![\w(])|id_rs
 # Always refused: destructive, leaking secrets or bypassing safeguards. Does not depend on settings.
 DANGEROUS = [
     (rf"\brm\s+(?={RM_FLAG}*(?:-[a-zA-Z]*r[a-zA-Z]*|--recursive)\s)(?={RM_FLAG}*(?:-[a-zA-Z]*f[a-zA-Z]*|--force)\s)"
-     r"(?:-{1,2}[a-zA-Z-]+\s+)+(/|/\*|~/?|\$\{?HOME\}?/?|\.\.?/?|\*)(\s|$|[\"'`);&|])",
+     r"(?:-{1,2}[a-zA-Z-]+\s+)+(/|/\*|~/?|\$\{?HOME\}?/?|\.\.?/?|(?:\.\.?/)?\*)(\s|$|[\"'`);&|])",
      "rm -rf on the root, home or current directory"),
     (r"--no-preserve-root", "rm --no-preserve-root"),
     (r"\brm\s+(?:-{1,2}[a-zA-Z-]+\s+)+(\./)?\.git/?(\s|$|[;&|])", "deleting the repository history (.git)"),
@@ -102,7 +102,6 @@ RISKY = [
      "a change in a Kubernetes cluster"),
     (r"\b(npm|pnpm|yarn)\s+publish\b|\bdocker\s+push\b|\btwine\s+upload\b|\buv\s+publish\b|\bcargo\s+publish\b",
      "publishing a package or image"),
-    (r"\b(DROP\s+(DATABASE|TABLE|SCHEMA)|TRUNCATE\s+TABLE?)\b", "destructive SQL"),
     (r"\b(curl|wget)\b.*(\s-d\s*@|--data(-binary)?\s*@|\s-T\s|--upload-file|-F\s+\S+=@|--post-file)", "sending a file outside"),
     (r"\bcrontab\b(?!\s+-l\b)|\bsystemctl\s+(--user\s+)?(enable|link)\b|\blaunchctl\s+(load|bootstrap)\b|"
      r"\bschtasks\s+/create\b|(LaunchAgents|LaunchDaemons|/etc/cron\.|/etc/systemd/|\.config/systemd/)",
@@ -534,7 +533,8 @@ ENV_FILE_FLAG = re.compile(r"--env-file(?:=|\s+)\S+|\bdotenv\s+(?:-f|--file)(?:=
 ENV_FROM_TEMPLATE = re.compile(r"(cp|copy|Copy-Item)\s+(-\w+\s+)*[\w./-]*\.env\.(example|sample|template|dist)\s+"
                                r"(?!/|~|\.\.)[\w./-]*\.env(\.[\w-]+)?", re.I)
 QUOTED = re.compile(r"'[^']*'|\"(?:[^\"\\]|\\.)*\"")
-SHELL_IN_SHELL = re.compile(r"\b(sh|bash|zsh|eval|pwsh|powershell|cmd)\b", re.I)
+HEREDOC_SHELL = re.compile(r"\b(ssh|sh|bash|zsh|pwsh|powershell)\b[^\n|;&]*<<")
+SHELL_IN_SHELL = re.compile(r"\b(ssh|sh|bash|zsh|eval|pwsh|powershell|cmd)\b", re.I)
 
 
 def check_bash(cmd: str, ctx: Context) -> tuple[str, str] | None:
@@ -546,13 +546,21 @@ def check_bash(cmd: str, ctx: Context) -> tuple[str, str] | None:
     risky_variants = tuple(QUOTED.sub("''", v) for v in variants[:2])
     if SHELL_IN_SHELL.search(cmd):
         risky_variants += variants[2:]
+    # Text written with a heredoc is content, not a command, unless a shell reads it (`bash <<EOF`).
+    shell = cmd if HEREDOC_SHELL.search(cmd) else _strip_heredocs(cmd)
+    shell_variants = [QUOTED.sub("''", normalize(shell))]
+    if SHELL_IN_SHELL.search(shell):
+        shell_variants.append(normalize(dequote(shell)))
     for rx, reason in _DANGEROUS:
         if any(rx.search(v) for v in variants):
             return DENY, f"{reason}. If it is necessary, the human should run it"
+    if any(destructive.everything(v) for v in shell_variants):
+        return DENY, "find with deletion on the whole directory. If it is necessary, the human should run it"
     if ENV_FROM_TEMPLATE.fullmatch(cmd.strip()):
         return None                      # cp .env.example .env: a file from a template, without any secret
     worst = None
-    for target in write_targets(n):
+    targets = write_targets(n)
+    for target in targets:
         d = check_path(target, ctx, write=True)
         if d and (worst is None or _RANK[d[0]] > _RANK[worst[0]]):
             worst = d
@@ -576,6 +584,8 @@ def check_bash(cmd: str, ctx: Context) -> tuple[str, str] | None:
         return ASK, (f"`ck {change}` changes the harness or its settings: it requires the human's consent "
                      "(preview without changes: --dry-run)")
     hits = [reason for rx, reason in _RISKY if any(rx.search(v) for v in risky_variants)]
+    hits += destructive.check(cmd, shell_variants, [_norm(_abs(t, ctx)) for t in targets],
+                              _norm(ctx.root) if ctx.root else None, ctx.cwd)
     if hits and ctx.bash_level != ALLOW:
         reason = "; ".join(dict.fromkeys(hits))
         if ctx.bash_level == DENY:
