@@ -1,7 +1,7 @@
 # Feature: Hooks in cloud sessions
 
 Path: feature
-Status: approved
+Status: done
 Base: 83d235cd0bfe5ba2b023832f540b42fd4e6b86ba
 Start: 2026-12-23T15:51:50+00:00
 
