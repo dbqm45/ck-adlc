@@ -19,6 +19,7 @@ import re
 import shlex
 import shutil
 import sys
+import threading
 import time
 from pathlib import Path
 
@@ -321,7 +322,7 @@ def session_dir(session: str) -> Path:
 
 def write_file(path: Path, data: bytes) -> bool:
     """An atomic write that parallel hooks of one session do not disturb. False: it cannot be saved."""
-    tmp = path.with_name(f".{path.name}.{os.getpid()}.tmp")
+    tmp = path.with_name(f".{path.name}.{os.getpid()}-{threading.get_ident()}.tmp")
     try:
         path.parent.mkdir(parents=True, exist_ok=True)
         tmp.write_bytes(data)

@@ -1302,6 +1302,22 @@ class RecordTest(Base):
         self.assertIsNone(self.off())
         self.assertEqual({p.name for p in userhooks.session_dir("s1").iterdir()}, {"guard-shell.json", "gates-shell.json"})
 
+    def test_threads_do_not_share_a_temporary_file(self):
+        """On Windows a second writer of the same temporary file is refused."""
+        used, together = [], threading.Barrier(4)
+
+        def replace(src, _dst):
+            used.append(str(src))
+            together.wait(20)
+
+        with mock.patch.object(userhooks.os, "replace", replace):
+            threads = [threading.Thread(target=userhooks.write_file, args=(self.temp / "r.json", b"{}")) for _ in range(4)]
+            for t in threads:
+                t.start()
+            for t in threads:
+                t.join()
+        self.assertEqual(len(set(used)), 4)
+
     def test_old_records_are_removed(self):
         for name, days in (("old", 8), ("recent", 6)):
             folder = userhooks.session_dir(name)
