@@ -354,6 +354,77 @@ class GuardTest(TempDirMixin, unittest.TestCase):
         self.assertDecision(self.hook("paths", {"tool_name": "Read", "tool_input": {
             "file_path": str(home / project / "abc.jsonl")}}), "allow")
 
+    def test_user_level_hooks_need_consent(self):
+        """`ck hooks on|off` changes the settings of the person (ADR-0020)."""
+        for cmd in ("ck hooks on", "ck hooks off", "ck hooks on --yes", "cd x && ck hooks off", "'/a b/ck' hooks off",
+                    "/x/ck hooks off", "python3 -m ck hooks on"):
+            with self.subTest(cmd=cmd):
+                self.assertDecision(self.bash(cmd), "ask")
+        self.assertDecision(self.bash("ck hooks status"), "allow")
+
+    def test_ck_change_behind_a_prefix_or_in_another_shell_asks(self):
+        for cmd in ("CK_HOME=/x {}", "A=b C=d {}", "env A=b {}",
+                    "sh -c '{}'", 'bash -lc "cd x && {}"', "timeout 5 {}",
+                    "nice -n 5 {}", "echo x | xargs {}", "{{ {}; }}", "if true; then {}; fi", "while true; do {}; done",
+                    "ls\n{}", "echo \"$({})\"", "echo `{}`", "bash <<EOF\n{}\nEOF", "cat <<EOF | bash\n{}\nEOF",
+                    "sudo -u x {}", "find . -exec {} \\;", "eval '{}'", "bash <<< '{}'", "echo '{}' | sh",
+                    "env A=b timeout 5 bash -c '{}'"):
+            for ck in ("ck hooks off", "ck uninstall", "ck install --yes", "ck update", "ck hooks --yes on",
+                       "ck config set a b", "python3 -m ck module add x"):
+                with self.subTest(cmd=cmd.format(ck)):
+                    self.assertDecision(self.bash(cmd.format(ck)), "ask")
+        for cmd in ("echo off | xargs ck hooks", "python3 -c \"import os; os.system('ck hooks off')\"",
+                    "python3 -c \"run(['ck', 'hooks', 'off'])\"", "C:\\x\\ck.exe hooks off", '"C:\\a b\\ck.exe" hooks off',
+                    "uv tool uninstall ck-adlc", "uv tool install --force ck-adlc==0.1", "pip uninstall -y ck-adlc"):
+            with self.subTest(cmd=cmd):
+                self.assertDecision(self.bash(cmd), "ask")
+
+    def test_ck_change_in_a_text_passes(self):
+        for cmd in ("git commit -m 'docs: x; ck hooks off'", 'git commit -m "docs (ck install)"',
+                    'git commit -m "for bash: ck update"', "git commit -m 'run `ck uninstall`'",
+                    'git commit -m "run \\`ck uninstall\\`"', "git commit -F - <<EOF\nck install\nEOF",
+                    "git commit -m \"$(cat <<'EOF'\nrefuse:\nck hooks off\nEOF\n)\"", "grep -rn 'ck hooks on' docs",
+                    "env A=b git commit -m 'ck hooks off'", "sh -c 'ck hooks status'", "A=b ck hooks status",
+                    "uv tool install ck-adlc", "ls # ck install"):
+            with self.subTest(cmd=cmd):
+                self.assertDecision(self.bash(cmd), "allow")
+
+    def test_git_rm_and_mv_of_harness_files_ask(self):
+        (self.root / "sub").mkdir()
+        for cmd in ("git rm -r --cached .ck-adlc", "git rm -r .ck-adlc", "git rm adlc.config.json", "git mv .ck-adlc old",
+                    "git mv x.json .claude/settings.json", "git rm -r -- .claude", "git rm CODEOWNERS",
+                    "cd sub && git -C .. rm -rq .ck-adlc"):
+            with self.subTest(cmd=cmd):
+                self.assertDecision(self.bash(cmd), "ask")
+        for cmd in ("git rm src/x.py", "git mv a.py b.py", "git rm .github/workflows/x.yml",
+                    "git add .claude/settings.json"):
+            with self.subTest(cmd=cmd):
+                self.assertDecision(self.bash(cmd), "allow")
+
+    def test_mode_of_chmod_is_not_a_path(self):
+        for cmd in ("chmod -x adlc.config.json", "chmod -r .claude/settings.json", "chmod -R -w .ck-adlc",
+                    "chmod --reference=a adlc.config.json", "chmod 000 adlc.config.json"):
+            with self.subTest(cmd=cmd):
+                self.assertDecision(self.bash(cmd), "ask")
+        self.assertDecision(self.bash("chmod -x src/x.sh"), "allow")
+
+    def test_copy_of_a_tool_folder_asks(self):
+        home = Path.home().as_posix()
+        for cmd in (f"cp -r x/.claude '{home}/'", "cp -r x/.claude .", f"cp -a x/. '{home}/.claude'",
+                    f"rsync -a x/ '{home}/.claude/'", f"tar -xf x.tar -C '{home}/.claude'"):
+            with self.subTest(cmd=cmd):
+                self.assertDecision(self.bash(cmd), "ask")
+        self.assertDecision(self.bash(f"cp notes.md '{home}/.claude/notes.md'"), "allow")
+
+    def test_settings_in_claude_config_dir_are_protected(self):
+        for folder in (self.base / "cfg", self.base / "tmp" / "cfg", self.root / "cfg"):
+            with self.subTest(folder=folder), mock.patch.dict(os.environ, {"CLAUDE_CONFIG_DIR": str(folder)}):
+                for name in ("settings.json", "settings.local.json"):
+                    self.assertDecision(self.write(str(folder / name)), "ask")
+                self.assertDecision(self.bash(f"rm -rf '{folder.as_posix()}'"), "ask")
+        with mock.patch.dict(os.environ, {"CLAUDE_CONFIG_DIR": str(self.root / "cfg")}):
+            self.assertDecision(self.write(str(self.root / "cfg/notes.md")), "allow")
+
     def test_paths(self):
         self.assertDecision(self.write(str(self.root / "src/a.py")), "allow")
         self.assertDecision(self.write(str(self.root / ".env")), "deny")

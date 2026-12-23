@@ -135,6 +135,27 @@ def settings_from_ck(root: Path) -> dict:
     return out
 
 
+def hooks_off(root: Path) -> dict:
+    """`{"off": ["guard", "gates"], "message": …}` when the ck hooks do not run in this Claude Code session (`ck info`);
+    {} when they run, or when it is not known (another tool, a terminal, an older core)."""
+    ck = shutil.which("ck")
+    if not ck or not os.environ.get("CLAUDECODE") or not os.environ.get("CLAUDE_CODE_SESSION_ID"):
+        return {}
+    try:
+        r = subprocess.run([ck, "info", "--offline", "--json"], cwd=root, capture_output=True, text=True,
+                           encoding="utf-8", errors="replace", timeout=30, stdin=subprocess.DEVNULL)
+        off = json.loads(r.stdout).get("hooksOff")
+    except (OSError, ValueError, AttributeError, subprocess.TimeoutExpired):
+        return {}
+    return off if isinstance(off, dict) and isinstance(off.get("message"), str) else {}
+
+
+def warn_hooks_off(root: Path) -> None:
+    off = hooks_off(root)
+    if off:
+        print(f"Warning, tell the human: {off['message']}.", file=sys.stderr)
+
+
 def protected_paths(root: Path) -> list[str]:
     """`gates.scope.protectedPaths` from module-gates (protected paths need a plan too)."""
     try:
@@ -378,6 +399,7 @@ def cmd_start(args, root: Path) -> int:
     if args.path == "feature":
         print(f"Next step: complete the spec {rel} (Requirements, Unchanged with references, Plan), then "
               f"`python {SELF} spec-check`. Change nothing outside the spec file before approval.")
+    warn_hooks_off(root)
     return 0
 
 

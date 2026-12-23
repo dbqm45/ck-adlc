@@ -9,8 +9,14 @@ All notable changes to ck-adlc. Format: Keep a Changelog; versions: SemVer.
 - **core:** a module's hook reply may carry `subjects` (what a block was about), saved in the hook log. `ck info` shows the number of repeated mistakes without a decision, and `ck info --json` the location of the `ck` package.
 - **paths:** (`module-paths` 0.5.0) in Claude Code the human can approve a feature spec with the message `approve <hash>` in the conversation, also in a cloud session without a terminal (ADR-0018). The setting `paths.approve.inChat = "deny"` keeps the approval in the terminal; Codex, Gemini CLI and Copilot always do.
 - **paths:** `paths.py resume <spec file>` continues a feature on another machine from its committed spec file, which now has `Base:` in the header. The human approves again after seeing what could not be checked. `status` without a task lists the unfinished features, and the handoff file has the messages for the new session.
+- **core:** `ck hooks on|off|status`: hooks at the user level for Claude Code sessions with several repos, which do not read the hooks of a repo (ADR-0020). The guard and the module hooks run for every repo an event concerns, the end of a turn checks all of them and gives one answer. They are silent in a session that starts in a repo.
+- **core:** `ck info` warns when the guard or the gates do not run in this Claude Code session, and says how to turn them on (`hooksOff` in `--json`). The record of the sessions is in `~/.ck-adlc/sessions/`.
+- **paths:** (`module-paths` 0.6.0) `start`, `resume` and a refused `approve` say when the ck hooks do not run in the session.
+- **docs:** a setup script for environments of Claude Code on the web (`docs/adapters.md`).
 ### Changed
 - **paths:** `spec-review --verdict ok` no longer replaces a `conflict` for the same content, and `approve` refuses in the shell of an agent tool (`CLAUDECODE`) without the human's message.
+- **core:** `ck guard` asks before `ck hooks on` and `off`, and before a change of the settings in `CLAUDE_CONFIG_DIR`.
+- **core:** `ck guard` asks before a `ck` command that changes the harness also behind `VAR=x`, `env`, `timeout`, `xargs`, `if` or in `sh -c`, but not when it is only text (a commit message); before `git rm` and `git mv` of harness files, `chmod -x` of a protected file, a copy of a whole tool folder and the removal of `ck-adlc` with `uv` or `pip`.
 - **core:** `ck guard` asks before a write to the session records of the tools (`~/.claude/projects/**/*.jsonl`, `~/.codex/sessions/**`); the agent's memory there stays writable.
 - **gates:** the merge gate refuses the agent a merge into the main branch or a push to it that brings lesson files, also with `gates.merge.agent = "ff-only"`; `git push --branches` is refused like `--all`.
 

@@ -534,6 +534,7 @@ def cmd_resume(args, root: Path) -> int:
               + f"\nAfter the message run `{approve_command(review)}` as a command of its own.")
     else:
         print("Next step: `spec-check`, a review by the fresh agent ck-paths-spec-reviewer, then `spec-review`.")
+    P.warn_hooks_off(root)
     return 0
 
 
@@ -614,6 +615,11 @@ def cmd_approve(args, root: Path) -> int:
     chat = permission(root, state["file"], h, bool(args.despite_conflict))
     if not chat and "CLAUDECODE" in os.environ:
         review = state.get("review") or {}
+        off = P.hooks_off(root)
+        if "gates" in (off.get("off") or []):
+            print("The approval is refused because the ck gates do not run in this session, so nothing here read the "
+                  f"message of the human. Sending it again now does not help. First: {off['message']}. When the hooks "
+                  "run, the human sends the approval again as the latest message.", file=sys.stderr)
         print("the spec is approved by the human, not by the agent: this is the shell of an agent tool and there is no "
               "fresh permission from a message of the human. "
               + (how_to_approve(review, P.settings_from_ck(root)) if review.get("hash") == h

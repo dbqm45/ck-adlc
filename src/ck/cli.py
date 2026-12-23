@@ -351,13 +351,52 @@ def cmd_init(args: argparse.Namespace) -> int:
 
 def cmd_hook(args: argparse.Namespace) -> int:
     from ck import modhooks
-    return modhooks.main(args.event, args.host)
+    return modhooks.main(args.event, args.host, args.user)
+
+
+def cmd_hooks(args: argparse.Namespace, input_fn=input) -> int:
+    """`ck hooks on|off|status`: the hooks at the user level, for sessions with several repos (ADR-0020)."""
+    from ck import userhooks
+    out = Out(False)
+    try:
+        if args.action == "status":
+            path, entries = userhooks.settings_file(), userhooks.present(userhooks._load(userhooks.settings_file())[1])
+            if not entries:
+                out.say(f"User-level ck hooks: off ({path}). To turn them on: ck hooks on")
+                return EXIT_OK
+            total = sum(map(len, userhooks.groups("ck").values()))
+            missing = sorted({ck for _c, ck in entries if not Path(ck).is_file()})
+            out.say(f"User-level ck hooks: on ({path})", *(f"  {c}" for c, _ck in entries))
+            for ck in missing:
+                out.err(f"{ck} does not exist, so these hooks do not run; ck hooks on writes the current path")
+            if len(entries) != total:
+                out.err(f"{len(entries)} of {total} entries are there; ck hooks on restores them")
+            return EXIT_PROBLEM if missing or len(entries) != total else EXIT_OK
+        if args.action == "off":
+            path, done = userhooks.turn_off()
+            out.say(f"✓ User-level ck hooks removed from {path}." if done else f"No user-level ck hooks in {path}.")
+            return EXIT_OK
+        path, raw, text, undo, added = userhooks.plan_on()
+        if text is None:
+            out.say(f"User-level ck hooks are already in {path}.")
+            return EXIT_OK
+        out.say(f"Hooks to add to {path} (for Claude Code sessions with several repos; ck hooks off removes them):",
+                *(f"  {event} [{g.get('matcher', '')}]: {h['command']}" for event, groups in added.items()
+                  for g in groups for h in g["hooks"]))
+        if not _confirm(out, args, "Add these hooks?", input_fn):
+            return EXIT_PROBLEM
+        userhooks.turn_on(path, raw, text, undo)
+        out.say("✓ Added. They work in every Claude Code session of this user that starts above the repos.")
+        return EXIT_OK
+    except userhooks.HooksError as e:
+        out.err(str(e))
+        return EXIT_PROBLEM
 
 
 def cmd_guard(args: argparse.Namespace) -> int:
     from ck import guard, secrets
     if args.kind in ("bash", "paths"):
-        return guard.main_hook(args.kind, args.host, args.headless)
+        return guard.main_hook(args.kind, args.host, args.headless, args.user)
     out = Out(args.json)
     root = _repo(out)
     if root is None:
@@ -772,6 +811,7 @@ def build_parser() -> argparse.ArgumentParser:
                    help="bash, paths: tool format (by default detected from the input)")
     s.add_argument("--headless", action="store_true",
                    help="bash, paths: no human to approve (ask becomes a refusal)")
+    s.add_argument("--user", action="store_true", help="bash, paths: called by a user-level hook (ck hooks on)")
     s.add_argument("--json", action="store_true", help="secrets: result as JSON")
     s.set_defaults(run=cmd_guard)
 
@@ -779,7 +819,16 @@ def build_parser() -> argparse.ArgumentParser:
                        description="Runs the hooks of enabled modules for an event; the tool's JSON input on stdin.")
     s.add_argument("event", choices=["pre-tool", "stop"])
     s.add_argument("--host", choices=["claude", "codex", "gemini", "copilot"], required=True)
+    s.add_argument("--user", action="store_true", help="called by a user-level hook (ck hooks on)")
     s.set_defaults(run=cmd_hook)
+
+    s = sub.add_parser("hooks", allow_abbrev=False, help="user-level hooks for Claude Code sessions with several repos",
+                       description="on: adds the ck hooks to the Claude Code settings of the person, for sessions that "
+                                   "start above the repos (cloud sessions with several repos); off: removes them; "
+                                   "status: whether they are there.")
+    s.add_argument("action", choices=["on", "off", "status"])
+    s.add_argument("--yes", action="store_true", help="on: no question")
+    s.set_defaults(run=cmd_hooks, json=False)
     return p
 
 

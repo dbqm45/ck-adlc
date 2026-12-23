@@ -25,7 +25,9 @@ import re
 import shlex
 import sys
 import tempfile
-from dataclasses import dataclass, field
+import threading
+import time
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 
 from ck import config, destructive, repo, secrets
@@ -208,6 +210,100 @@ def inner_script(name: str, args: list[str]) -> str | None:
     return None
 
 
+# What may stand before a command: an assignment, a keyword of the shell, a program that runs another one.
+LEAD = re.compile(r"\w+=.*|[{!]|sudo|doas|env|nohup|time|timeout|command|builtin|exec|nice|setsid|stdbuf|xargs|find|uv|uvx|"
+                  r"if|then|else|elif|do|while|until", re.S)
+HEREDOC_MARK = re.compile(r"<<-?\s*(['\"]?)[A-Za-z_]\w*\1")
+SPAN = re.compile(r"\\.|'[^']*'|\"(?:[^\"\\]|\\.)*\"|`", re.S)
+
+
+def base_name(word: str) -> str:
+    return re.split(r"[/\\]", word)[-1].lower().removesuffix(".exe")
+
+
+def is_lead(word: str) -> bool:
+    return bool(LEAD.fullmatch(word) or LEAD.fullmatch(base_name(word)))
+
+
+def _mask(cmd: str) -> str:
+    """Hides a backtick and `$(` that the shell does not run (in single quotes or after a backslash); backticks outside
+    quotes separate commands."""
+    ticks = 0
+
+    def one(m: re.Match) -> str:
+        nonlocal ticks
+        text = m.group(0)
+        if text == "`":
+            ticks += 1
+            return "` ; " if ticks % 2 else " ; "
+        if text[0] == "'":
+            return text.replace("`", "\x02").replace("$(", "\x03")
+        return text.replace("\\`", "\x02").replace("\\$(", "\x03")
+
+    return SPAN.sub(one, cmd)
+
+
+def _segments(text: str) -> list[list[str]]:
+    out, cur = [], []
+    for t in [*_tokens(_mask(text)), ";"]:
+        if t and all(c in ";&|()" for c in t):
+            out += [cur] if cur else []
+            cur = []
+        else:
+            cur.append(t)
+    return out
+
+
+def _reads_script(words: list[str]) -> bool:
+    """A shell that takes its commands from the standard input (`bash <<EOF`, `… | sh`)."""
+    for i, w in enumerate(words):
+        name = base_name(w)
+        if name in SHELLS | PWSH | {"ssh"} and (i == 0 or is_lead(words[0])) and not inner_script(name, words[i + 1:]):
+            args = words[i + 1:]
+            end = next((j for j, a in enumerate(args) if a and all(c in "<>&" for c in a)), len(args))
+            plain = [a for j, a in enumerate(args[:end]) if not a.startswith("-") and args[j - 1:j] not in (["-o"], ["-O"])]
+            return len(plain) <= 1 if name == "ssh" else not plain or "-s" in args
+    return False
+
+
+def _substitutions(word: str) -> list[str]:
+    """The commands in backticks and `$(…)` of a word."""
+    found, at = re.findall(r"`([^`]*)`", word), word.find("$(")
+    while at >= 0:
+        end, depth = at + 2, 1
+        while end < len(word) and depth:
+            depth += {"(": 1, ")": -1}.get(word[end], 0)
+            end += 1
+        found.append(word[at + 2:end - (not depth)])
+        at = word.find("$(", end)
+    return found
+
+
+def commands(cmd: str, depth: int = 0) -> list[list[str]]:
+    """The simple commands of a shell command as words, also those in a subshell, a substitution and the text for another
+    shell. Other text in quotes or in a heredoc is one word or nothing: a commit message is not a command."""
+    segments = _segments(_strip_heredocs(cmd))
+    fed = any(map(_reads_script, segments))                     # also `bash <<< "…"` and `echo "…" | sh`
+    if fed and HEREDOC.search(cmd):
+        segments = _segments(HEREDOC_MARK.sub(" ", cmd))
+    out = []
+    for words in segments:
+        plain = [w.replace("\x02", "`").replace("\x03", "$(") for w in words]
+        out.append(plain)
+        if depth >= 4:
+            continue
+        inner = [s for w in words for s in _substitutions(w)] + [w for w in plain if fed and re.search(r"\s", w)]
+        for i, w in enumerate(plain):
+            name = base_name(w)
+            if name == "ssh":
+                inner += [a for a in plain[i + 1:] if re.search(r"\s", a)]
+            elif name != "eval" or i == 0 or is_lead(plain[0]):
+                inner += filter(None, [inner_script(name, plain[i + 1:])])
+        for script in inner:
+            out += commands(script, depth + 1)
+    return out
+
+
 def _write_targets(cmd: str, depth: int = 0) -> list[str]:
     found = [m for r in INLINE_WRITES for m in r.findall(cmd)]
     found += ["~/" + m.lstrip("/") if m else "~" for m in HOME_WRITE.findall(cmd)]
@@ -297,8 +393,37 @@ def _removed(name: str, args: list[str]) -> list[str]:
     return out
 
 
+GIT_HARNESS = re.compile(r"(?:^|[/\\])(?:CODEOWNERS|lefthook(?:-local)?\.ya?ml|\.pre-commit-config\.yaml)$", re.I)
+
+
+def _git_removed(args: list[str]) -> list[str]:
+    """Harness files that `git rm` and `git mv` remove or write."""
+    folder, i = "", 0
+    while i < len(args) and args[i].startswith("-"):
+        if args[i] in ("-C", "-c", "--git-dir", "--work-tree"):
+            i += 1
+            folder = os.path.join(folder, args[i]) if args[i - 1] == "-C" and i < len(args) else folder
+        i += 1
+    if args[i:i + 1] not in (["rm"], ["mv"]):
+        return []
+    paths = [a for a in args[i + 1:] if not a.startswith("-") and (HARNESS_PART.search(a) or GIT_HARNESS.search(a))]
+    return [os.path.join(folder, p) for p in _removed("rm", paths) + [p for p in paths if GIT_HARNESS.search(p)]]
+
+
 def _segment_targets(name: str, args: list[str], found: list[str]) -> None:
-    found += _removed(name, args)
+    before = len(found)
+    _command_targets(name, args, found)
+    if name in ("rsync", "tar", "bsdtar") or name == "cp" and any(re.match(r"-\w*[raR]|--(?:recursive|archive)", a)
+                                                                  for a in args):
+        # a copy into a whole tool folder also writes the settings in it
+        bare = [f.rstrip("/\\") for f in found[before:]]
+        if name == "cp":
+            bare += [f"{args[-1]}/{base_name(a.rstrip('/'))}" for a in args[:-1]]
+        found += [f"{b}/{HARNESS_IN[base_name(b)]}" for b in bare if base_name(b) in HARNESS_IN]
+
+
+def _command_targets(name: str, args: list[str], found: list[str]) -> None:
+    found += _git_removed(args) if name == "git" else _removed(name, args)
     if name in ("remove-item", "ri", "del", "erase", "rd", "new-item", "ni", "clear-content", "clc"):
         found += [a for a in args if not a.startswith("-") and not CMD_SWITCH.match(a)]
     elif name in ("copy-item", "cpi", "copy", "move-item", "mi", "move", "robocopy", "xcopy"):
@@ -343,7 +468,8 @@ def _segment_targets(name: str, args: list[str], found: list[str]) -> None:
                 plain.append(a)
             elif a == "--":
                 opts_done = True
-        if name in ("chmod", "chown", "chgrp") and plain:
+        given = any(a.startswith("--reference") or name == "chmod" and re.match(r"-[rwxXst]", a) for a in args)
+        if name in ("chmod", "chown", "chgrp") and plain and not given:      # `chmod -x f`: the mode is not among the paths
             plain = plain[1:]
         found += plain
     elif name == "ln":
@@ -437,6 +563,7 @@ class Context:
     paths_level: str = "deny-outside-repo"
     allow: list[str] = field(default_factory=list)
     extends_file: str | None = None
+    start: Path | None = None        # user-level hooks: the start folder, where writes are allowed (ADR-0020)
 
 
 HOME_VAR = re.compile(r"^(?:\$\{?HOME\}?|\$env:(?:HOME|USERPROFILE)|%USERPROFILE%|%HOMEPATH%)(?=/|\\|$)", re.I)
@@ -465,6 +592,11 @@ def _within(child: Path, parent: Path) -> str | None:
         return None
 
 
+def _home_guardrail(low: str | None) -> bool:
+    return low is not None and any((low.startswith(g) or low == g.rstrip("/")) if g.endswith("/") else low == g
+                                   for g in HOME_GUARDRAILS)
+
+
 def check_path(raw: str, ctx: Context, write: bool) -> tuple[str, str] | None:
     """Decision for one path: a read protects only files with secrets; a write also protects security configuration
     and (with `deny-outside-repo`) everything outside the repo, the temp directory and the tool directories."""
@@ -478,17 +610,19 @@ def check_path(raw: str, ctx: Context, write: bool) -> tuple[str, str] | None:
     low = hrel.lower() if hrel is not None else None    # macOS and Windows: letter case does not distinguish files
     if low is not None and SESSION_RECORDS.fullmatch(low):
         return ASK, f"changing the session records of the tools (~/{hrel}) requires the human's consent"
+    env_dir = os.environ.get("CLAUDE_CONFIG_DIR")       # Claude Code keeps its settings there instead of ~/.claude
+    if env_dir and (_within(path, _norm(Path(env_dir))) or "").lower() in (".", "settings.json", "settings.local.json"):
+        return ASK, f"changing tool settings ({raw}) requires the human's consent"
     rel = _within(path, _norm(ctx.root)) if ctx.root else None
-    if rel is not None:
+    if rel is not None and not (ctx.start and _home_guardrail(low)):
         if rel == "" or rel == ".":
             return None
         if GUARDRAILS.search(rel) or (ctx.extends_file and rel.lower() == ctx.extends_file.lower()):
             return ASK, f"changing the security or harness configuration ({rel}) requires the human's consent"
         return None
-    if low is not None and any((low.startswith(g) or low == g.rstrip("/")) if g.endswith("/") else low == g
-                               for g in HOME_GUARDRAILS):
+    if _home_guardrail(low):
         return ASK, f"changing tool or git settings in the home directory (~/{hrel}) requires the human's consent"
-    if ctx.paths_level == "allow":
+    if ctx.paths_level == "allow" or (ctx.start and _within(path, _norm(ctx.start)) is not None):
         return None
     if _within(path, _norm(Path(tempfile.gettempdir()))) is not None:
         return None
@@ -521,16 +655,43 @@ GIT_CONFIG_READ = re.compile(
 # or `.ck-adlc/`, so always a question to the human (without a human a refusal), whatever safety.guards.bash says.
 # Reads (`info`, `init`, `module list|available|check`, `config` without set) and `--dry-run` pass.
 CK_CHANGE = re.compile(
-    r"(?:^|[;&|(]|\$\()\s*(?:(?:sudo|env|exec|command|nohup|time|uv\s+run|uvx)\s+)*"
-    r"(?:(?:python3?|py)(?:\.exe)?\s+-m\s+|\S*[/\\])?ck(?:\.exe)?\s+(?:--?[\w-]+\s+)*"
-    r"(install|update|uninstall|module\s+(?:add|remove|update)|config\s+(?:set|unset))\b([^;&|]*)", re.I)
+    r"(?:--?[\w-]+[\s,]+)*(install|update|uninstall|module[\s,]+(?:add|remove|update)|config[\s,]+(?:set|unset)|"
+    r"hooks[\s,]+(?:--?[\w-]+[\s,]+)*(?:on|off))\b(.*)", re.I | re.S)
+SPAN_OR_CK = re.compile(r"'[^']*'|\"(?:[^\"\\]|\\.)*\"|([\w:.\\-]*\\ck(?:\.exe)?(?=\s))", re.I | re.S)
+CK_WORD = re.compile(r"\bck(?:\.exe)?[\s,]+")
+CODE_RUNNER = re.compile(r"py(?:thon[\d.]*)?|node|perl|ruby")
 
 
-def ck_change(variants) -> str | None:
-    for v in variants:
-        for m in CK_CHANGE.finditer(v):
-            if "--dry-run" not in m.group(2):
-                return " ".join(m.group(1).split())
+def _ck_call(words: list[str], i: int) -> str | None:
+    """The change of the harness that the command at `words[i]` makes, or None."""
+    name, args = base_name(words[i]), words[i + 1:]
+    texts = []
+    if name == "ck":
+        texts = [" ".join(args)]
+        if any(base_name(w) == "xargs" for w in words[:i]) and texts[0] in ("", "hooks", "module", "config"):
+            return f"ck {texts[0]} …"                     # the rest comes from the standard input
+    elif CODE_RUNNER.fullmatch(name):
+        at = next((k for k in range(len(args) - 1) if args[k:k + 2] == ["-m", "ck"]), None)
+        texts = [" ".join(args[at + 2:])] if at is not None else \
+            [t[m.end():] for a in args if re.search(r"\s", a) for t in [dequote(a)] for m in CK_WORD.finditer(t)]
+    elif name in ("uv", "pip", "pip3", "pipx") and any(re.search(r"\bck-adlc\b", a) for a in args):
+        verb = next((a for a in args if a in ("install", "uninstall", "upgrade", "reinstall")), "")
+        if verb and (verb != "install" or {"--force", "--reinstall", "--upgrade", "-U"} & set(args)):
+            return f"{name} {verb} ck-adlc"
+    for text in texts:
+        m = CK_CHANGE.match(text)
+        if m and "--dry-run" not in m.group(2):
+            return "ck " + " ".join(m.group(1).split())
+    return None
+
+
+def ck_change(cmd: str) -> str | None:
+    # an unquoted Windows path (`C:\x\ck.exe`): the shell syntax would read its `\` as an escape
+    for words in commands(SPAN_OR_CK.sub(lambda m: "ck" if m.group(1) else m.group(0), cmd)):
+        for i in range(len(words) if is_lead(words[0]) else 1):
+            change = _ck_call(words, i)
+            if change:
+                return change
     return None
 
 
@@ -565,14 +726,17 @@ def check_bash(cmd: str, ctx: Context) -> tuple[str, str] | None:
     if ENV_FROM_TEMPLATE.fullmatch(cmd.strip()):
         return None                      # cp .env.example .env: a file from a template, without any secret
     worst = None
-    targets = write_targets(n)
+    targets = write_targets(cmd)
+    if ctx.start and ctx.root:
+        from ck import userhooks
+        targets = [userhooks.absolute(t, ctx.cwd, ctx.root) for t in targets]
     for target in targets:
         d = check_path(target, ctx, write=True)
         if d and (worst is None or _RANK[d[0]] > _RANK[worst[0]]):
             worst = d
     if worst and worst[0] == DENY:
         return worst
-    if ctx.root and GIT_COMMIT.search(n):
+    if ctx.root and ctx.root != ctx.start and GIT_COMMIT.search(n):
         # Secret scan before a commit here too: Gemini CLI turns off git hooks (core.hooksPath=""),
         # so pre-commit will not run for commits made by the agent. We scan what will go into the commit:
         # the index; with -a also changes in tracked files; with `git add` in the same command also new files.
@@ -585,9 +749,9 @@ def check_bash(cmd: str, ctx: Context) -> tuple[str, str] | None:
         if found:
             return DENY, ("the commit would contain a secret: " + "; ".join(f.text() for f in found[:3]) + ". "
                           + " ".join(secrets.advice(found)))
-    change = ck_change(variants)
+    change = ck_change(cmd)
     if change:
-        return ASK, (f"`ck {change}` changes the harness or its settings: it requires the human's consent "
+        return ASK, (f"`{change}` changes the harness or its settings: it requires the human's consent "
                      "(preview without changes: --dry-run)")
     hits = [reason for rx, reason in _RISKY if any(rx.search(v) for v in risky_variants)]
     hits += destructive.check(cmd, shell_variants, [_norm(_abs(t, ctx)) for t in targets],
@@ -691,7 +855,10 @@ def context_for(ev: Event) -> Context:
     env_root = next((os.environ[k] for k in ("CLAUDE_PROJECT_DIR", "GEMINI_PROJECT_DIR", "COPILOT_PROJECT_DIR")
                      if os.environ.get(k)), None)
     root = repo.git_root(Path(env_root) if env_root else cwd)
-    ctx = Context(root, cwd)
+    return with_settings(Context(root, cwd), root)
+
+
+def with_settings(ctx: Context, root: Path | None) -> Context:
     try:
         r = config.load(root)
         ctx.allow = list(r.value("safety.secretAllow") or [])
@@ -706,6 +873,33 @@ def context_for(ev: Event) -> Context:
     except Exception:
         ctx.bash_level = DENY   # damaged settings: risky commands refused, paths deny-outside-repo
     return ctx
+
+
+def decide_user(ev: Event, which: str, deadline: float | None = None, session: str = "") -> tuple[str, str] | None:
+    """The hook at the user level (`--user`, ADR-0020), for a session above several repos: the general checks for the start
+    folder, then all checks for every repo the event concerns, each with its settings; the strictest answer wins.
+    None: the hook is silent in this session."""
+    from ck import userhooks
+
+    cwd = Path(ev.cwd) if ev.cwd else Path.cwd()
+    here = userhooks.active(cwd, deadline, session)
+    if here is None:
+        return None
+    start, known = here
+    files = write_targets(ev.command) if ev.kind == "bash" else ev.paths
+    repos = userhooks.event_repos(ev.kind, ev.command, files, cwd, known)
+    each = [with_settings(Context(r, cwd, start=start), userhooks.settings_root(r)) for r in repos]
+    strict = each or [with_settings(Context(r, cwd), userhooks.settings_root(r)) for r in known]
+    general = Context(start, cwd, start=start,
+                      bash_level=max((c.bash_level for c in strict), key=lambda x: _RANK.get(x, _RANK[DENY])),
+                      paths_level="allow" if all(c.paths_level == "allow" for c in strict) else "deny-outside-repo",
+                      allow=[a for a in strict[0].allow if all(a in c.allow for c in strict)])
+    found = [decide(replace(ev, contents=[]) if each else ev, general, which)]
+    for ctx in each:
+        if userhooks.expired(deadline):
+            return DENY, "the checks took too long; try again"
+        found.append(decide(ev, ctx, which))
+    return max(found, key=lambda d: _RANK[d[0]])
 
 
 def decide(ev: Event, ctx: Context, which: str) -> tuple[str, str]:
@@ -753,26 +947,49 @@ def respond(host: str, decision: str, reason: str, no_human: bool) -> tuple[int,
     return 0, "", ""
 
 
-def run_hook(which: str, raw: str, host: str | None, no_human: bool) -> tuple[int, str, str]:
-    """The whole hook run; every error is a refusal (code 2)."""
+def run_hook(which: str, raw: str, host: str | None, no_human: bool, user: bool = False
+             ) -> tuple[int, str, str]:
+    """The whole hook run; every error is a refusal (code 2). `user`: the hook at the user level (`--user`)."""
+    from ck import userhooks
+
     try:
         data = json.loads(raw) if raw.strip() else None
         if data is None:
             return 2, "", "ck guard: empty hook input; refused\n"
         ev = parse_event(data, host)
-        ctx = context_for(ev)
-        decision, reason = decide(ev, ctx, which)
+        if user:
+            got = decide_user(ev, which, time.monotonic() + userhooks.BUDGET["guard"], str(data.get("session_id") or ""))
+            if got is None:
+                return 0, "", ""
+        else:
+            got = decide(ev, context_for(ev), which)
+        userhooks.saw("guard-shell" if which == "bash" else "guard-files", data, ev.host, user)
+        decision, reason = got
         return respond(ev.host, decision, reason, headless(no_human))
     except Exception as e:      # noqa: BLE001 - the guard fails closed
         return 2, "", f"ck guard: guard error ({type(e).__name__}: {e}); refused for safety\n"
 
 
-def main_hook(which: str, host: str | None, no_human: bool) -> int:
+def answer_in_time(seconds: float) -> None:
+    """Refuses when the hook does not finish in time: the tool lets everything through after its own limit."""
+    def refuse() -> None:
+        sys.stderr.write("ck: the check before the tool took too long; refused for safety\n")
+        sys.stderr.flush()
+        os._exit(2)
+    timer = threading.Timer(seconds, refuse)
+    timer.daemon = True
+    timer.start()
+
+
+def main_hook(which: str, host: str | None, no_human: bool, user: bool = False) -> int:
     if sys.stdin is None or sys.stdin.isatty():
         sys.stderr.write("ck guard: no hook input on stdin (this command is called by tool hooks); refused\n")
         return 2
+    if user:
+        from ck import userhooks
+        answer_in_time(userhooks.BUDGET["guard"] + 1)
     raw = sys.stdin.buffer.read().decode("utf-8", "replace")
-    code, out, err = run_hook(which, raw, host, no_human)
+    code, out, err = run_hook(which, raw, host, no_human, user)
     if out:
         sys.stdout.write(out)
         sys.stdout.flush()

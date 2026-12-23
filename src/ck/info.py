@@ -6,7 +6,7 @@ from __future__ import annotations
 from pathlib import Path
 
 from ck import (__version__, adapters as tools, blocks, budget, config, fsutil, hooks, lifecycle, migrations, modhooks,
-                modules, repo, stats, system)
+                modules, repo, stats, system, userhooks)
 from ck.fsutil import JsonError, TextError, file_sha, read_json, read_text
 
 
@@ -27,6 +27,10 @@ def diagnose(root: Path | None, sysinfo: system.SystemInfo | None = None) -> dic
         "warnings": [],
     }
     problems, warnings = data["problems"], data["warnings"]
+    off = userhooks.off_here(root, Path.cwd())
+    if off:
+        data["hooksOff"] = off                             # read by paths.py
+        warnings.append(off["message"])
 
     try:
         resolved = config.load(root)

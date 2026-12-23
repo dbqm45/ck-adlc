@@ -48,6 +48,48 @@ with a hint) or `trust unknown` (the tool's file is missing).
 | Gemini CLI | `~/.gemini/trustedFolders.json` | `/permissions` |
 | Copilot CLI | `~/.copilot/config.json`, `trusted_folders` | question at startup |
 
+## Claude Code on the web: cloud sessions
+
+A cloud session with several repos starts above the clones and does not read the hooks of a repo, so the guard, the gates
+and the task paths of `ck install` do not run there ([ADR-0020](adr/0020-hooks-in-cloud-sessions.md)). In a fresh clone
+they are missing too, because `.claude/settings.local.json` is not in git.
+
+| Session | What the human runs |
+| --- | --- |
+| one repo (it starts in the repo) | `ck install` in the repo |
+| several repos (it starts above them) | `ck install` in every repo with ck, then `ck hooks on` once |
+
+`ck hooks on` adds the guard and the module hooks with the flag `--user` to `settings.json` in `~/.claude` (or
+`CLAUDE_CONFIG_DIR`). It shows the change and asks; `--yes` skips the question. `ck hooks off` removes only these entries,
+`ck hooks status` shows them. In a session that starts in a repo they do nothing: the hooks of the repo work there. When the
+hooks do not run, `ck info`, the start of a task and a refused approval say so.
+
+A setup script for the environment (it runs in the folder with the clones, before the session starts). Set `CK_VERSION` to a
+release that has `ck hooks`:
+
+```bash
+# ck-adlc setup: an error does not stop the session
+CK_VERSION="vX.Y.Z"
+export PATH="$HOME/.local/bin:$PATH"
+uv tool install "git+https://github.com/dbqm45/ck-adlc@$CK_VERSION" || echo "ck-adlc: ck is not installed"
+repos=0
+for dir in */; do
+  [ -e "${dir}.git" ] || continue
+  repos=$((repos + 1))
+  [ -f "${dir}adlc.config.json" ] || continue
+  (cd "$dir" && ck install --yes) || echo "ck-adlc: ck install failed in $dir"
+done
+if [ "$repos" -gt 1 ]; then
+  ck hooks on --yes || echo "ck-adlc: the hooks are not on"
+fi
+exit 0
+```
+
+Copilot: our research of 17 Dec 2026 lists `.claude/settings.json` and `.claude/settings.local.json` of a repo among the
+hook files that Copilot CLI reads, and at the user level only files in `~/.copilot`
+([research](research/adapters/copilot.md)). Whether it reads the user settings of Claude Code is **not confirmed**: its
+documentation was not reachable on 23 Dec 2026.
+
 ## Module agents
 
 A module describes an agent in a neutral format (`agents/<name>.md`, [plan, section 9a](plan.md)); the adapter generates
