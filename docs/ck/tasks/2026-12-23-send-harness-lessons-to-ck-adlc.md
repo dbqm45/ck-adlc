@@ -1,7 +1,7 @@
 # Feature: Send harness lessons to ck-adlc
 
 Path: feature
-Status: reviewed
+Status: approved
 Base: 5e9f6fca24091fd0908b8004acf29a937ca1e75f
 Start: 2026-12-23T15:13:21+00:00
 
@@ -197,7 +197,7 @@ The owner chose a simpler rule in requirement 3: sure things refused, unsure one
 
 ## Approval
 
-2026-12-23T15:49:30+00:00, by the human in the conversation (session b15733bc-e56c-5bee-9213-20a35508bf8d), hash `c71b3219161546ec`
+2026-12-23T17:10:27+00:00, by the human in the conversation (session b15733bc-e56c-5bee-9213-20a35508bf8d), hash `329795f37f7bbcf3`
 
 Changing the spec after approval requires a new review and approval.
 
