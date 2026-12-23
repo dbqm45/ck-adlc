@@ -16,7 +16,8 @@ All notable changes to ck-adlc. Format: Keep a Changelog; versions: SemVer.
 ### Changed
 - **paths:** `spec-review --verdict ok` no longer replaces a `conflict` for the same content, and `approve` refuses in the shell of an agent tool (`CLAUDECODE`) without the human's message.
 - **core:** `ck guard` asks before `ck hooks on` and `off`, and before a change of the settings in `CLAUDE_CONFIG_DIR`.
-- **core:** `ck guard` asks before a `ck` command that changes the harness also behind `VAR=x`, `env`, `timeout`, `xargs`, `if` or in `sh -c`, but not when it is only text (a commit message); before `git rm` and `git mv` of harness files, `chmod -x` of a protected file, a copy of a whole tool folder and the removal of `ck-adlc` with `uv` or `pip`.
+- **core:** `ck guard` asks before a `ck` command that changes the harness also behind `VAR=x`, `env`, `timeout`, `xargs`, `if` or in `sh -c`, but not when it is only text (a commit message); before `git rm` and `git mv` of harness files, `chmod -x` of a protected file, a copy of a whole tool folder, a link to one and the removal of `ck-adlc` with `uv` or `pip`; before code for an interpreter (`python3 -c`, `python3 - <<EOF`) that starts such a `ck` command; and before `sudo` and writes to harness files also after `then`, `{` or on a new line.
+- **core:** a `<<` without a closing line (`$((1<<n))`) no longer hides the rest of a command from `ck guard`.
 - **core:** `ck guard` asks before a write to the session records of the tools (`~/.claude/projects/**/*.jsonl`, `~/.codex/sessions/**`); the agent's memory there stays writable.
 - **gates:** the merge gate refuses the agent a merge into the main branch or a push to it that brings lesson files, also with `gates.merge.agent = "ff-only"`; `git push --branches` is refused like `--all`.
 

@@ -18,6 +18,7 @@ from pathlib import Path
 from unittest import mock
 
 from helpers import SRC, TempDirMixin, git, make_repo, symlink_or_skip
+from test_security import COMMANDS, PLACES
 
 from ck import cli, guard, info, modhooks, userhooks
 
@@ -558,6 +559,17 @@ class GuardUserTest(Base):
         cfg.write_text("{broken", encoding="utf-8")
         self.assertDecision(self.bash("sudo ls"), "deny")
 
+    def test_everyday_and_dangerous_commands_in_every_place(self):
+        """The table of tests/test_security.py with `--user`."""
+        for want, cmds in COMMANDS.items():
+            for cmd in cmds:
+                for place in PLACES:
+                    with self.subTest(want=want, cmd=cmd, place=place):
+                        self.assertDecision(self.bash(place.replace("CMD", cmd), self.a), want)
+        for place in PLACES:
+            with self.subTest(place=place):
+                self.assertDecision(self.bash(place.replace("CMD", "cd a && echo x > adlc.config.json")), "ask")
+
     def test_general_checks_run_also_when_a_repo_is_concerned(self):
         """The start folder is protected too when the command also concerns a repo."""
         (self.a / "adlc.config.json").write_text('{"safety": {"guards": {"paths": "allow"}}}', encoding="utf-8")
@@ -610,7 +622,9 @@ class GuardUserTest(Base):
     def test_secret_in_a_commit(self):
         (self.a / "k.py").write_text(f"K = '{AWS}'\n", encoding="utf-8")
         git(self.a, "add", "k.py")
-        self.assertDecision(self.bash("cd a && git commit -m x"), "deny")
+        for place in PLACES:
+            with self.subTest(place=place):
+                self.assertDecision(self.bash(place.replace("CMD", "cd a && git commit -m x")), "deny")
         self.assertDecision(self.bash("git commit -m x", self.b), "allow")
 
     def test_deleting_uncommitted_work_asks(self):
@@ -668,6 +682,21 @@ class ReposOfAnEventTest(Base):
             with self.subTest(cmd=cmd):
                 self.refused(cmd)
         self.refused("gh pr merge -R owner/a 1", self.b)
+
+    def test_push_and_merge_in_every_place(self):
+        for cmd in ("cd a && git push origin main", "git -C a push origin main", "cd a && gh pr merge 1"):
+            for place in PLACES:
+                with self.subTest(cmd=cmd, place=place):
+                    self.refused(place.replace("CMD", cmd))
+        git(self.a, "checkout", "-qb", "work")
+        for cmd in ("git push origin work", "git status", "git commit -m 'git push origin main'"):
+            for place in PLACES:
+                with self.subTest(cmd=cmd, place=place):
+                    self.assertEqual(self.pre(place.replace("CMD", cmd), self.a), (0, "", ""))
+        c = self.repo("c", install=False)                              # a push without the modules
+        for place in PLACES:
+            with self.subTest(place=place):
+                self.assertEqual(self.pre(place.replace("CMD", "git push origin work"), c)[0], 2)
 
     def test_what_cannot_be_worked_out_means_every_repo(self):
         (self.b / "sub").mkdir()
@@ -1064,6 +1093,34 @@ class NotInstalledTest(Base):
         self.pre("ls", a)
         self.stop()
         return len(self.seen(a) + self.seen(a, "pre.jsonl"))
+
+    def test_real_installation_in_a_clone_with_tracked_scripts(self):
+        src = self.repo("src", base=self.base, ck=False)
+        shutil.copytree(ROOT / "modules/module-gates", src / "module-gates", ignore=shutil.ignore_patterns("__pycache__"))
+        for args in (("install", "--yes", "--shared", "--adapter", "claude"), ("module", "add", "./module-gates", "--yes")):
+            r = self.ck(src, *args)
+            self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        manifest = src / ".ck-adlc/manifest.json"                               # made earlier than the installation below
+        old = {**json.loads(manifest.read_text("utf-8")), "updatedAt": "2026-01-01T00:00:00+00:00"}
+        manifest.write_text(json.dumps(old), encoding="utf-8")
+        git(src, "add", "-A")
+        git(src, "add", "-f", ".ck-adlc")
+        git(src, "commit", "-qm", "with scripts")
+        for cached in ((), ("--cached",)):
+            with self.subTest(cached=cached):
+                a = self.start / f"a{len(cached)}"
+                git(self.start, "clone", "-q", "-c", "core.autocrlf=false", str(src), str(a))
+                git(a, "config", "user.name", "x")
+                git(a, "config", "user.email", "x@example.com")
+                git(a, "checkout", "-qb", "work")
+                self.assertIn("take .ck-adlc/ out of git", self.pre("git push origin work", a)[2])
+                git(a, "rm", "-rqf", *cached, ".ck-adlc")
+                git(a, "commit", "-qm", "out of git")
+                self.assertIn("ck install", self.pre("git push origin work", a)[2])
+                r = self.ck(a, "install", "--yes", "--shared", "--adapter", "claude")
+                self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+                self.assertEqual(self.pre("git push origin work", a), (0, "", ""))
+                self.assertIn("module-gates: git push to branch main", self.pre("git push origin main", a)[2])
 
     def test_scripts_of_a_clone_wait_for_an_installation_here(self):
         a = self.cloned()

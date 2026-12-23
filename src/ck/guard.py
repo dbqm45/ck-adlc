@@ -19,6 +19,7 @@ corpus `tools/stress/corpus/guards.yaml`).
 
 from __future__ import annotations
 
+import bisect
 import json
 import os
 import re
@@ -132,8 +133,9 @@ def dequote(cmd: str) -> str:
 
 REDIRECT = re.compile(r"[();|]*(&?>>?\|?)")
 NO_TARGET = re.compile(r"^(/dev/(null|std(out|err)|tty|fd/\d+)|&?\d*|\$null|NUL)$", re.I)
-HEREDOC = re.compile(r"<<-?\s*(['\"]?)([A-Za-z_]\w*)\1")
-PREFIX = {"sudo", "env", "nohup", "time", "command", "exec", "nice", "doas", "!"}
+HEREDOC = re.compile(r"(?<!<)<<(?!<)-?\s*(['\"]?)([A-Za-z_]\w*)\1")
+PREFIX = {"sudo", "env", "nohup", "time", "command", "exec", "nice", "doas", "!", "{", "if", "then", "else", "elif", "do",
+          "while", "until"}
 INLINE_WRITES = [
     re.compile(r"\bopen\(\s*[rfbu]?['\"]([^'\"]+)['\"]\s*,\s*['\"][rbt]*[wax+]"),
     re.compile(r"Path\(\s*[rf]?['\"]([^'\"]+)['\"]\s*\)\s*\.\s*write_(?:text|bytes)\b"),
@@ -153,18 +155,28 @@ HOME_WRITE = re.compile(
     r"\b(?:write_text|write_bytes|unlink|rmtree|mkdir|touch|rename|replace|writeFileSync|appendFileSync|rmSync|open)\b")
 
 
+def _split_heredocs(cmd: str) -> tuple[str, list[tuple[str, str]]]:
+    """The command without the text of heredocs, and for each heredoc its first line and text. A mark without a closing line
+    (`$((1<<n))`, a text already taken out) hides nothing: what follows is read as commands."""
+    lines, at = cmd.split("\n"), {}
+    for k, line in enumerate(lines):
+        at.setdefault(line.strip(), []).append(k)
+    kept, found, i = [], [], 0
+    while i < len(lines):
+        line = lines[i]
+        kept.append(line)
+        i += 1
+        for m in HEREDOC.finditer(line):
+            ends = at.get(m.group(2), [])
+            k = bisect.bisect_left(ends, i)
+            if k < len(ends):
+                found.append((line, "\n".join(lines[i:ends[k]])))
+                i = ends[k] + 1
+    return "\n".join(kept), found
+
+
 def _strip_heredocs(cmd: str) -> str:
-    out, end = [], None
-    for line in cmd.split("\n"):
-        if end is not None:
-            if line.strip() == end:
-                end = None
-            continue
-        out.append(line)
-        m = HEREDOC.search(line)
-        if m:
-            end = m.group(2)
-    return "\n".join(out)
+    return _split_heredocs(cmd)[0]
 
 
 def _tokens(cmd: str) -> list[str]:
@@ -213,7 +225,7 @@ def inner_script(name: str, args: list[str]) -> str | None:
 # What may stand before a command: an assignment, a keyword of the shell, a program that runs another one.
 LEAD = re.compile(r"\w+=.*|[{!]|sudo|doas|env|nohup|time|timeout|command|builtin|exec|nice|setsid|stdbuf|xargs|find|uv|uvx|"
                   r"if|then|else|elif|do|while|until", re.S)
-HEREDOC_MARK = re.compile(r"<<-?\s*(['\"]?)[A-Za-z_]\w*\1")
+HEREDOC_MARK = re.compile(r"(?<!<)<<(?!<)-?\s*(['\"]?)[A-Za-z_]\w*\1")
 SPAN = re.compile(r"\\.|'[^']*'|\"(?:[^\"\\]|\\.)*\"|`", re.S)
 
 
@@ -223,6 +235,21 @@ def base_name(word: str) -> str:
 
 def is_lead(word: str) -> bool:
     return bool(LEAD.fullmatch(word) or LEAD.fullmatch(base_name(word)))
+
+
+def runs(words: list[str]) -> list[int]:
+    """Where a command starts in the words: at the first word, and after words that may stand before a command and their
+    options (`sudo -u x ck`), but not at an argument of another command (`xargs grep ck`, `find . -name ck`)."""
+    found, find = [0], base_name(words[0]) == "find"
+    if not is_lead(words[0]):
+        return found
+    for i in range(1, len(words)):
+        before = words[i - 1]
+        if before in ("-exec", "-execdir", "-ok", "-okdir") if find else (
+                is_lead(before) or before == "run" or re.match(r"-|\d", before) or i > 1 and words[i - 2].startswith("-")):
+            found.append(i)
+        find = find or base_name(words[i]) == "find"
+    return found
 
 
 def _mask(cmd: str) -> str:
@@ -246,7 +273,7 @@ def _mask(cmd: str) -> str:
 def _segments(text: str) -> list[list[str]]:
     out, cur = [], []
     for t in [*_tokens(_mask(text)), ";"]:
-        if t and all(c in ";&|()" for c in t):
+        if t and all(c in ";&|()<>" for c in t) and (re.search(r"[();]", t) or not re.search("[<>]", t)):     # also `<(`
             out += [cur] if cur else []
             cur = []
         else:
@@ -256,9 +283,9 @@ def _segments(text: str) -> list[list[str]]:
 
 def _reads_script(words: list[str]) -> bool:
     """A shell that takes its commands from the standard input (`bash <<EOF`, `… | sh`)."""
-    for i, w in enumerate(words):
-        name = base_name(w)
-        if name in SHELLS | PWSH | {"ssh"} and (i == 0 or is_lead(words[0])) and not inner_script(name, words[i + 1:]):
+    for i in runs(words):
+        name = base_name(words[i])
+        if name in SHELLS | PWSH | {"ssh"} and not inner_script(name, words[i + 1:]):
             args = words[i + 1:]
             end = next((j for j, a in enumerate(args) if a and all(c in "<>&" for c in a)), len(args))
             plain = [a for j, a in enumerate(args[:end]) if not a.startswith("-") and args[j - 1:j] not in (["-o"], ["-O"])]
@@ -282,7 +309,7 @@ def _substitutions(word: str) -> list[str]:
 def commands(cmd: str, depth: int = 0) -> list[list[str]]:
     """The simple commands of a shell command as words, also those in a subshell, a substitution and the text for another
     shell. Other text in quotes or in a heredoc is one word or nothing: a commit message is not a command."""
-    segments = _segments(_strip_heredocs(cmd))
+    segments = _segments(HEREDOC_MARK.sub(" ", _strip_heredocs(cmd)))
     fed = any(map(_reads_script, segments))                     # also `bash <<< "…"` and `echo "…" | sh`
     if fed and HEREDOC.search(cmd):
         segments = _segments(HEREDOC_MARK.sub(" ", cmd))
@@ -293,11 +320,12 @@ def commands(cmd: str, depth: int = 0) -> list[list[str]]:
         if depth >= 4:
             continue
         inner = [s for w in words for s in _substitutions(w)] + [w for w in plain if fed and re.search(r"\s", w)]
+        starts = set(runs(plain))
         for i, w in enumerate(plain):
             name = base_name(w)
             if name == "ssh":
                 inner += [a for a in plain[i + 1:] if re.search(r"\s", a)]
-            elif name != "eval" or i == 0 or is_lead(plain[0]):
+            elif name != "eval" or i in starts:
                 inner += filter(None, [inner_script(name, plain[i + 1:])])
         for script in inner:
             out += commands(script, depth + 1)
@@ -413,7 +441,9 @@ def _git_removed(args: list[str]) -> list[str]:
 def _segment_targets(name: str, args: list[str], found: list[str]) -> None:
     before = len(found)
     _command_targets(name, args, found)
-    if name in ("rsync", "tar", "bsdtar") or name == "cp" and any(re.match(r"-\w*[raR]|--(?:recursive|archive)", a)
+    unpacks = name in ("tar", "bsdtar") and (re.match(r"[a-zA-Z]*x", args[0] if args else "") or any(
+        re.match(r"-[a-zA-Z]*x|--(?:extract|get)$", a) for a in args))
+    if name == "rsync" or unpacks or name == "cp" and any(re.match(r"-\w*[raR]|--(?:recursive|archive)", a)
                                                                   for a in args):
         # a copy into a whole tool folder also writes the settings in it
         bare = [f.rstrip("/\\") for f in found[before:]]
@@ -658,6 +688,9 @@ CK_CHANGE = re.compile(
     r"(?:--?[\w-]+[\s,]+)*(install|update|uninstall|module[\s,]+(?:add|remove|update)|config[\s,]+(?:set|unset)|"
     r"hooks[\s,]+(?:--?[\w-]+[\s,]+)*(?:on|off))\b(.*)", re.I | re.S)
 SPAN_OR_CK = re.compile(r"'[^']*'|\"(?:[^\"\\]|\\.)*\"|([\w:.\\-]*\\ck(?:\.exe)?(?=\s))", re.I | re.S)
+# Code of an interpreter that starts a program; backticks do so in perl and ruby.
+STARTS = re.compile(r"\b(?:system|popen|Popen|run|call|check_call|check_output|exec\w*|spawn\w*|posix_spawn\w*|fork)"
+                    r"\s*[('\"]|\b(?:subprocess|child_process)\b|\bos\s+import\b|%x|\bqx\b")
 CK_WORD = re.compile(r"\bck(?:\.exe)?[\s,]+")
 CODE_RUNNER = re.compile(r"py(?:thon[\d.]*)?|node|perl|ruby")
 
@@ -668,31 +701,71 @@ def _ck_call(words: list[str], i: int) -> str | None:
     texts = []
     if name == "ck":
         texts = [" ".join(args)]
-        if any(base_name(w) == "xargs" for w in words[:i]) and texts[0] in ("", "hooks", "module", "config"):
+        if any(base_name(w) == "xargs" for w in words[:i]) \
+                and re.fullmatch(r"(?:hooks|module|config)?(?: ?\{\})?", texts[0]):
             return f"ck {texts[0]} …"                     # the rest comes from the standard input
     elif CODE_RUNNER.fullmatch(name):
         at = next((k for k in range(len(args) - 1) if args[k:k + 2] == ["-m", "ck"]), None)
-        texts = [" ".join(args[at + 2:])] if at is not None else \
-            [t[m.end():] for a in args if re.search(r"\s", a) for t in [dequote(a)] for m in CK_WORD.finditer(t)]
+        if at is not None:
+            texts = [" ".join(args[at + 2:])]
+        else:
+            return next(filter(None, (_ck_in_code(name, args[k + 1]) for k, a in enumerate(args[:-1])
+                                      if re.fullmatch(r"-[a-zA-Z]*[ceE]|-p|--eval|--print", a))), None)
     elif name in ("uv", "pip", "pip3", "pipx") and any(re.search(r"\bck-adlc\b", a) for a in args):
         verb = next((a for a in args if a in ("install", "uninstall", "upgrade", "reinstall")), "")
         if verb and (verb != "install" or {"--force", "--reinstall", "--upgrade", "-U"} & set(args)):
             return f"{name} {verb} ck-adlc"
+    return _changing(texts)
+
+
+def _changing(texts: list[str]) -> str | None:
     for text in texts:
         m = CK_CHANGE.match(text)
         if m and "--dry-run" not in m.group(2):
-            return "ck " + " ".join(m.group(1).split())
+            return "ck " + " ".join(re.split(r"[\s,]+", m.group(1)))
     return None
+
+
+def _ck_in_code(name: str, code: str) -> str | None:
+    if not STARTS.search(code) and not (name in ("perl", "ruby") and "`" in code):
+        return None
+    text = dequote(code)
+    return _changing([text[m.end():] for m in CK_WORD.finditer(text)])
 
 
 def ck_change(cmd: str) -> str | None:
     # an unquoted Windows path (`C:\x\ck.exe`): the shell syntax would read its `\` as an escape
     for words in commands(SPAN_OR_CK.sub(lambda m: "ck" if m.group(1) else m.group(0), cmd)):
-        for i in range(len(words) if is_lead(words[0]) else 1):
+        for i in runs(words):
             change = _ck_call(words, i)
             if change:
                 return change
+    for line, text in _split_heredocs(cmd)[1]:                    # code for an interpreter: `python3 - <<EOF`
+        for words in _segments(HEREDOC_MARK.sub(" ", line)):
+            for i in runs(words):
+                name = base_name(words[i])
+                if CODE_RUNNER.fullmatch(name) and \
+                        next((a for a in words[i + 1:] if a == "-" or not a.startswith("-")), "-") == "-":
+                    change = _ck_in_code(name, text)
+                    if change:
+                        return change
     return None
+
+
+def _links_to_settings(cmd: str, ctx: Context) -> tuple[str, str] | None:
+    """A link to the settings of a tool or the harness would let a later write through the other name."""
+    for words in commands(cmd):
+        i = next((k for k in runs(words) if base_name(words[k]) == "ln"), None)
+        plain = [w for w in words[i + 1:] if not w.startswith("-")] if i is not None else []
+        for source in plain[:-1] or plain:
+            bare = source.rstrip("/\\")
+            inside = HARNESS_IN.get(base_name(bare))
+            d = check_path(f"{bare}/{inside}" if inside else bare, ctx, write=True)
+            if d and d[0] == ASK:
+                return d
+    return None
+
+
 
 
 # Loading a .env file into the variables of a started program (node --env-file, dotenv run) does not show its content.
@@ -734,6 +807,7 @@ def check_bash(cmd: str, ctx: Context) -> tuple[str, str] | None:
         d = check_path(target, ctx, write=True)
         if d and (worst is None or _RANK[d[0]] > _RANK[worst[0]]):
             worst = d
+    worst = worst or _links_to_settings(cmd, ctx)
     if worst and worst[0] == DENY:
         return worst
     if ctx.root and ctx.root != ctx.start and GIT_COMMIT.search(n):
@@ -754,6 +828,8 @@ def check_bash(cmd: str, ctx: Context) -> tuple[str, str] | None:
         return ASK, (f"`{change}` changes the harness or its settings: it requires the human's consent "
                      "(preview without changes: --dry-run)")
     hits = [reason for rx, reason in _RISKY if any(rx.search(v) for v in risky_variants)]
+    if any(base_name(words[i]) in ("sudo", "doas") for words in commands(cmd) for i in runs(words)):
+        hits.append("sudo")                                       # also on a new line, after `then` or `{`
     hits += destructive.check(cmd, shell_variants, [_norm(_abs(t, ctx)) for t in targets],
                               _norm(ctx.root) if ctx.root else None, ctx.cwd)
     if hits and ctx.bash_level != ALLOW:
