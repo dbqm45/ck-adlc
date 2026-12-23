@@ -98,6 +98,11 @@ changes is blocked. The commit with the implementation must contain the spec fil
   mark who wrote a message, and with `paths.approve.inChat = "deny"`. The script refuses in the shell of an agent tool
   (`CLAUDECODE`) without the permission from the hook.
 
+When the ck hooks do not run in the session, nothing reads the message: `approve` then says that this is the reason and how
+to turn the hooks on (`ck install`, or `ck hooks on` with several repos,
+[ADR-0020](../../docs/adr/0020-hooks-in-cloud-sessions.md)). `start` and `resume` warn about it too. This needs `ck` in
+`PATH` from the first core release with `ck hooks`; with an older one the warnings do not appear.
+
 The file and the state say which way it was: the git name, or "by the human in the conversation" with the session id.
 
 ### Resume on another machine

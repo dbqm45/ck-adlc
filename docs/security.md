@@ -77,7 +77,7 @@ The hook can be skipped (`git commit --no-verify`), so CI should scan the same t
 | --- | --- | --- |
 | dangerous | `rm -rf /`, `~`, `.`, `./*`, `find . -delete`, `.git`; `git push --force`; `curl … \| sh`, `irm … \| iex`, `base64 -d \| sh`; reading `.env`, keys, `~/.ssh`, `~/.aws`, also through `. .env`, an editor (`vim .env`) and git history (`git show HEAD:.env`, `git log -p -- .env`) (`cp .env.example .env` and `node --env-file=.env` pass); `printenv`; cloud metadata; `--no-verify` (also `-nm`, the abbreviations `--no-veri`, `HUSKY=0`), changing `core.hooksPath` (only reading it, e.g. `git config --get core.hooksPath`, passes), changing `.git/hooks`; `git config --global`; `chmod 777`; clearing history | always refusal |
 | `git commit` | before execution the guard scans what the commit will include: the index; with `-a` also changes in tracked files; with `git add` in the same command also new files; a secret found = refusal. Needed because Gemini CLI disables git hooks in agent commands (`core.hooksPath` empty), so `pre-commit` does not work there | refusal |
-| harness change through `ck` | `ck install`, `ck update`, `ck uninstall`, `ck module add/remove/update`, `ck config set/unset` (without `--dry-run`) | always a question to the human, without a human a refusal; `safety.guards.bash` does not change this (it is the same change as writing `adlc.config.json` or `.ck-adlc/`) |
+| harness change through `ck` | `ck install`, `ck update`, `ck uninstall`, `ck module add/remove/update`, `ck config set/unset`, `ck hooks on/off` (without `--dry-run`), also after `env`, `timeout`, `VAR=x` or in `sh -c`; `uv`/`pip` `uninstall` or `install --force` of `ck-adlc` | always a question to the human, without a human a refusal; `safety.guards.bash` does not change this (it is the same change as writing `adlc.config.json` or `.ck-adlc/`) |
 | risky (words inside string content, e.g. in a commit message, do not count) | `sudo`, `git push`, `git reset --hard`, `git clean -f`, deleting branches, publishing a package, `terraform apply`, `kubectl apply/delete`, sending files (`curl -d @file`), cron/systemd/LaunchAgent, commands with `prod` | according to `safety.guards.bash`: `allow` lets through, `ask` asks the human (default), `deny` refuses |
 | irreversible (`src/ck/destructive.py`) | destructive SQL in quotes, a heredoc, a pipe or a file (`DROP`, `TRUNCATE`, `DELETE`/`UPDATE` without `WHERE`), `dropdb`, `redis-cli FLUSHALL`, `dropDatabase()`; migrations that delete data (`prisma migrate reset`, `manage.py flush`, `rails db:drop`, `artisan migrate:fresh`, `flyway clean`, …); deleting in `aws`, `gcloud`, `az`, `gh`, `pulumi destroy`; `docker volume prune`, `compose down -v`; `git restore .`, `git stash clear`, `git filter-branch`; `xargs rm`, `rm -rf $DIR/*`; disks, shutdown; a bulk delete (`rm -r`, `find -delete`, `rmtree`) of a folder with uncommitted work. Folders that git ignores and committed files pass, since they can be rebuilt or restored | like risky: `safety.guards.bash` |
 | write through the shell | `>`, `>>`, `tee`, `sed -i`, `cp`, `mv`, `rm`, `touch`, `mkdir`, `chmod`/`chown`, `ln`, `dd of=`, `curl -o`, `wget -O`, `tar -C`, `unzip -d`, `rsync`, `find -delete`, PowerShell and cmd (`Remove-Item`, `New-Item`, `Copy-Item`, `del`, `rd`), writing and deleting in code given in the command (`open(…, "w")`, `shutil.rmtree`, `os.remove`, `fs.rmSync`, `Path.home()…write_text`); commands for another shell (`bash -c "…"`, `eval`, `pwsh -Command`, `cmd /c`) checked like ordinary ones; paths with `$HOME`, `${HOME}`, `%USERPROFILE%` and after `cd`/`pushd` in the same command | the same rules as for writing a file (below) |
@@ -90,8 +90,8 @@ Commands are also checked after removing quotes and backslashes (`r''m -rf /`, `
 | --- | --- |
 | files with secrets, by the whole file name (`.env`, `.env.local` except the templates `.env.example` etc., `*.pem`, `*.key`, `*.p12`, `*.jks`, `*.tfstate`, `id_rsa`, `credentials`, `credentials.json`, `secrets.json`, `.npmrc`, `.netrc`) and credential directories (`~/.ssh/`, `~/.aws/`, `~/.azure/`, `~/.config/gcloud/`); `credentials.ts` or `CredentialsProvider.java` is ordinary code | refusal of read and write |
 | written content with a secret (Write, Edit, `apply_patch`) | refusal |
-| configuration of safeguards and the harness: `.git/`, `.ck-adlc/`, `adlc.config.json`, `adlc.lock.json`, the policy file from `extends`, tool hook settings (`.claude/settings*.json`, `.codex/`, `.gemini/settings.json`, `.github/hooks/`), `.husky/`, `lefthook.yml`, `.pre-commit-config.yaml`, `CODEOWNERS`; in the home directory: tool settings, `~/.gitconfig` and the session records (`~/.claude/projects/**/*.jsonl`, `~/.codex/sessions/**`, also their folders as a whole), because the approval of a spec in the conversation relies on them ([ADR-0018](adr/0018-approval-in-chat-and-resume.md)). Case-insensitive (`.Claude/` on macOS and Windows is the same directory). Also deleting or moving away the whole folder (`rm -rf .ck-adlc`, `mv .claude x`) | question to the human |
-| write outside the repo | according to `safety.guards.paths`: `deny-outside-repo` (default) refuses, `allow` lets through. Writing is always allowed in the system's temporary directory and in the tools' directories in the home directory (`~/.claude`, `~/.codex`, `~/.gemini`, `~/.copilot`), except their settings files and session records |
+| configuration of safeguards and the harness: `.git/`, `.ck-adlc/`, `adlc.config.json`, `adlc.lock.json`, the policy file from `extends`, tool hook settings (`.claude/settings*.json`, `.codex/`, `.gemini/settings.json`, `.github/hooks/`), `.husky/`, `lefthook.yml`, `.pre-commit-config.yaml`, `CODEOWNERS`; in the home directory: tool settings (also `settings.json` in `CLAUDE_CONFIG_DIR`), `~/.gitconfig` and the session records (`~/.claude/projects/**/*.jsonl`, `~/.codex/sessions/**`, also their folders as a whole), because the approval of a spec in the conversation relies on them ([ADR-0018](adr/0018-approval-in-chat-and-resume.md)). Case-insensitive (`.Claude/` on macOS and Windows is the same directory). Also deleting or moving away the whole folder (`rm -rf .ck-adlc`, `mv .claude x`) | question to the human |
+| write outside the repo | according to `safety.guards.paths`: `deny-outside-repo` (default) refuses, `allow` lets through. Writing is always allowed in the system's temporary directory and in the tools' directories in the home directory (`~/.claude`, `~/.codex`, `~/.gemini`, `~/.copilot`), except their settings files and session records. With the user-level hooks (`ck hooks on`) also in the whole start folder of the session |
 
 ### The guard's answer
 
@@ -111,7 +111,38 @@ The human's entries stay; `ck uninstall` removes only ours. Format details: [res
 
 Hooks work only in a folder the tool trusts (`ck info` shows the state); Codex also requires consent for each hook (`/hooks`).
 
+### Sessions with several repos
+
+In Claude Code on the web a session with several repos starts above the clones and does not read their hooks. `ck hooks on`
+adds the same hooks to the settings of the person ([ADR-0020](adr/0020-hooks-in-cloud-sessions.md),
+[adapters.md](adapters.md#claude-code-on-the-web-cloud-sessions)):
+
+- the general checks run for every event, with the strictest settings of the repos when it concerns none of them; the checks
+  of a repo run for every repo the event concerns;
+- the start folder has the same protected files as a repo, and **writes in the whole start folder are allowed**;
+- scripts are not run from a `.ck-adlc/` that is or was tracked in git, because a clone could bring them, until `ck
+  install` is run here; a push or a merge in a repo whose modules are not installed is refused;
+- when the time runs out, the answer before a tool is a refusal and the end of a turn is blocked.
+
 ## 3. What the core does not protect against
+
+- **Hooks that do not run:** `disableAllHooks` in the settings, or a session whose hooks nobody turned on, means no guard and
+  no gates. Only the warning in `ck info`, at the start of a task and at a refused approval shows it.
+- **Limits of the user-level hooks:** at the end of a turn a repo outside the start folder is checked only when it is the
+  current folder or a worktree of a known repo, and a repo deeper than three levels only when it is the current one. A
+  script that changes another repo is seen at the end of the turn, not before. A command on two repos can be refused
+  because of the wrong one. A session started in one repo to which others are added has only the hooks of that repo. After
+  a `git init` in the start folder the hooks keep working in this session, but the next one starts in a repo and has none;
+  the warning says so.
+- **Commands that are not read:** a git or shell alias, a script file, a `ck` or a folder in a variable (`X=ck;
+  $X hooks off`), a name or a command that another command prints (`$(echo ck) update`, `eval "$(printf …)"`,
+  `bash <(echo …)`, `echo … | bash | bash`) or that brace expansion makes, a text for `source /dev/stdin`, code for an
+  interpreter in `<<<`, a branch name from `xargs`, a link made after `cd ~`, a script for
+  `bash /dev/stdin` or `bash -c "$(cat <<EOF …)"`, a command after `env -S`, `eval --`, `flock`, `ionice`, `a[0]=1` or
+  `{fd}>x`. After a `cd` that may not run in `if`, a loop, `{ }` or a function, a write is checked in both folders; a `cd`
+  behind `false &&`, `|` or `&`, in `case`, or undone with `popd` counts as done. A folder in a variable means every repo, but
+  the name of the command has to be visible. Bash syntax is read; in PowerShell and `cmd` a quote or an escape can be read
+  differently.
 
 - **A script run from a file** (`./deploy.sh`, `npm run x`) is not checked before execution: the guard sees only the command. The tool's sandbox protects against this. The same goes for a delete inside a program or a migration that the project runs. The real protection for a database is an account without the right to delete, a separate development database and a backup: do not give the agent production credentials.
 - **A developer's machine is not a trust boundary**: a human can change files and skip the hook. The repo gives the guarantee: review, CODEOWNERS and the scan in CI (`--since`).

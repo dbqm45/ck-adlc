@@ -9,6 +9,7 @@ import importlib.util
 import json
 import os
 import re
+import shutil
 import subprocess
 import sys
 import unittest
@@ -861,6 +862,93 @@ class ChatApprovalTest(ChatBase):
         skill = (PATHS / "skills/ck-path-feature/SKILL.md").read_text("utf-8")
         self.assertIn("approve <hash>", skill)
         self.assertIn("resume", skill)
+
+
+class HooksOffTest(ChatBase):
+    """ADR-0020: the warning when the ck hooks do not run in the session (requirements 9, 10 and the approval in 4)."""
+
+    def setUp(self):
+        super().setUp()
+        self.bin = self.base / "bin"                                         # `ck` of this source for the script
+        self.bin.mkdir()
+        if os.name == "nt":
+            (self.bin / "ck.cmd").write_text(f'@"{sys.executable}" -m ck %*\r\n', encoding="utf-8")
+        else:
+            (self.bin / "ck").write_text(f'#!/bin/sh\nexec "{sys.executable}" -m ck "$@"\n', encoding="utf-8")
+            (self.bin / "ck").chmod(0o755)
+
+    def env(self):
+        user = self.base / "user"
+        return {**super().env(), "PATH": f"{self.base / 'bin'}{os.pathsep}{os.environ['PATH']}", "HOME": str(user),
+                "USERPROFILE": str(user), "CK_TOOLS_HOME": str(user), "CLAUDE_CONFIG_DIR": str(user / ".claude")}
+
+    def in_session(self, *args, session="s1"):
+        env = {**self.env(), "CLAUDECODE": "1", "CLAUDE_CODE_SESSION_ID": session}
+        return subprocess.run([sys.executable, SCRIPT, *args], cwd=self.root, env=env, capture_output=True, text=True,
+                              encoding="utf-8")
+
+    def guard(self, session="s1"):
+        data = {"cwd": str(self.root), "session_id": session, "tool_name": "Bash", "tool_input": {"command": "ls"}}
+        subprocess.run([sys.executable, "-m", "ck", "guard", "bash"], cwd=self.root, env=self.env(), check=True,
+                       input=json.dumps(data), capture_output=True, text=True, encoding="utf-8")
+
+    def test_start_and_resume_warn(self):
+        args = ("start", "quick", "--title", "x", "--dod", "d.", "--replace")
+        r = self.in_session(*args)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        for part in ("guard and gates do not run in this session", "`ck install`", "`ck hooks on`", "AGENTS.md"):
+            self.assertIn(part, r.stderr)
+        self.assertNotIn("do not run", self.task(*args).stderr)              # not in the shell of Claude Code
+        self.guard()
+        self.assertIn("the ck gates do not run", self.in_session(*args).stderr)
+        self.hook("pre-tool", {"tool_name": "Bash", "tool_input": {"command": "ls"}})
+        self.assertNotIn("not run", self.in_session(*args).stderr)
+        self.task("clear")
+        rel = self.ready()
+        self.commit("spec")
+        self.task("clear")
+        r = self.in_session("resume", rel, session="s2")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertIn("guard and gates do not run in this session", r.stderr)
+
+    def test_refused_approval_gives_the_real_reason(self):
+        self.ready()
+        r = self.in_session("approve")
+        self.assertEqual(r.returncode, 1)
+        for part in ("because the ck gates do not run in this session", "Sending it again now does not help",
+                     "`ck hooks on`", "sends the approval again as the latest message"):
+            self.assertIn(part, r.stderr)
+        self.hook("pre-tool", {"tool_name": "Bash", "tool_input": {"command": "ls"}})
+        r = self.in_session("approve")                                       # only the guard is off: not the reason
+        self.assertEqual(r.returncode, 1)
+        self.assertNotIn("now does not help", r.stderr)
+        self.guard()
+        r = self.in_session("approve")
+        self.assertEqual(r.returncode, 1)
+        self.assertNotIn("do not run", r.stderr)
+        self.assertIn("approved by the human", r.stderr)
+
+    def test_approval_through_the_user_level_hook(self):
+        rel = self.ready()
+        record = self.record(human(f"approve {self.spec_hash(rel)}"))
+        above = self.base / "above"
+        above.mkdir()
+        self.root = Path(shutil.move(str(self.root), str(above / "a")))
+
+        def ask(command, cwd):
+            data = {"cwd": str(cwd), "session_id": "s1", "tool_name": "Bash", "tool_input": {"command": command},
+                    "transcript_path": str(record)}
+            return subprocess.run([sys.executable, "-m", "ck", "hook", "pre-tool", "--host", "claude", "--user"], cwd=cwd,
+                                  env={**self.env(), "CLAUDE_PROJECT_DIR": str(above)}, input=json.dumps(data),
+                                  capture_output=True, text=True, encoding="utf-8")
+
+        chain = ask(f"cd a && {self.APPROVE}", above)
+        self.assertEqual(chain.returncode, 2)
+        self.assertIn("not a chain", chain.stderr)
+        self.assertFalse(self.approvals().exists())
+        r = ask(self.APPROVE, self.root)                                     # after a separate `cd a`
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertTrue(self.approvals().exists())
 
 
 class ResumeTest(ChatBase):
