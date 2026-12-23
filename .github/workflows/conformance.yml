@@ -14,6 +14,7 @@ on:
   push:
     branches: [main, "claude/**"]
     paths:
+      - "src/ck/assets/**"
       - "src/ck/adapters.py"
       - "src/ck/modules.py"
       - "src/ck/guard.py"

@@ -3,7 +3,7 @@
 Stan na 23 gru 2026 (wydanie 0.11.0):
 
 - [x] Etap 0: decyzje (ADR-0009–0014) i sprawdzenie hooków
-- [ ] Etap 1: fundament w rdzeniu, wydany w 0.5.0; zostały test na Copilocie (1.2) i wyzwalacz CI (1.6)
+- [ ] Etap 1: fundament w rdzeniu, wydany w 0.5.0; został test na Copilocie (1.2)
 - [x] Etap 2: [module-gates](../modules/module-gates/README.md), wydany w 0.6.0
 - [ ] Etap 3: [module-paths](../modules/module-paths/README.md), wydany w 0.7.0; został pomiar wczytywania skilli (3.4)
 - [x] Etap 4: ścieżka feature ([ADR-0015](adr/0015-feature-path.md)), wydana w 0.8.0
@@ -98,10 +98,9 @@ Przy przepełnieniu listy opis straciłby jednak skill rdzenia `ck-harness`, bo 
 - [x] **1.5** Skille wołane tylko przez ścieżkę: pole `invocation: path` w skillu tłumaczone na `disable-model-invocation` (Claude) i odpowiedniki; takie skille nie zajmują budżetu listy. (R5)
   - Gotowe, gdy: P1 na atrapie pokazuje, że skille ścieżek nie trafiają do listy opisów.
   - Wynik: *inaczej:* skill zostaje tylko w kopii modułu, poza listą narzędzi, bo flagi `disable-model-invocation` narzędzia nie obsługują jednakowo.
-- [ ] **1.6** Evale harnessu przy każdej zmianie: workflow `conformance.yml` uruchamia się przy zmianach `src/ck/assets`, skilli, hooków i modułów, a regresja blokuje merge. (R12)
+- [x] **1.6** Evale harnessu przy każdej zmianie: workflow `conformance.yml` uruchamia się przy zmianach `src/ck/assets`, skilli, hooków i modułów, a regresja blokuje merge. (R12)
   - Gotowe, gdy: już działa dla P0 i P1; rozszerzyć o przejścia i bramki z etapów 2–3.
-  - Wynik: zrobione poza jednym wyzwalaczem: `conformance.yml` obejmuje moduły, hooki, bramki i ścieżki.
-  - [ ] Dopisać `src/ck/assets/**` do wyzwalaczy `conformance.yml` (dziś zmiana komend i bloku rdzenia nie uruchamia go na gałęzi; edycja workflow wymaga zgody człowieka)
+  - Wynik: `conformance.yml` obejmuje komendy i blok rdzenia (`src/ck/assets`), moduły, hooki, bramki i ścieżki.
 
 ### Etap 2: wspólny koniec, `module-gates` (wydanie 0.6.0)
 
@@ -246,7 +245,7 @@ Po Etapie 3 jest pierwszy użyteczny produkt: dwie ścieżki z pełnym wspólnym
 - [x] R9 artefakty commitowane (2.7, 3.5)
 - [x] R10 effort per ścieżka i faza (4.4)
 - [x] R11 ranking weryfikatorów (2.1, 2.5, 4.2, 4.5)
-- [ ] R12 evale harnessu w CI: działają, brakuje jednego wyzwalacza (1.6)
+- [x] R12 evale harnessu w CI (1.6)
 - [x] R13 REVIEW.md (2.6)
 - [x] R14 telemetria (5.1, 5.2)
 - [ ] R15 płatne pomiary: narzędzie gotowe (4.6), pomiary otwarte (5.3)
