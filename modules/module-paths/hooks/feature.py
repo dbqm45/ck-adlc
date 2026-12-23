@@ -357,7 +357,8 @@ def latest_message(transcript: str) -> tuple[dict, str]:
             queue.append([queued, False])
         if rec.get("type") == "attachment" and isinstance(rec.get("attachment"), dict) \
                 and rec["attachment"].get("type") == "queued_command" and author(rec["attachment"]) == "human":
-            unsure = "a newer message of the human came while the agent was working"
+            unsure = ("a newer message of the human came while the agent was working (an approval sent then has to be sent "
+                      "again after the turn ends)")
         if rec.get("type") != "user" or rec.get("isMeta") or rec.get("isSidechain") or rec.get("isCompactSummary"):
             continue                                 # the summary of a shortened conversation is not a new message
         kind = author(rec)

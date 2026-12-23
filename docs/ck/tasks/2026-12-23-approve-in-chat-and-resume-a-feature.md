@@ -1,7 +1,7 @@
 # Feature: Approve in chat and resume a feature
 
 Path: feature
-Status: approved
+Status: done
 Start: 2026-12-23T13:01:14+00:00
 
 ## Intent
