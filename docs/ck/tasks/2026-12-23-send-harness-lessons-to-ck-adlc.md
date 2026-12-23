@@ -1,7 +1,7 @@
 # Feature: Send harness lessons to ck-adlc
 
 Path: feature
-Status: approved
+Status: done
 Base: 5e9f6fca24091fd0908b8004acf29a937ca1e75f
 Start: 2026-12-23T15:13:21+00:00
 
