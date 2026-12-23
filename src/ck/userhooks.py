@@ -107,9 +107,9 @@ def enclosing(path: Path) -> list[Path]:
 def label(root: Path, start: Path | None) -> str:
     """The name of a repo in messages: relative to the start folder, or the whole path outside it."""
     try:
-        return root.relative_to(os.path.realpath(start)).as_posix() if start else str(root)
+        return root.relative_to(os.path.realpath(start)).as_posix() if start else root.as_posix()
     except ValueError:
-        return str(root)
+        return root.as_posix()
 
 
 def known_repos(start: Path | None, cwd: Path, deadline: float | None = None) -> list[Path]:

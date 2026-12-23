@@ -746,7 +746,7 @@ def _command_targets(name: str, args: list[str], found: list[str]) -> None:
         found += [args[i + 1] for i, a in enumerate(args[:-1]) if a == "-d"]
     elif name == "rsync":
         plain = [a for a in args if not a.startswith("-")]
-        if len(plain) >= 2 and ":" not in plain[-1]:
+        if len(plain) >= 2 and (":" not in plain[-1] or _is_abs(plain[-1])):      # `host:x` is another machine
             found.append(plain[-1])
     elif name == "find" and any(a in ("-delete", "-exec", "-execdir") for a in args):
         found += [a for a in args[:next((i for i, a in enumerate(args) if a.startswith(("-", "(", "!"))),

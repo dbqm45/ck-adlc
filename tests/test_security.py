@@ -669,6 +669,8 @@ class GuardTest(TempDirMixin, unittest.TestCase):
         self.assertDecision(self.bash(f"cp a.txt {self.base}/x.txt"), "deny")
         self.assertIn("C:/Users/x/y.txt", guard.write_targets(r"cp a.txt C:\Users\x\y.txt"))
         self.assertIn("my file", guard.write_targets(r"echo a > my\ file"))
+        self.assertIn("C:/Users/x/.claude/", guard.write_targets("rsync -a x/ 'C:/Users/x/.claude/'"))
+        self.assertEqual(guard.write_targets("rsync -a x/ host:/srv/x"), [])                    # another machine
 
     def test_commit_with_secret_is_denied_before_git_runs(self):
         # Gemini CLI turns git hooks off (core.hooksPath=""), so the guard scans what may end up in the commit
