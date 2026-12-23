@@ -4,6 +4,7 @@ the tests; the commands run as separate processes, as the agent runs them."""
 import importlib.util
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -27,6 +28,23 @@ LESSON = ("--kind", "project", "--what", "CI files are edited in tasks", "--chan
 WHAT = "The gate refuses a write that a person asked for"
 CHANGE = "Say in the refusal how the person can allow it"
 VERSION = json.loads((GATES / "ck-module.json").read_text("utf-8"))["version"]
+ASKED = "Also names in this project (this list is not sent): "
+WEB_FILES = ("package.json", ".github/workflows/ci.yml", "src/user/list.ts", "src/error.ts", "src/file.ts",
+             "src/review/command.ts", "src/path.ts", "src/message.ts", "src/update/index.ts")
+# Realistic texts, each with the words that the human is asked about
+TEXTS = {
+    "The scope gate refuses a write to a CI file that the person asked for in the conversation": "file",
+    "The secret scan stops a commit with a test fixture": "",
+    "The list of lessons shows the same mistake twice": "list",
+    "The merge gate counts tasks wrong after an update": "update",
+    "The review comment has no severity": "review",
+    "The harness asks the human twice for the same approval": "",
+    "The guard refuses a safe command in the settings": "command",
+    "The path router picks the feature path for a quick change": "path",
+    "The hook takes too long at the end of a turn": "",
+    "The module-gates scope check ignores renamed files": "",
+    "The error message does not name the file and the user has to guess": "file, message, user",
+    "The gate reads package.json from the wrong folder": ""}
 LOCAL = {"CLAUDECODE", "CK_SELF_REPO"}                                   # variables of the machine that runs the tests
 
 
@@ -666,6 +684,21 @@ class HarnessBase(LessonBase):
         self.assertIn(why, r.stderr)
         return r.stderr
 
+    def asks(self, slug, *args):
+        """The words that the human is asked about, as printed; everything after the list is what would be sent."""
+        first, _, rest = self.sends(slug, *args).partition("\n")
+        self.assertTrue(rest.lstrip().startswith("Nothing was sent.") or first.startswith("Nothing was sent."))
+        self.assertNotIn("Also names in this project", rest)
+        if not first.startswith(ASKED):
+            return ""
+        self.assertTrue(first.endswith(". Does any of them name a product, a customer or the project?"), first)
+        return first.removeprefix(ASKED).partition(". Does")[0]
+
+    def files(self, *names):
+        for name in names:
+            (self.root / name).parent.mkdir(parents=True, exist_ok=True)
+            (self.root / name).write_text("{}", encoding="utf-8")
+
     def config(self, data):
         (self.root / "adlc.config.json").write_text(json.dumps(data), encoding="utf-8")
 
@@ -718,52 +751,163 @@ class SendTest(HarnessBase):
         self.assertIn("\n- Source: review\n", self.sends(self.file().stem))
 
     def test_every_detail_is_refused_with_the_word(self):
-        (self.root / "billing/crm").mkdir(parents=True)
-        (self.root / "billing/crm/exporter.test.ts").write_text("x", encoding="utf-8")
-        (self.root / "a.c").write_text("x", encoding="utf-8")
+        self.files("billing/crm/exporter.test.ts", "a.c", "ledgerSync/x.go", ".dockerignore", "API/z2.md")
         self.commit("files", 900)
+        self.files("new/file-v22.txt", "logs/hidden_x1.log")             # new, and ignored
+        with (self.root / ".git/info/exclude").open("a", encoding="utf-8") as f:
+            f.write("/logs/\n")
         git(self.root, "remote", "add", "origin", "git@git.acme.example:umbrella/shop-api.git")
-        git(self.root, "remote", "add", "other", "https://user:pw@code.example:8443/scm/ox/ledger/")
+        git(self.root, "remote", "add", "other", "https://user:pw@code.example:8443/group/ox/ledger_app/")
         git(self.root, "config", "user.name", "Jan  Kowal")
-        (self.root / "adlc.org.json").write_text(json.dumps({"name": "Acme Corp"}), encoding="utf-8")
+        git(self.root, "config", "user.email", "jan.nowak@mail.initech.pl")
+        (self.root / "adlc.org.json").write_text(json.dumps({"name": "Globex Corp"}), encoding="utf-8")
         self.config({"extends": "./adlc.org.json"})
-        git(self.root, "checkout", "-qb", "feature/wallet")
+        git(self.root, "checkout", "-qb", "feature/XY-7-newUi")
         slug = self.harness(subject="payroll/run.yml")
-        for word in ("payroll/run.yml", "Payroll", "billing/crm/exporter.test.ts", "BILLING", "exporter.test", "exporter",
-                     "billing/crm", "billing\\crm", "a.c", "proj", "umbrella", "shop-api", "git.acme.example", "ox",
-                     "ledger",
-                     "code.example", "acme  corp", "jan kowal", "feature/wallet", "/srv/data", "C:\\work", "~/notes",
+        for word in ("payroll/run.yml", "Payroll/Run.yml", "billing/crm/exporter.test.ts", "billing/crm", "billing\\crm",
+                     "exporter.test.ts", "exporter.test", "a.c", "ledgerSync", "LEDGERSYNC", ".dockerignore",
+                     "new/file-v22.txt",
+                     "file-v22", "v22", "Proj", "PROJ", "Umbrella", "shop-api", "Shop API", "git.acme.example", "Acme",
+                     "code.example", "Ox", "ledger_app", "ledger app", "globex  corp", "jan kowal", "Jan", "KOWAL",
+                     "mail.initech.pl", "Initech", "jan.nowak", "jan nowak", "feature/XY-7-newUi", "xy-7", "newui",
+                     "/srv/data", "C:\\work", "~/notes",
                      "-I/srv/acme/include", ">/srv/acme/x", "$HOME/acme/x", "${HOME}/acme/x", "$env:USERPROFILE\\acme",
                      "%USERPROFILE%\\acme\\x", "\\Users\\jan\\acme", "\\\\server\\share", "/ck:x/home/acme/y", "/@acme/pkg",
-                     "10.20.30.40", "10.20.30.40:5432", "https://intra.example/x", "www.intra.example",
-                     "someone@mail.example", "git@host:x/y"):
+                     "10.20.30.40", "10.20.30.40:5432", "https://intra.example/x", "www.intra.example", "git@host:x/y"):
             for texts in ((f"The gate stops {word}, always", CHANGE), (WHAT, f"Allow ({word}).")):
                 with self.subTest(word=word, texts=texts):
                     self.assertIn(" ".join(word.lstrip(">").lower().replace("\\", "/").split()),
                                   self.stops("details of this project", slug, *texts).lower().replace("\\\\", "/"))
-        err = self.stops("'umbrella'", slug, "umbrella and billing", CHANGE)
-        self.assertIn("'billing'", err)
-        # parts of words, short parts of a path, a slash command, a version
-        self.sends(slug, "The crm of a project, unproj and /ck:work and/or a fix in module-gates@v0.7.0",
-                   "Do it in src/hooks")
+        err = self.stops("'Umbrella'", slug, "Umbrella and ledgerSync", CHANGE)
+        self.assertIn("'ledgerSync'", err)
+        # a part of a word, an ignored file, parts of names that are not plain, a slash command, a version
+        self.assertEqual(self.asks(slug, "unproj, hidden_x1, pl and z, /ck:work and/or a fix in module-gates@v0.7.0",
+                                   "Do it in src/hooks"), "")
 
-    def test_words_of_the_harness_are_never_refused(self):
-        for rel in ("CLAUDE.md", "README.md", "CHANGELOG.md", "adlc.lock.json", "docs/ck/x.md", "src/main/build/lib/x.py",
-                    "tests/hooks/scripts/config/y.py", "module/modules/commands/agents/z.py"):
-            (self.root / rel).parent.mkdir(parents=True, exist_ok=True)
-            (self.root / rel).write_text("{}", encoding="utf-8")
+    def test_email_is_refused_without_printing_it(self):
+        slug = self.harness()
+        for text in ("Write to someone@mail.example", "Use git@git.mail.example:x/y", "Open https://someone@mail.example/x"):
+            with self.subTest(text):
+                self.assertNotIn("mail.example", self.stops("an e-mail address", slug, text))
+        git(self.root, "config", "user.name", "some.one@mail.example")
+        git(self.root, "config", "user.email", "some.one@mail.example")
+        err = self.stops("an e-mail address", slug, "Write to some.one@mail.example")
+        self.assertNotRegex(err, "some.one|mail.example")                # nor its parts, which are names here
+
+    def test_plain_words_are_asked_about(self):
+        self.files("clients/bmw/a.txt", "acme-billing/b.txt", "UI/Wallet.tsx", "my_ledger.md")
+        git(self.root, "remote", "add", "origin", "https://code.example/umbrella/shop-api")
+        git(self.root, "config", "user.name", "Will Smith")
+        git(self.root, "config", "user.email", "wsmith@initech.example")
+        (self.root / "adlc.org.json").write_text(json.dumps({"name": "Globex Corp"}), encoding="utf-8")
+        self.config({"extends": "./adlc.org.json"})
+        git(self.root, "checkout", "-qb", "feature/fast-export")
+        slug = self.harness(subject="payroll/run.yml")
+        for word in ("bmw", "BMW", "Bmw", "clients", "acme", "Acme", "billing", "wallet", "Wallet", "ledger", "payroll",
+                     "run",
+                     "yml", "feature", "fast", "Export", "globex", "corp", "shop", "api"):             # parts, in any case
+            with self.subTest(word):
+                self.assertEqual(self.asks(slug, f"The gate stops {word}, always"),
+                                 "" if word == "feature" else word.lower())
+        for word in ("will", "smith", "proj", "umbrella", "code", "initech", "wsmith"):      # names, only in lower case
+            with self.subTest(word):
+                self.assertEqual(self.asks(slug, WHAT, f"Allow ({word})."), word)
+                self.stops(f"'{word.title()}'", slug, WHAT, f"Allow ({word.title()}).")
+                self.stops(f"'{word.upper()}'", slug, WHAT, f"Allow {word} and {word.upper()}")
+        self.assertEqual(self.asks(slug, "The ui of a wallet, a bmw", "Is it a Wallet of an api"),
+                         "api, bmw, wallet")                             # each once, in order; two letters are too short
+
+    def test_names_of_a_company_project(self):
+        git(self.root, "remote", "add", "origin", "git@git.acme.example:umbrella/shop-api.git")
+        git(self.root, "config", "user.name", "Jan Kowalski")
+        git(self.root, "config", "user.email", "jan@acme-corp.example")
+        git(self.root, "checkout", "-qb", "feature/ACME-123-wallet")
+        slug = self.harness()
+        for word in ("Acme", "Kowalski", "acme-corp", "ACME-123", "shop api", "git.acme.example"):
+            with self.subTest(word):
+                self.assertIn(f"'{word}'", self.stops("details of this project", slug, f"The gate stops {word}"))
+        self.assertEqual(self.asks(slug, "The gate stops acme and the wallet"), "acme, wallet")
+
+    def test_user_names_that_are_words(self):
+        slug = self.harness()
+        for name, mail in (("Will Smith", "will.smith@acme-corp.example"), ("Will", "a@example.com")):
+            with self.subTest(name):
+                git(self.root, "config", "user.name", name)
+                git(self.root, "config", "user.email", mail)
+                self.assertEqual(self.asks(slug, "the gate will stop"), "will")
+        git(self.root, "config", "user.name", "Claude")
+        self.assertEqual(self.asks(slug, "Claude Code"), "")
+
+    def test_kinds_of_remotes(self):
+        mod = load()
+        for url, host, names in (("ssh://git@git.acme.example:22/a/b/shop.git", "git.acme.example", ["a", "b", "shop"]),
+                                 ("https://u:p@code.example/umbrella/shop/", "code.example", ["umbrella", "shop"]),
+                                 ("code.example:shop.git", "code.example", ["shop"]), ("/srv/acme/shop.git", "", ["shop"]),
+                                 ("C:\\acme\\shop", "", ["shop"]), ("../shop", "", ["shop"])):
+            with self.subTest(url):
+                self.assertEqual(mod.remote_names(url), (host, names))
+        git(self.root, "remote", "add", "origin", "git@10.20.30.40:umbrella/shop-api.git")
+        self.assertEqual(self.asks(self.harness(), "After 20 seconds and 30 tasks"), "")     # not labels of a host
+
+    def test_short_subject_and_a_new_file(self):
+        self.files("ledgerSync.go")
+        slug = self.harness(subject="hr")
+        self.assertIn("'hr'", self.stops("details of this project", slug, "The gate stops hr"))
+        self.assertIn("'ledgerSync'", self.stops("details of this project", slug, "The gate stops ledgerSync"))
+
+    def test_realistic_texts_in_an_ordinary_project(self):
+        slug = self.harness(subject="payroll/run.yml")
+        self.files("docs/ck/tasks/2026-01-01-x.md", *WEB_FILES)
+        self.commit("files", 3000)
+        for branch in ("main", f"ck/lesson-{slug}"):
+            if branch != "main":
+                git(self.root, "checkout", "-qb", branch)
+            for text, words in TEXTS.items():
+                with self.subTest(text, branch=branch):
+                    self.assertEqual(self.asks(slug, text), words)
+        self.assertEqual(self.asks(slug, "The lesson says nothing"), "")     # a word of the branch, from the harness
+
+    def test_words_of_the_harness_are_skipped(self):
+        skipped = ("AGENTS.md, CLAUDE.md, README.md, CHANGELOG.md, adlc.config.json, adlc.lock.json, package.json, "
+                   ".ck-adlc, settings.json, .claude, .codex, .gemini, .github, docs/ck, docs/ck/tasks, docs/ck/lessons, "
+                   "tasks, lessons")
+        self.files("CLAUDE.md", "README.md", "CHANGELOG.md", "adlc.lock.json", "package.json", ".claude/settings.json",
+                   "docs/ck/tasks/x.md", "docs/ck/lessons/y.md", ".codex/x", ".gemini/x", ".github/x", "config.json",
+                   *(f"{d}/x" for d in "src test tests docs main build module modules hooks config commands".split()))
+        self.config({})
         self.commit("files", 900)
         slug = self.harness(subject="secret", kind="secrets")
-        out = self.sends(slug, "Claude Code: the secret gate on the branch main stops a test in docs/ck and AGENTS.md",
-                         "Look at src, test, tests, docs, main, build, lib, module, modules, hooks, scripts, config, "
-                         "commands, agents, CLAUDE.md, README.md, CHANGELOG.md, adlc.config.json, adlc.lock.json, .ck-adlc, "
-                         "main-branch, lint, typecheck")
-        self.assertIn("- Gate: `module-gates:secrets`\n", out)
-        self.sends(self.harness(3000, 4000, subject=".", kind="tests"), "One. Two.")
+        for text in (skipped,
+                     "Claude Code: the secret gate on the branch main stops a test, a build, lint, typecheck and sast",
+                     "Look at src, test, tests, docs, main, build, module, modules, hooks, config, commands, main-branch",
+                     "Git, github, gitlab, bitbucket, gmail, com, org, net, users, noreply",
+                     "The agents and a package read the settings of ck-adlc"):       # parts of the skipped files
+            with self.subTest(text):
+                self.assertEqual(self.asks(slug, text), "")
+        self.files("src/hooks/deep/x")
+        self.stops("'src/hooks/deep'", slug, "Look at docs/ck and src/hooks/deep")
+        self.assertEqual(self.asks(self.harness(3000, 4000, subject=".", kind="tests"), "One. Two."), "")
+
+    def test_kinds_and_categories_are_skipped(self):
+        """Every kind of a gate in the two modules, found in their code, whole and in parts."""
+        mod, kinds = load(), set(load("scope").CATEGORIES)
+        for path in GATES.parent.glob("module-*/hooks/*.py"):
+            text = path.read_text("utf-8")
+            kinds |= set(re.findall(r'(?:"block"|"escalate"): True, "kind": "([\w-]+)"', text))
+            kinds |= {f"verify-{k}" for k in re.findall(r'escalate_once\(root, "(\w+)"', text)}
+        self.assertLess({"scope", "verify-flaky", "feature-gate", "bug-order", "edge-case"}, kinds)
+        self.assertEqual({w for k in kinds for w in (k, *k.split("-"))} - mod.SKIPPED, set())
+
+    def test_policy_from_a_github_repo(self):
+        mod = load()
+        rules = mod.project_names(self.root, ".", {"name": None, "extends": "github:initech/ck-rules/org.json@v1"})
+        self.assertEqual(mod.project_details(["Initech has ck-rules and rules"], *rules),
+                         (["'ck-rules' (the organization's policy)", "'Initech' (the organization's policy)"], ["rules"]))
 
     def test_no_remote_no_git_user_no_branch(self):
         slug = self.harness()
         git(self.root, "config", "--unset", "user.name")
+        git(self.root, "config", "--unset", "user.email")
         self.sends(slug)
         git(self.root, "checkout", "-q", "--detach")
         self.sends(slug)
@@ -1170,6 +1314,10 @@ class CommandTest(TempDirMixin, unittest.TestCase):
         self.assertLess(part.index("lessons.py send <slug>"), consent)
         self.assertLess(part.index("the output of `send`, unchanged"), consent)
         self.assertLess(part.index("in a code block with a fence longer than any in it"), consent)
+        self.assertLess(part.index("show the words it lists first"), part.index("the output of `send`, unchanged"))
+        self.assertLess(part.index("does any of them name a product, a customer or the project"), consent)
+        self.assertLess(consent, part.index("the yes covers the listed words too"))
+        self.assertLess(part.index("the yes covers the listed words too"), part.index("write access to the target repo"))
         self.assertLess(part.index("account name and the author name and e-mail of the commit become visible"), consent)
         for step in ("write access", "Create the branch", "pull request with the tool of this session", "lessons.py sent"):
             self.assertLess(consent, part.index(step), step)

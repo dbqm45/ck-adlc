@@ -191,9 +191,9 @@ the versions and two texts written for this purpose; nothing is copied from the 
   public: the text, the account name and the author of the commit become visible. `ck guard` also asks before a `gh` command
   that names `docs/ck/lessons/received/`. Without write access the person gets the text and sends it themselves; the agent
   creates no fork and no issue.
-- **Check for project details.** `send` refuses a text with paths, folder and file names of the repo, names from the remotes,
-  the organization, the git user name, the branch, an absolute path, an IP address, a URL or an e-mail address. It does not know other
-  names, for example of customers: read the text.
+- **Check for project details.** What surely tells about the project is refused: addresses, paths and names from the repo, the
+  remotes, the organization's policy and the git settings. Where the program is not sure, because the name is also an ordinary
+  word, it lists the word and asks the human. It does not know other names, for example of customers: read the text.
 - **Target:** the repo ck comes from (`CK_SELF_REPO` for a company mirror).
 - **Switch off:** `gates.lessons.send = "deny"`; an organization sets it in `enforced`.
 - **Afterwards** the lesson comes back only when the mistake is repeated in two tasks with a newer version of the module.

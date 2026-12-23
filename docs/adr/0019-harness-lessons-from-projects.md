@@ -15,10 +15,11 @@ ck-adlc repo is public, and the key and the texts of a lesson can name paths and
    the number of tasks, the versions, what happens and the proposed change. The subject, the dates and the texts of the local
    lesson stay. The name has a hash of the sent content only, so no path can be guessed from it. Only `module-gates` and
    `module-paths` can be named, because the name of another module is a detail too.
-2. **The human decides, the check helps.** `send` refuses names it can find in the repo, the remotes, the organization's
-   policy and the git settings. It cannot know the rest, so the human reads the exact text and says yes to it and to the
-   target repo each time. `ck guard` asks once more before a `gh` command with the path of the lesson, whatever
-   `safety.guards.bash` says.
+2. **The human decides, the check helps.** What surely tells about the project is refused: addresses, paths and names from
+   the repo, the remotes, the organization's policy and the git settings. Where the program is not sure, because the name is
+   also an ordinary word, it lists the word and asks the human. It cannot know the rest, so the human reads the exact text
+   and says yes to it and to the target repo each time. `ck guard` asks once more before a `gh` command with the path of the
+   lesson, whatever `safety.guards.bash` says.
 3. **ck sends nothing.** The agent opens the pull request with the tools and rights of the session, with exactly the printed
    text. The target is the source of ck itself (`CK_SELF_REPO` or the default), not a value from the lesson or the project.
 4. **No fork and no issue by the agent.** They would be created on the person's own account, visible to others and left
@@ -39,11 +40,11 @@ ck-adlc repo is public, and the key and the texts of a lesson can name paths and
 ## Consequences
 
 - The check of project details does not know names that are not in the repo or in git (customers, people, systems), other
-  forms of a name (plural, translation, a part of a word), or a description that points to the project without names.
+  forms of a name (plural, translation, a part of a word), or a description that points to the project without names. Nor
+  does it know names that are only in ignored files, in other branches or in the history, such as other authors.
 - A write through an MCP server is not seen by the guard or the merge gate, and neither is `curl` or another client, or a
   `gh` command without the path in its text (a script, a variable, a commit through the git data or GraphQL interface of
-  GitHub). There only the instruction
-  of the command and the protection of the main branch on the server remain.
+  GitHub). There only the instruction of the command and the protection of the main branch on the server remain.
 - A fix only in the core does not change the version of the module, so the lesson waits for the next version of the module.
 - A log record from a core or module without the version does not count towards the return of a sent lesson.
 - `Sent` says what the agent or the person reported; ck does not check whether the pull request exists.

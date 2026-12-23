@@ -43,10 +43,12 @@ project may be in the text: no paths, names, addresses, code or descriptions of 
 1. Write two new texts in English, up to 500 characters each: what the harness does wrong, and what should change in it. Do
    not copy the local lesson. Run `lessons.py send <slug> --what "…" --change "…"`: it only prints. A refusal is an answer:
    with details of the project write the text without them, with another reason show it to the human and end.
-2. **Ask the human:** show the output of `send`, unchanged and whole, in a code block with a fence longer than any in it.
-   Say that the text, their account name and the author name and e-mail of the commit become visible to everyone who can
-   see the target repo, and that the check of project details can miss something. Then end the turn and wait for a clear
-   yes to this text and this repo. A changed text goes through `send` and this question again. Without a yes send nothing.
+2. **Ask the human.** When `send` lists words that are also names in this project, show the words it lists first and ask:
+   does any of them name a product, a customer or the project? Then show the output of `send`, unchanged and whole, in a
+   code block with a fence longer than any in it. Say that the text, their account name and the author name and e-mail of
+   the commit become visible to everyone who can see the target repo, and that the check of project details can miss
+   something. Then end the turn and wait for a clear yes to this text and this repo; the yes covers the listed words too. A
+   changed text goes through `send` and this question again. Without a yes send nothing.
 3. After the yes check with the tool of this session (`gh`, an MCP server) that you have write access to the target repo
    and that neither the branch nor the file exists there. When one exists, stop and tell the human; never change someone
    else's branch.

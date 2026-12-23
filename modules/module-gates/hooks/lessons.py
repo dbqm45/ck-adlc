@@ -42,11 +42,19 @@ CK_ADLC = ("src/ck/modhooks.py", "modules/module-gates/ck-module.json")      # f
 SOURCES = {"gate": "a gate already stops it, so a new rule adds little; the cause may be the harness",
            "review": "found in review, no gate stops it"}
 SEND = "gates.lessons.send"
-# Names that say nothing about a project, so `send` never refuses them.
-COMMON = {
-    "secret", "main-branch", "lint", "typecheck", "test", "build", "sast",           # subjects of the harness itself
-    "agents.md", "claude.md", "readme.md", "changelog.md", "adlc.config.json", "adlc.lock.json", ".ck-adlc", "docs/ck",
-    "src", "tests", "docs", "main", "lib", "module", "modules", "hooks", "scripts", "config", "commands", "agents"}
+# What `send` skips: the subjects of the harness itself, the kinds of its gates and reviews, its files and common words.
+KINDS = (*scope.CATEGORIES, "merge", "scope", "tests", "verifiers", "deps", "sast", "secrets", "verify", "verify-repeat",
+         "verify-env", "verify-baseline", "verify-flaky", "bug-order", "bug-verify", "bug-artifacts", "quick-limit",
+         "context",
+         "feature-gate", "feature-approve", "feature-wait", "feature-conflict", "feature-artifacts")
+SKIPPED = {
+    "secret", "main-branch", "lint", "typecheck", "test", "build", *KINDS, *(w for k in KINDS for w in k.split("-")),
+    "agents.md", "claude.md", "adlc.config.json", "adlc.lock.json", ".ck-adlc", "docs/ck", "docs/ck/tasks",
+    "docs/ck/lessons",
+    "tasks", "lessons", ".claude", ".codex", ".gemini", ".github", "readme.md", "changelog.md", "package.json",
+    "settings.json", "src", "docs", "main", "module", "modules", "hooks", "config", "commands", "claude", "git", "github",
+    "gitlab", "bitbucket", "gmail", "com", "org", "net", "users", "noreply"}
+PLAIN = re.compile(r"[A-Z]?[a-z]+|[A-Z]+")                              # one ordinary word, not ledgerSync, shop-api or v2
 ADDRESSES = {
     "an absolute path": re.compile(
         r"(?<![\w.~/*})\]-])(?!/ck:[a-z-]+(?![\w/\\-]))//?[\w.@$%{-]\S*"        # not a command such as /ck:work
@@ -354,59 +362,113 @@ def git_out(root: Path, *args: str, unset: tuple[int, ...] = ()) -> str:
     return r.stdout.decode("utf-8", "replace") if r.returncode == 0 else ""
 
 
-def remote_names(url: str) -> list[str]:
-    """Host, owner and repo of a remote; of a local path only the repo."""
+def remote_names(url: str) -> tuple[str, list[str]]:
+    """(host, owner and repo) of a remote; of a local path only the repo."""
     m = re.match(r"[a-z][a-z0-9+.-]+://(?:[^/]*@)?([^/:]*)(?::\d+)?/(.*)", url, re.I) or \
         re.match(r"(?:[^/\\@]*@)?([^/\\:]{2,}):(.*)", url)
-    parts = [p for p in re.split(r"[/\\]+", (m.group(2) if m else url).strip()) if p]
-    if m and len(parts) > 2 and parts[0] in ("git", "scm"):
-        parts = parts[1:]                            # a prefix of the server, not the owner
-    parts = parts if m else parts[-1:]
-    return [n for n in [m.group(1) if m else "", *parts[:-1], *(re.sub(r"\.git$", "", p) for p in parts[-1:])] if n]
+    parts = [p for p in re.split(r"[/\\]+", re.sub(r"\.git/*$", "", (m.group(2) if m else url).strip())) if p]
+    return (m.group(1), parts) if m else ("", parts[-1:])
 
 
-def project_names(root: Path, subject: str, policy) -> dict[str, str]:
-    """{name in lower case: what it is} of everything that tells which project this is."""
-    out: dict[str, str] = {}
+def project_names(root: Path, subject: str, org: dict) -> tuple[dict[str, str], dict[str, str], set[str]]:
+    """What the repo says about itself, in lower case: ({refused: what it is}, {a name that is an ordinary word, refused
+    unless the text writes it in lower case: what it is}, words to ask about)."""
+    from ck import orgsource
 
-    def add(name: str, what: str, least: int = 2) -> None:
-        name = " ".join(name.lower().split())
-        if len(name) >= least and name not in COMMON:
-            out.setdefault(name, what)
+    sure: dict[str, str] = {}
+    names: dict[str, str] = {}
+    words: set[str] = set()
+
+    def pieces(text: str) -> list[str]:
+        return [w for w in re.split(r"[-_.\s]+", text) if len(w) > 2]
+
+    def add_name(name: str, what: str) -> None:
+        name = " ".join(name.split())
+        for n in {name, " ".join(re.split(r"[-_.\s]+", name)).strip()}:
+            if len(n) > 1:
+                (names if PLAIN.fullmatch(n) else sure).setdefault(n.lower(), what)
+        words.update(w.lower() for w in pieces(name) if PLAIN.fullmatch(w))
+
+    def add_part(part: str, what: str) -> None:
+        if part.lower() not in SKIPPED:
+            for w in (part, part.rpartition(".")[0], *pieces(part)):
+                if PLAIN.fullmatch(w) and len(w) > 2:
+                    words.add(w.lower())
+                elif len(w) > 2:
+                    sure.setdefault(w.lower(), f"part of {what}")
 
     def add_path(path: str, what: str) -> None:
-        parts = path.strip("/").split("/")
-        for n in range(1, len(parts) + 1):           # the path and the folders above it
-            if n == len(parts) or n > 1 and not COMMON.issuperset(p.lower() for p in parts[:n]):
-                add("/".join(parts[:n]), what)
-        for part in parts:
-            add(part, f"part of {what}", 4)
-        if parts[-1].lower() not in COMMON:
-            for stem in (parts[-1].rpartition(".")[0], parts[-1].partition(".")[0]):
-                add(stem, f"file name in {what}", 4)
+        parts = path.split("/")
+        for n, part in enumerate(parts, 1):
+            add_part(part, what)
+            if n > 1:                                # the path and the folders above it
+                sure.setdefault("/".join(parts[:n]).lower(), what)
+
+    def add_host(host: str, what: str) -> None:
+        add_name(host, what)
+        if not ADDRESSES["an IP address"].fullmatch(host):
+            for label in re.sub(r"\.\w\w$", "", host).split("."):
+                add_name(label, what)
 
     if subject != ".":
+        sure[subject.lower()] = "the subject of the lesson"
         add_path(subject, "the subject of the lesson")
-    add(root.resolve().name, "the folder of the repo")
+    for path in git_out(root, "ls-files", "-z", "--cached", "--others", "--exclude-standard").split("\0"):
+        add_path(path, "a path in this repo")
+    add_name(root.resolve().name, "the folder of the repo")
     for line in git_out(root, "remote", "-v").splitlines():
-        for name in remote_names(line.partition("\t")[2].rpartition(" (")[0]):
-            add(name, "a remote")
-    if isinstance(policy, str):
-        add(policy, "the organization")
-    add(git_out(root, "config", "user.name", unset=(1,)), "the git user name")
-    add(git_out(root, "symbolic-ref", "--quiet", "--short", "HEAD", unset=(1,)), "the current branch", 4)
-    for path in git_out(root, "ls-files", "-z").split("\0"):
-        if path:
-            add_path(path, "a path in this repo")
-    return out
+        host, owner_repo = remote_names(line.partition("\t")[2].rpartition(" (")[0])
+        add_host(host, "a remote")
+        for name in owner_repo:
+            add_name(name, "a remote")
+    source = org.get("extends")
+    source = orgsource.parse(source) if orgsource.is_remote(source) else None
+    for name in (org.get("name"), source and source.owner, source and source.repo):
+        add_name(name if isinstance(name, str) else "", "the organization's policy")
+    user = git_out(root, "config", "user.name", unset=(1,))
+    for name in (user, *user.split()):
+        add_name(name, "the git user name")
+    mail, _, domain = git_out(root, "config", "user.email", unset=(1,)).strip().rpartition("@")
+    add_name(mail, "the git e-mail")
+    add_host(domain, "the git e-mail")
+    branch = git_out(root, "symbolic-ref", "--quiet", "--short", "HEAD", unset=(1,)).strip()
+    if not branch.startswith("ck/lesson-"):          # the harness names this branch itself
+        for name in (branch, *re.findall(r"(?<![a-z0-9])[a-z][a-z0-9]+-\d+(?![a-z0-9])", branch, re.I)):
+            add_name(name, "the current branch")
+        for part in branch.split("/"):
+            add_part(part, "the current branch")
+    return sure, names, words
 
 
-def project_details(texts: list[str], names: dict[str, str]) -> list[str]:
-    """What in the texts tells which project this is, with the words. It only helps: the human reads the text."""
-    text = "\n".join(" ".join(t.lower().replace("\\", "/").split()) for t in texts)
-    found = [f"{n!r} ({what})" for n, what in names.items()
-             if n in text and re.search(rf"(?<![a-z0-9]){re.escape(n)}(?![a-z0-9])", text)]
-    return found + [f"{m.group(0)!r} ({what})" for what, rx in ADDRESSES.items() for t in texts for m in rx.finditer(t)]
+def project_details(texts: list[str], sure: dict[str, str], names: dict[str, str], words: set[str]
+                    ) -> tuple[list[str], list[str]]:
+    """(what in the texts surely tells which project this is, words that the human is asked about). It only helps: the human
+    reads the text."""
+    refused, asked = [], set()
+
+    mail = "an e-mail address"
+    for text in texts:
+        if ADDRESSES[mail].search(text):             # not printed, nor its parts
+            refused.append(mail)
+            text = ADDRESSES[mail].sub(" ", text)
+        refused += [f"{m.group(0)!r} ({what})" for what, rx in ADDRESSES.items() for m in rx.finditer(text)]
+        text = " ".join(text.replace("\\", "/").split())
+        low, skipped = text.lower(), [m.span() for m in whole(*SKIPPED).finditer(text)]
+        for name in sorted({*sure, *names, *words}):
+            for m in whole(name).finditer(text) if name in low else ():
+                if any(a <= m.start() and m.end() <= b for a, b in skipped):
+                    continue
+                if name in sure or name in names and not m.group(0).islower():
+                    refused.append(f"{m.group(0)!r} ({sure.get(name) or names[name]})")
+                else:
+                    asked.add(name)
+    return list(dict.fromkeys(refused)), sorted(asked)
+
+
+def whole(*words: str) -> re.Pattern:
+    """The words, the longest first, when they are not a part of a longer word."""
+    found = "|".join(map(re.escape, sorted(words, key=len, reverse=True)))
+    return re.compile(rf"(?<![a-z0-9])(?:{found})(?![a-z0-9])", re.I)
 
 
 def target() -> str:
@@ -423,8 +485,8 @@ def target() -> str:
     raise Refused("the address of ck-adlc (CK_SELF_REPO) is not an https or ssh address of a repo")
 
 
-def policy_name(root: Path):
-    """The name of the organization's policy; refuses unless the settings clearly allow sending."""
+def policy(root: Path) -> dict:
+    """The organization's policy (`name`, `extends`); refuses unless the settings clearly allow sending."""
     from ck import config
 
     try:
@@ -442,7 +504,7 @@ def policy_name(root: Path):
                       "sent")
     if entry.value != "ask":
         raise Refused(f"{SEND} = {entry.value} ({entry.source}): lessons are not sent from this project")
-    return (r.org or {}).get("name")
+    return r.org or {}
 
 
 def module_version(name: str) -> str:
@@ -482,13 +544,13 @@ def lesson_to_send(root: Path, slug: str) -> dict:
 def cmd_send(args, root: Path) -> int:
     from ck import __version__
 
-    policy = policy_name(root)
+    org = policy(root)
     local = lesson_to_send(root, args.slug)
     module, kind, subject = local["key"].split(":", 2)
     what, change = received.check_public("--what", args.what), received.check_public("--change", args.change)
-    found = project_details([what, change], project_names(root, subject, policy))
-    if found:
-        raise Refused("the text contains details of this project: " + ", ".join(found[:20])
+    refused, asked = project_details([what, change], *project_names(root, subject, org))
+    if refused:
+        raise Refused("the text contains details of this project: " + ", ".join(refused[:20])
                       + ". Describe the mistake without them")
     core = re.match(r"\d+\.\d+\.\d+", __version__, re.A)
     review = module == "module-gates" and kind in scope.CATEGORIES
@@ -503,6 +565,8 @@ def cmd_send(args, root: Path) -> int:
             f"Merging `{received.path_of(name)}` accepts the lesson; the fix is made afterwards in ck-adlc. A human reviews "
             "and merges it."]
     print("\n".join([
+        *([f"Also names in this project (this list is not sent): {', '.join(asked)}. Does any of them name a product, a "
+           "customer or the project?", ""] if asked else []),
         "Nothing was sent. This is all that would be sent:", "",
         f"Target repo: {target()} (it may be public)", f"Branch: lesson/{name}", f"File: {received.path_of(name)}", "",
         "--- content of the file ---", received.render(lesson).rstrip("\n"), "--- commit message ---", title,
