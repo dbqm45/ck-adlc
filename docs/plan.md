@@ -1,7 +1,16 @@
 # ck-adlc: plan rdzenia
 
-Stan: wersja 5 (tylko rdzeń), 17 gru 2026; Faza 1 zrealizowana 18 gru 2026.
-Zakres: wyłącznie rdzeń harnessu. Moduły (praca nad zadaniami, review, integracje) są odłożone; ich szkic jest w [moduly-szkic.md](moduly-szkic.md), a raport o trybach pracy w [research/](research/agent-working-modes.md). Rdzeń ma być gotowy na moduły, ale żadnego nie zakłada.
+Stan na 23 gru 2026 (plan w wersji 5, tylko rdzeń; wydanie 0.11.0):
+
+- [ ] Faza 0: zostały sprawdzenia S6 i S9 (Copilot)
+- [x] Faza 1: instalacja i ustawienia
+- [x] Faza 2: moduły i namespace
+- [x] Faza 3: adaptery i bezpieczeństwo
+- [ ] Faza 4: został pilotaż z ludźmi
+
+Szczegóły są w sekcji 12. Legenda: `[x]` zrobione i sprawdzone, `[ ]` otwarte. Słowo *inaczej* oznacza, że wynik różni się od pierwotnego planu.
+
+Zakres: wyłącznie rdzeń harnessu. Moduły (praca nad zadaniami, review, integracje) prowadzi osobny plan; ich pierwotny szkic jest w [moduly-szkic.md](moduly-szkic.md), a raport o trybach pracy w [research/](research/agent-working-modes.md). Rdzeń ma być gotowy na moduły, ale żadnego nie zakłada.
 Kolejny krok (moduły, ścieżki zadań, wspólny koniec): [plan-dzialania.md](plan-dzialania.md).
 
 ## 1. Cel
@@ -257,7 +266,7 @@ Klucze rdzenia (pierwsza wersja):
 | Klucz | Domyślnie | Uwagi |
 | --- | --- | --- |
 | `adapters` | `["claude"]` | lista adapterów do wygenerowania |
-| `language` | `"pl"` | język odpowiedzi w `/ck*` |
+| `language` | `"auto"` | język odpowiedzi: ten, w którym pisze człowiek; inna wartość jest tylko zapisywana |
 | `modules.enabled` | `[]` | |
 | `modules.required` | `[]` | organizacja i projekt, `grow` |
 | `modules.sources` | `["git:github.com/circlek-global/*"]` | `narrow` |
@@ -379,7 +388,8 @@ Czego się nie da: `/ck:*` jako komend w Codex (tylko `$ck:*`); `/ck:init` w Cop
 - [x] Decyzje z sekcji 14 (R1–R7 przyjęte).
 - [x] Sprawdzenia S1–S3 i Copilot (sekcja 13).
 - [x] Sprawdzenia S4–S5 (zamknięte decyzją: każda platforma, dowolne źródło).
-- [ ] Sprawdzenia S6–S9 (przy adapterach): S7 i S8 sprawdzone; S6 i S9 wymagają Copilota.
+- [x] Sprawdzenia S7 i S8 (subagenci w Codex i Gemini, `.agents/skills` w Claude Code).
+- [ ] Sprawdzenia S6 i S9 (wymagają Copilota).
 - [x] Skrypty startowe `install.sh` (Linux, macOS) i `install.ps1` (Windows): instalują `uv`, jeśli go nie ma, potem `uv tool install ck-adlc` ze wskazanego źródła.
 - [x] Wykrywanie systemu w `ck install` (zapis w manifeście, `ck info` wykrywa zmianę systemu, `ck update` przegenerowuje); pliki per system dojdą z adapterami (Faza 3).
 - [x] Szkielet repo: `src/ck/`, `tests/`, `pyproject.toml` (bez zależności), komenda `ck` (`--version`, `info`, pozostałe komendy zadeklarowane).
@@ -442,30 +452,28 @@ Razem ok. 7–9 tygodni. Po pilotażu rdzenia wracamy do modułów ([moduly-szki
 
 ## 13. Do sprawdzenia w Fazie 0
 
-| # | Pytanie | Stan |
-| --- | --- | --- |
-| S1 | Jak w Claude Code uzyskać `/ck` i `/ck:init` z plików w repo | **sprawdzone:** `.claude/commands/ck.md` i `.claude/commands/ck/<nazwa>.md`; plugin odrzucony (sekcja 10) |
-| S2 | Skille i komendy w Codex | **sprawdzone:** `.agents/skills` natywnie; brak własnych komend `/`; `$ck:init` przez skill w `.codex/skills`; hooki są, wymagają zgody per hook |
-| S3 | Hooki i komendy w Gemini CLI | **sprawdzone:** `.gemini/commands/ck.toml` i `ck/*.toml`; hooki `BeforeTool` w projekcie; `AGENTS.md` przez `context.fileName` |
-| S3a | Copilot (CLI, VS Code, cloud agent) | **sprawdzone:** instrukcje i skille natywnie, `/ck:*` przez plugin w repo, hooki `preToolUse`; cloud agent bez komend |
-| S4 | Python 3.10+ i `uv` na maszynach deweloperów | **zamknięte:** nie zakładamy niczego o maszynie; wymaganie to Linux, macOS i Windows (zasada 9). Instalacja przez skrypt startowy, który w razie potrzeby instaluje `uv`, a `uv` sam pobiera Pythona |
-| S5 | Gdzie trzymać pakiet i moduły w organizacji | **zamknięte:** bez znaczenia dla rdzenia; źródło jest konfigurowalne (repo git z tagiem, indeks pakietów, ścieżka lokalna; `modules.sources`) |
-| S6 | Jak Copilot pokazuje `.claude/commands/ck/*.md` (czyta ten katalog) i czy nie dubluje komend z pluginu | do sprawdzenia przy adapterze Copilot |
-| S7 | Subagenci w Codex i Gemini (format, katalog) | **sprawdzone (2026-12-18):** Codex `.codex/agents/*.toml` (`name`, `description`, `developer_instructions`, `sandbox_mode`, `model`; uruchamia tylko na prośbę), Gemini `.gemini/agents/*.md` (frontmatter `name`, `description`, `kind`, `tools`, `model`; domyślnie włączone, `@nazwa`) |
-| S8 | Czy Claude Code czyta `.agents/skills` (wtedy kopia w `.claude/skills` jest zbędna) | **sprawdzone (2026-12-18, 2.1.352):** nie czyta, kopia w `.claude/skills` zostaje; nocny test zgodności pilnuje zmiany |
-| S9 | Pluginy w cloud agencie Copilota | nieudokumentowane; na razie hooki w `.github/hooks/` i `copilot-setup-steps.yml` instalujący `ck` |
+- [x] **S1. Jak w Claude Code uzyskać `/ck` i `/ck:init` z plików w repo**: **sprawdzone:** `.claude/commands/ck.md` i `.claude/commands/ck/<nazwa>.md`; plugin odrzucony (sekcja 10)
+- [x] **S2. Skille i komendy w Codex**: **sprawdzone:** `.agents/skills` natywnie; brak własnych komend `/`; `$ck:init` przez skill w `.codex/skills`; hooki są, wymagają zgody per hook
+- [x] **S3. Hooki i komendy w Gemini CLI**: **sprawdzone:** `.gemini/commands/ck.toml` i `ck/*.toml`; hooki `BeforeTool` w projekcie; `AGENTS.md` przez `context.fileName`
+- [x] **S3a. Copilot (CLI, VS Code, cloud agent)**: **sprawdzone:** instrukcje i skille natywnie, `/ck:*` przez plugin w repo, hooki `preToolUse`; cloud agent bez komend
+- [x] **S4. Python 3.10+ i `uv` na maszynach deweloperów**: **zamknięte:** nie zakładamy niczego o maszynie; wymaganie to Linux, macOS i Windows (zasada 9). Instalacja przez skrypt startowy, który w razie potrzeby instaluje `uv`, a `uv` sam pobiera Pythona
+- [x] **S5. Gdzie trzymać pakiet i moduły w organizacji**: **zamknięte:** bez znaczenia dla rdzenia; źródło jest konfigurowalne (repo git z tagiem, indeks pakietów, ścieżka lokalna; `modules.sources`)
+- [ ] **S6. Jak Copilot pokazuje `.claude/commands/ck/*.md` (czyta ten katalog) i czy nie dubluje komend z pluginu**: do sprawdzenia przy adapterze Copilot
+- [x] **S7. Subagenci w Codex i Gemini (format, katalog)**: **sprawdzone (2026-12-18):** Codex `.codex/agents/*.toml` (`name`, `description`, `developer_instructions`, `sandbox_mode`, `model`; uruchamia tylko na prośbę), Gemini `.gemini/agents/*.md` (frontmatter `name`, `description`, `kind`, `tools`, `model`; domyślnie włączone, `@nazwa`)
+- [x] **S8. Czy Claude Code czyta `.agents/skills` (wtedy kopia w `.claude/skills` jest zbędna)**: **sprawdzone (2026-12-18, 2.1.352):** nie czyta, kopia w `.claude/skills` zostaje; nocny test zgodności pilnuje zmiany
+- [ ] **S9. Pluginy w cloud agencie Copilota**: nieudokumentowane; na razie hooki w `.github/hooks/` i `copilot-setup-steps.yml` instalujący `ck`
 
 ## 14. Decyzje dla rdzenia
 
-| # | Pytanie | Decyzja (przyjęte 17 gru 2026) |
-| --- | --- | --- |
-| R1 | Dystrybucja | `uv tool install <źródło>` (repo git z tagiem albo indeks pakietów); skrypty startowe `install.sh` / `install.ps1` instalują `uv`, gdy go brak; `pipx` jako alternatywa |
-| R2 | Minimalny Python | 3.10 |
-| R3 | Nazwa pliku projektu | `adlc.config.json` (zgodność z kitem TS) |
-| R4 | Domyślny tryb instalacji | prywatny; zespołowy przez `--shared` |
-| R5 | Czy skan sekretów może być wyłączony | nie (`fixed`); fałszywe trafienia przez listę wyjątków w projekcie |
-| R6 | Adapter domyślny | wykryty; gdy nic nie wykryto, `claude` |
-| R7 | Kopie czy linki skilli | kopie (Windows) |
+Wszystkie przyjęte 17 gru 2026.
+
+- [x] **R1. Dystrybucja**: `uv tool install <źródło>` (repo git z tagiem albo indeks pakietów); skrypty startowe `install.sh` / `install.ps1` instalują `uv`, gdy go brak; `pipx` jako alternatywa
+- [x] **R2. Minimalny Python**: 3.10
+- [x] **R3. Nazwa pliku projektu**: `adlc.config.json` (zgodność z kitem TS)
+- [x] **R4. Domyślny tryb instalacji**: prywatny; zespołowy przez `--shared`
+- [x] **R5. Czy skan sekretów może być wyłączony**: nie (`fixed`); fałszywe trafienia przez listę wyjątków w projekcie
+- [x] **R6. Adapter domyślny**: wykryty; gdy nic nie wykryto, `claude`
+- [x] **R7. Kopie czy linki skilli**: kopie (Windows)
 
 ## 15. Ryzyka rdzenia
 
@@ -477,20 +485,20 @@ Razem ok. 7–9 tygodni. Po pilotażu rdzenia wracamy do modułów ([moduly-szki
 
 ## 16. Rejestr transferu z `tf` (rdzeń)
 
-| Element `tf` | Ścieżka | Do czego w rdzeniu | Faza |
-| --- | --- | --- | --- |
-| instalator, exclude, tryb prywatny i zespołowy | `core/factory/install.py`, `target_managed.py` | `ck install` | 1 |
-| aktualizacja, backup, rollback, migracje | `core/factory/update.py`, `migrations.py` | `ck update` | 1 |
-| odinstalowanie | `core/factory/uninstall.py` | `ck uninstall` | 1 |
-| diagnoza | `core/factory/check.py`, `hooks_status.py` | `ck info` | 1 |
-| warstwy ustawień | `core/factory/packs.py`, `test_config_layers.py` | `ck config` | 1 |
-| format paczki | `pack.yaml`, `PUBLIC_API.md` | `ck-module.json` (wzór) | 2 |
-| audyt skilli | `core/factory/skill_audit.py`, `SKILL_SECURITY.md` | `ck module add` | 2 |
-| widoczność skilli | `docs/inactive-skills.md`, `skill_visibility` | namespace | 2 |
-| skan sekretów, guardy | `core/hooks/scan_secrets.py`, `guard_bash.py`, `guard_paths.py` | `ck guard` | 3 |
-| fakty o repo | `core/factory/facts.py`, `profile.py`, `repo_init.py` | `ck init --facts`, `/ck:init` | 4 |
-| `/tf`, `/tf-init` | `core/skills/tf`, `tf-init` | `/ck`, `/ck:init` | 4 |
-| bezpieczeństwo agenta, instrukcje | `core/skills/core-agent-security`, `core-agent-instructions` | blok w `AGENTS.md` | 3 |
-| wydania | `scripts/release.py`, `core-semver` | narzędzia repo | 0 |
+Wszystko przeniesione; daty i różnice są w [rejestrze](transfer-register.md).
+
+- [x] instalator, exclude, tryb prywatny i zespołowy (`core/factory/install.py`, `target_managed.py`) → `ck install`, Faza 1
+- [x] aktualizacja, backup, rollback, migracje (`core/factory/update.py`, `migrations.py`) → `ck update`, Faza 1
+- [x] odinstalowanie (`core/factory/uninstall.py`) → `ck uninstall`, Faza 1
+- [x] diagnoza (`core/factory/check.py`, `hooks_status.py`) → `ck info`, Faza 1
+- [x] warstwy ustawień (`core/factory/packs.py`, `test_config_layers.py`) → `ck config`, Faza 1
+- [x] format paczki (`pack.yaml`, `PUBLIC_API.md`) → `ck-module.json` (wzór), Faza 2
+- [x] audyt skilli (`core/factory/skill_audit.py`, `SKILL_SECURITY.md`) → `ck module add`, Faza 2
+- [x] widoczność skilli (`docs/inactive-skills.md`, `skill_visibility`) → namespace, Faza 2
+- [x] skan sekretów, guardy (`core/hooks/scan_secrets.py`, `guard_bash.py`, `guard_paths.py`) → `ck guard`, Faza 3
+- [x] fakty o repo (`core/factory/facts.py`, `profile.py`, `repo_init.py`) → `ck init --facts`, `/ck:init`, Faza 4
+- [x] `/tf`, `/tf-init` (`core/skills/tf`, `tf-init`) → `/ck`, `/ck:init`, Faza 4
+- [x] bezpieczeństwo agenta, instrukcje (`core/skills/core-agent-security`, `core-agent-instructions`) → blok w `AGENTS.md`, Faza 3
+- [x] wydania (`scripts/release.py`, `core-semver`) → narzędzia repo, Faza 0
 
 Uwaga o formatach: pliki pisane przez maszynę (manifest, lock, stan) i ustawienia są w JSON (biblioteka standardowa, schematy, przewidywalne diffy). YAML jest jednak potrzebny do odczytu frontmattera `SKILL.md` (audyt i widoczność skilli), więc rdzeń dołącza PyYAML jak `tf` (`_vendor`, tylko `safe_load`) albo ma mały parser frontmattera; decyzja: dołączony PyYAML (ADR-0005). TOML: komendy Gemini i pliki Codex rdzeń generuje, ale `ck info` musi czytać konfigurację użytkownika Codex (`~/.codex/config.toml`: zaufanie projektu i zgody na hooki). Python 3.10 nie ma `tomllib`, więc rdzeń dołącza `tomli` (to samo, co `tomllib` w 3.11, czysty Python, licencja MIT) albo pyta `codex app-server`; decyzja: dołączony `tomli` (ADR-0005).

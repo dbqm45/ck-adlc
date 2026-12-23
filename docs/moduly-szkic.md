@@ -1,8 +1,17 @@
 # ck-adlc: szkic modułów (odłożone, plan v4 w całości)
 
-Stan: odłożone. Bieżący plan dotyczy tylko rdzenia: [plan.md](plan.md). Ten plik zachowuje pełną wersję 4 (moduły, tryby pracy, review) do późniejszej pracy.
+Stan na 23 gru 2026 (wydanie 0.11.0): to szkic historyczny (wersja 4). Rdzeń z niego powstał według [plan.md](plan.md), a praca nad zadaniami i review w innym kształcie, według [plan-dzialania.md](plan-dzialania.md):
 
-**Stan na 0.4.0 (20 gru 2026).** Rdzeń z tego szkicu jest zrobiony (plan.md, fazy 1–4); listy w sekcji 7 są odhaczone. Otwarte: praca nad zadaniami (`module-workflow`, `module-review`, `/ck:work`), moduły narzędziowe, eval i benchmark. Czeka na decyzję, czy ścieżki zadań przychodzą z fabryką, czy jako moduły. Różnice względem tego szkicu:
+- [x] Rdzeń
+- [x] Praca nad zadaniami: *inaczej*, [`module-paths`](../modules/module-paths/README.md) zamiast `module-workflow`
+- [x] Review: *inaczej*, część [`module-gates`](../modules/module-gates/README.md) zamiast osobnego `module-review`
+- [ ] Moduły narzędziowe (Jira, Figma, Nx, Jest, Java)
+- [ ] Kotwice spec ↔ testy, moduły wiedzy i projektowania
+- [ ] Pilotaż z zespołami i benchmark
+
+Legenda: `[x]` zrobione i sprawdzone, `[ ]` otwarte. Słowo *inaczej* oznacza, że wynik różni się od pierwotnego planu.
+
+Różnice rdzenia względem tego szkicu:
 
 | Szkic | Jest |
 | --- | --- |
@@ -10,8 +19,9 @@ Stan: odłożone. Bieżący plan dotyczy tylko rdzenia: [plan.md](plan.md). Ten 
 | `provides.config` ze schematem i `defaults.json` | schemat z wartościami domyślnymi w polu `default`; klucze w przestrzeni `<nazwa bez module->.*` (0.4.0, [modules.md](modules.md#module-settings)) |
 | `adapter-claude` w rdzeniu, Codex i Gemini później | cztery adaptery w rdzeniu: Claude Code, Codex, Gemini CLI, Copilot (ADR-0007) |
 | `uv tool install` albo `pipx` | skrypt startowy `install.sh` / `install.ps1` (instaluje przez `uv`, także Pythona) |
-| ADR-004 `module-workflow` i typy | ADR-0004 to warstwy ustawień; ADR o pracy nad zadaniami jeszcze nie powstał |
-| moduły w osobnych repo | wspólne repo modułów `ck-adlc-modules` (ADR-0008) |
+| ADR-004 `module-workflow` i typy | ADR-0004 to warstwy ustawień; praca nad zadaniami: ADR-0009 (bramki), ADR-0010 (ścieżki), ADR-0015 (feature) |
+| moduły w osobnych repo | wspólne repo modułów `ck-adlc-modules` (ADR-0008); `module-gates` i `module-paths` w repo ck-adlc |
+
 Wejście: archiwum `ck-adlc` (kit `tools/ck-adlc` w TS, skille `adlc-*`, notatki `TODO.md`), fabryka `tf` 25.48.0, raport [Tryby pracy agentów nad zadaniami](research/agent-working-modes.md).
 Diagramy C4: [`architecture/`](architecture/README.md).
 
@@ -105,18 +115,16 @@ Manifest `ck-module.json`, wspólny dla wszystkich:
 
 `type`: `workflow`, `review`, `knowledge`, `tracker`, `stack`, `design` (`org` usunięty: warstwa organizacji jest w rdzeniu, ADR-0006). Nazwy katalogów i pakietów mają prefiks `module-`, komendy krótkie nazwy (`/ck:work`, nie `/ck:module-workflow-work`). Skrypty modułów: Python stdlib; inny język tylko jako gotowy plik binarny zadeklarowany w manifeście.
 
-| Moduł | `type` | Co dodaje | Faza |
-| --- | --- | --- | --- |
-| `module-workflow` | workflow | komendy pracy nad zadaniami, silnik etapów i prymitywy (2.3) | 1 |
-| `module-review` | review | `/ck:code-review`, stałe soczewki, bramka `review-closed` (2.4) | 1 |
-| `module-anchors` | workflow | kotwice wymagań (`AC-n`) ↔ testy, dryf, `[replaces KEY AC-n]`; potrzebny dla `sdd` `anchored` i `as-source` | 3 |
-| `module-product-design` | design | `/ck:product-design`: od pomysłu do PRD i kryteriów | 4 |
-| `module-jira` | tracker | zgłoszenie → `ticket.json` (MCP albo REST), szablony story i buga | 1 |
-| `module-figma` | design | węzły i teksty z Figmy w briefie | 4 |
-| `module-nx`, `module-jest`, `module-java` | stack | obszary repo, runner testów, odczyt wyniku | 1 (Nx, Jest), 4 (Java) |
-| `module-practices` | knowledge | grounding, git workflow, conventional commits z `tf` | 4 |
-| `module-skills-*` | knowledge | wybrane skille z `pack-it`, `pack-ux`, `pack-docs` | 5 |
-| ~~`module-org`~~ | | zastąpiony warstwą organizacji w rdzeniu (ADR-0006) | usunięty |
+- [x] `module-workflow` (workflow): komendy pracy nad zadaniami, silnik etapów i prymitywy (2.3) (faza: 1). *Inaczej:* `module-paths` z `/ck:work`, `/ck:quick`, `/ck:bug` i `/ck:feature`; bez `/ck:research`.
+- [x] `module-review` (review): `/ck:code-review`, stałe soczewki, bramka `review-closed` (2.4) (faza: 1). *Inaczej:* `/ck:review` i świeży recenzent w `module-gates`, bez soczewek zależnych od wagi.
+- [ ] `module-anchors` (workflow): kotwice wymagań (`AC-n`) ↔ testy, dryf, `[replaces KEY AC-n]`; potrzebny dla `sdd` `anchored` i `as-source` (faza: 3).
+- [ ] `module-product-design` (design): `/ck:product-design`: od pomysłu do PRD i kryteriów (faza: 4).
+- [ ] `module-jira` (tracker): zgłoszenie → `ticket.json` (MCP albo REST), szablony story i buga (faza: 1).
+- [ ] `module-figma` (design): węzły i teksty z Figmy w briefie (faza: 4).
+- [ ] `module-nx`, `module-jest`, `module-java` (stack): obszary repo, runner testów, odczyt wyniku (faza: 1 (Nx, Jest), 4 (Java)).
+- [ ] `module-practices` (knowledge): grounding, git workflow, conventional commits z `tf` (faza: 4).
+- [ ] `module-skills-*` (knowledge): wybrane skille z `pack-it`, `pack-ux`, `pack-docs` (faza: 5).
+- [x] ~~`module-org`~~: zastąpiony warstwą organizacji w rdzeniu (ADR-0006) (faza: usunięty).
 
 Źródła modułów: wbudowane w pakiet rdzenia, w repo projektu (`tools/*/ck-module.json`), repo git organizacji. Bezpieczeństwo: akceptacja uprawnień przed włączeniem, sumy i wersje, brak skryptów instalacyjnych, audyt skilli, limit czasu.
 
@@ -291,9 +299,9 @@ Skille: `ck-adlc` → rdzeń `/ck` (driver); `ck-adlc-init` → `/ck:init`; `adl
 
 ### Faza 0: decyzje i szkielet (ok. 1 tydzień)
 
-- [x] Decyzje z sekcji 11 (D5 i D8 nadal rekomendacje, przy pracy nad zadaniami).
+- [x] Decyzje z sekcji 11 (otwarta tylko D5).
 - [x] Szkielet repo w Pythonie, CI, Conventional Commits, SemVer (wzór `tf` `scripts/release.py`).
-- [x] ADR-001 architektura (mały rdzeń, moduły), ADR-002 Python stdlib, ADR-003 format `ck-module.json`. ADR o `module-workflow` i typach: jeszcze nie (numer 0004 zajęły warstwy ustawień).
+- [x] ADR-001 architektura (mały rdzeń, moduły), ADR-002 Python stdlib, ADR-003 format `ck-module.json`. ADR-y o pracy nad zadaniami: 0009, 0010, 0012 i 0015.
 - [x] Rejestr transferu `docs/transfer-register.md` z decyzjami z sekcji 9.
 - [ ] Testy akceptacyjne i eval z kitu TS spisane jako przypadki niezależne od języka (razem z pracą nad zadaniami).
 
@@ -302,8 +310,8 @@ Kryterium: `uv tool install` i `ck install` instalują pusty rdzeń, `ck uninsta
 ### Faza 1: rdzeń i pierwsze moduły (3 do 4 tygodni)
 
 - [x] Rdzeń: instalacja, `ck info`, `ck config` z trzema warstwami i `locked`, `ck module`, namespace i widoczność skilli, `adapter-claude` w rdzeniu, minimum bezpieczeństwa, `/ck`, `/ck:init`, `/ck:module`, `/ck:help`. *(Z warstwą organizacji i czterema adapterami.)*
-- [ ] `module-workflow` z typami `sdd` (`first`), `bugfix`, `quick`; `/ck:work` z routerem.
-- [ ] `module-review` z `/ck:code-review` i etapem review w workflow.
+- [x] `module-workflow` z typami `sdd` (`first`), `bugfix`, `quick`; `/ck:work` z routerem. *Inaczej:* `module-paths` ze ścieżkami feature, bug i szybka zmiana.
+- [x] `module-review` z `/ck:code-review` i etapem review w workflow. *Inaczej:* `/ck:review` w `module-gates`.
 - [ ] `module-jira`, `module-nx`, `module-jest`.
 - [ ] Eval z 25 zasianymi błędami przechodzi w `/ck:dev` z wynikami nie gorszymi niż kit TS.
 
@@ -313,7 +321,8 @@ Kryterium: ścieżka EBO-17558 przechodzi w `/ck:dev`; drobna zmiana bez numeru 
 
 - [x] `adapter-codex`, `adapter-gemini` z komendami `/ck:*` tam, gdzie narzędzie je obsługuje (plus Copilot).
 - [x] Guardy przeniesione z `tf` z testami i korpusem z `tools/stress.py`.
-- [ ] Test konformancji w CI (jest, workflow `conformance`), ręczny przebieg `/ck:dev` i `/ck:quick` na trzech dostawcach (czeka na pracę nad zadaniami).
+- [x] Test konformancji w CI (workflow `conformance`), ze ścieżkami na atrapie modelu w Claude Code, Codex i Gemini.
+- [ ] Ręczny przebieg `/ck:feature` i `/ck:quick` na trzech dostawcach.
 
 ### Faza 3: `sdd anchored` i `module-anchors` (2 tygodnie)
 
@@ -381,16 +390,14 @@ tryb w tle dla zadań wąskich i sprawdzalnych (wzór: Stripe Minions, raport: �
 
 ## 11. Decyzje
 
-| # | Pytanie | Stan |
-| --- | --- | --- |
-| D1 | Relacja do `tf` | **przyjęte:** osobny produkt, kontrolowany transfer przez rejestr |
-| D2 | Język | **przyjęte:** Python stdlib; Rust punktowo po pomiarze |
-| D3 | Zawartość rdzenia | **przyjęte:** sekcja 2.1 |
-| D4 | Workflow | **przyjęte:** jeden `module-workflow` z typami `sdd`, `bugfix`, `quick`, `research` |
-| D5 | Warianty `sdd` | rekomendacja: `first` (domyślny), `anchored` (spec-anchored wg Böckeler, delty speca), `as-source` (eksperyment) |
-| D6 | Nazwy | **przyjęte:** prefiks `module-`, pole `type`, `ck info`, `ck config`, `ck module`, komendy `/ck:*` |
-| D7 | Warstwy ustawień | **przyjęte:** rdzeń, organizacja (`extends`, ADR-0006), projekt, osoba; ustawienia modułów w tych samych warstwach (0.4.0) |
-| D8 | Review | rekomendacja: `module-review` wymagany domyślnie (`review.required: true`), soczewki zależne od wagi |
-| D9 | Dystrybucja | **zrobione inaczej:** skrypt startowy `install.sh` / `install.ps1` przez `uv`; wewnętrzny indeks, gdy będzie |
-| D10 | Kolejność adapterów | **zrobione:** cztery adaptery w rdzeniu (Claude Code, Codex, Gemini CLI, Copilot), ADR-0007 |
-| D11 | Nazwa pliku projektu | **przyjęte:** `adlc.config.json` |
+- [x] **D1. Relacja do `tf`**: **przyjęte:** osobny produkt, kontrolowany transfer przez rejestr
+- [x] **D2. Język**: **przyjęte:** Python stdlib; Rust punktowo po pomiarze
+- [x] **D3. Zawartość rdzenia**: **przyjęte:** sekcja 2.1
+- [x] **D4. Workflow**: *inaczej:* `module-paths` ze ścieżkami quick, bug i feature (ADR-0010)
+- [ ] **D5. Warianty `sdd`**: nierozstrzygnięte; dziś ścieżka feature odpowiada wariantowi `first`. Rekomendacja: `first` (domyślny), `anchored` (spec-anchored wg Böckeler, delty speca), `as-source` (eksperyment)
+- [x] **D6. Nazwy**: **przyjęte:** prefiks `module-`, pole `type`, `ck info`, `ck config`, `ck module`, komendy `/ck:*`
+- [x] **D7. Warstwy ustawień**: **przyjęte:** rdzeń, organizacja (`extends`, ADR-0006), projekt, osoba; ustawienia modułów w tych samych warstwach (0.4.0)
+- [x] **D8. Review**: *inaczej:* w `module-gates` (ADR-0009), który organizacja albo projekt wpisuje do `modules.required`; bez soczewek zależnych od wagi
+- [x] **D9. Dystrybucja**: **zrobione inaczej:** skrypt startowy `install.sh` / `install.ps1` przez `uv`; wewnętrzny indeks, gdy będzie
+- [x] **D10. Kolejność adapterów**: **zrobione:** cztery adaptery w rdzeniu (Claude Code, Codex, Gemini CLI, Copilot), ADR-0007
+- [x] **D11. Nazwa pliku projektu**: **przyjęte:** `adlc.config.json`

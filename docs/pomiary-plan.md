@@ -1,6 +1,14 @@
 # Plan pomiarów przed projektem ścieżek zadań
 
-Stan: ścieżka A dla P0 i P1 działa (`scripts/evals.py`, wyniki: `docs/evals/2026-12-20-p0-p1-mock.md`), dla P2, P3 i P5 od 22 gru 2026 (`scripts/evals.py paths`, wyniki: `docs/evals/2026-12-22-p2-p3-p5-mock.md`); ścieżka B ma od 0.9.0 runner z bramką zgody i limitem kosztu (`--consent`, `--budget`), pilot P0 na Claude Sonnet 22 gru 2026 ([evals/2026-12-22-p0-sonnet.md](evals/2026-12-22-p0-sonnet.md)), pełne P0 czeka na oceny człowieka. Decyzja o płatnym pomiarze: później (20 gru 2026).
+Stan na 23 gru 2026:
+
+- [x] Ścieżka A (atrapa, za darmo): P0, P1, P2, P3 i P5 działają i są w CI
+- [ ] Ścieżka B (prawdziwe modele, płatna): gotowy runner i pilot P0; pełne pomiary otwarte
+
+Szczegółowa lista jest w sekcji [Postęp](#postęp).
+
+Legenda: `[x]` zrobione i sprawdzone, `[ ]` otwarte. Słowo *inaczej* oznacza, że wynik różni się od pierwotnego planu.
+
 Podstawa: raport „Skille, persony i subagenci w harnessie” (20 gru 2026) i jego sekcja „Weryfikacja w źródłach
 pierwotnych”, uzupełnione raportem „Kontekst transformerów a ścieżki i tf” (20 gru 2026): P0, P5, liczba powtórzeń,
 zestaw potwierdzający. Wzór narzędzia: `tf` `tools/bench.py` i `tools/bench/persona_ab.py` (przeniesienie do rejestru
@@ -19,6 +27,33 @@ w źródłach albo mają ją tylko dla jednego modelu:
 | P3 | Cecha jako persona czy jako jawny krok („zapytaj, zanim założysz”, TDD) | jak pisać kroki ścieżek |
 | P4 | Jeden agent czy subagent tylko do odczytu na ścieżce dev (później, najdroższy) | czy ścieżka dev deleguje |
 | P5 | Świeża sesja z plikiem przekazania czy kontynuacja tej samej sesji na granicy faz | czy ścieżki zaczynają fazy od nowa |
+
+## Postęp
+
+Ścieżka A, atrapa modelu:
+
+- [x] P0: odczyt ocen, zgodność, kappa, rozrzut ([wynik](evals/2026-12-20-p0-p1-mock.md))
+- [x] P1: katalog 20 / 60 / 180 skilli, wczytanie samodzielne, przez nazwę i przez komendę ([wynik](evals/2026-12-20-p0-p1-mock.md))
+- [ ] P1: wariant „przez hook z podpowiedzią” (hooki modułów już są, wariantu nie dodano)
+- [x] P2: 12 zmian z błędem i 3 czyste, trzy warianty recenzji ([wynik](evals/2026-12-22-p2-p3-p5-mock.md))
+- [x] P3: zadania niejasne, jasne i z testami, trzy warianty ([wynik](evals/2026-12-22-p2-p3-p5-mock.md))
+- [x] P5: 6 zadań dwufazowych, jedna sesja i nowa sesja ([wynik](evals/2026-12-22-p2-p3-p5-mock.md))
+- [x] Wznawianie przerwanego pomiaru, limit kosztu, pass@1 i pass^k
+- [x] Przebieg w CI na Claude Code, Codex i Gemini CLI
+
+Ścieżka B, prawdziwe modele:
+
+- [x] Runner z bramką zgody i limitem kosztu (od 0.9.0, tylko Claude Code)
+- [x] Pilot P0 na Claude Sonnet: 6 diffów × 3 ([wynik](evals/2026-12-22-p0-sonnet.md))
+- [x] Zestaw 40 diffów i formularz ocen (`evals/p0/set/`)
+- [ ] Oceny człowieka dla 40 diffów (dziś 0 z 40)
+- [ ] Pełne P0
+- [ ] P1
+- [ ] P2 i P5
+- [ ] P3
+- [ ] P4 (po projekcie ścieżki dev)
+- [ ] Drugi model, spoza Anthropic (runner obsługuje dziś tylko Claude Code)
+- [ ] Zestaw potwierdzający, raz na końcu ([ADR-0014](adr/0014-confirmation-set.md))
 
 ## Zadania pomiarowe (wspólne dla obu ścieżek)
 
@@ -86,10 +121,9 @@ Stan ścieżki A (20 gru 2026):
   przy każdej różnicy. W CI: workflow `conformance` (P0 i szybki P1), raport jako artefakt `evals-mock`.
 - Jedyny wynik ważny bez modelu: widoczność listy skilli w P1 (co CLI wysyła modelowi). Szczegóły i liczby
   w `docs/evals/2026-12-20-p0-p1-mock.md`.
-- Wariant „przez hook z podpowiedzią” z P1 pominięty: moduły nie dostarczają dziś hooków. Wraca, gdy ścieżki
-  zadań dostaną własne hooki.
-- P0 potrzebuje jeszcze prawdziwego zestawu: ok. 40 diffów z ocenami człowieka według `evals/p0/rubric.md`
-  (dziś 6 przykładowych diffów i przykładowe oceny tylko do sprawdzenia narzędzia).
+- Wariant „przez hook z podpowiedzią” z P1 pominięty: gdy powstawał pomiar, moduły nie dostarczały hooków.
+  Od 0.5.0 dostarczają, więc wariant można dodać.
+- Prawdziwy zestaw P0 ma już 40 diffów (`evals/p0/set/diffs`); brakuje ocen człowieka według `evals/p0/rubric.md`.
 
 ## Ścieżka B: płatny pomiar na prawdziwych modelach
 
@@ -131,8 +165,8 @@ python scripts/evals.py p0 --only claude --model claude-sonnet-5-6 --consent p0 
 
 ## Kolejność
 
-1. Ścieżka A dla P1 (najprostsza mechanika), potem P2, P3 i P5.
-2. Decyzja człowieka o ścieżce B (koszt, modele).
-3. P0 (kalibracja oceniającego) przed wszystkim, co używa oceny modelu.
-4. Pilot, potem pełny pomiar P1–P3 i P5 na zestawie roboczym; zestaw potwierdzający raz, na końcu.
-5. P4 osobno, po projekcie ścieżki dev.
+- [x] 1. Ścieżka A dla P1, potem P2, P3 i P5
+- [ ] 2. Decyzja człowieka o ścieżce B (koszt, modele): zgoda była tylko na pilota P0
+- [ ] 3. P0 (kalibracja oceniającego) przed wszystkim, co używa oceny modelu: pilot zrobiony, pełne P0 czeka na oceny
+- [ ] 4. Pilot, potem pełny pomiar P1–P3 i P5 na zestawie roboczym; zestaw potwierdzający raz, na końcu
+- [ ] 5. P4 osobno, po projekcie ścieżki dev

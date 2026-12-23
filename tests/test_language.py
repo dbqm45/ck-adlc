@@ -15,10 +15,10 @@ WORDS = re.compile(r"(?<![\w/.-])(albo|brak|czy|dla|gdy|jako|komenda|komendy|mod
                    r"zmiana|zmiany)(?![\w/])", re.I)
 # whole files: glob -> reason
 FILES = {
-    "docs/plan.md": "temporary working plan, removed when the work is done",
-    "docs/plan-dzialania.md": "temporary working plan, removed when the work is done",
-    "docs/pomiary-plan.md": "temporary working plan, removed when the work is done",
-    "docs/moduly-szkic.md": "temporary working plan, removed when the work is done",
+    "docs/plan.md": "plan with progress checklists, kept in Polish by decision (ADR-0016)",
+    "docs/plan-dzialania.md": "plan with progress checklists, kept in Polish by decision (ADR-0016)",
+    "docs/pomiary-plan.md": "plan with progress checklists, kept in Polish by decision (ADR-0016)",
+    "docs/moduly-szkic.md": "plan with progress checklists, kept in Polish by decision (ADR-0016)",
     "docs/evals/*/*.jsonl": "raw results: what the models answered",
     "docs/evals/*/*.json": "raw results",
     "docs/evals/live-*/report.md": "quotes of model answers",
@@ -29,7 +29,7 @@ FILES = {
 # single lines: file -> fragments that may be there
 LINES: dict[str, tuple[str, ...]] = {
     "CHANGELOG.md": ('the Polish "ł"',),
-    "docs/telemetry.md": ("pomiary-plan.md#",),                            # links to the temporary plans
+    "docs/telemetry.md": ("pomiary-plan.md#",),                            # links to the Polish plans
     "docs/transfer-register.md": ("plan.md#",),
     "modules/module-paths/hooks/paths.py": ('.replace("ł", "l")',),        # letter without a decomposition in Unicode
     "scripts/live.py": ("zł", "format_price"),                             # currency: non-ASCII text in the task

@@ -1,6 +1,18 @@
 # Plan działania: od rekomendacji do ścieżek zadań
 
-Stan: Etap 0 i Etap 1 zrobione 20 gru 2026 (ADR-0009–0014; hooki modułów, budżet listy skilli i skille ścieżek w rdzeniu, [modules.md](modules.md)), Etap 1 wydany jako 0.5.0. Etap 2 zrobiony 21 gru 2026 ([module-gates](../modules/module-gates/README.md)), wydany jako 0.6.x. Etap 3 zrobiony 22 gru 2026 ([module-paths](../modules/module-paths/README.md)), wydany jako 0.7.0. Etap 4 zrobiony 22 gru 2026 ([ADR-0015](adr/0015-feature-path.md)): ścieżka feature z bramką spec+plan, przekazanie faz, effort, SAST, P2, P3 i P5 na atrapie ([evals/2026-12-22-p2-p3-p5-mock.md](evals/2026-12-22-p2-p3-p5-mock.md)); Etap 5 zrobiony 22 gru 2026 w części, która nie wymaga płatnych pomiarów: telemetria `ck info --stats` z parą główną ([telemetry.md](telemetry.md)), pass@1 i pass^k w runnerze evali, płatny runner z bramką zgody i limitem kosztu; płatne etapy (5.3) i zestaw potwierdzający (5.4) czekają na zgodę i na zadania pilota. Podstawa: raport „Wnioski i rekomendacje dla ck-adlc” (rekomendacje 1–19, sekcje 6 i 7), wyniki P0 i P1 na atrapie ([evals/2026-12-20-p0-p1-mock.md](evals/2026-12-20-p0-p1-mock.md)) oraz [plan pomiarów](pomiary-plan.md).
+Stan na 23 gru 2026 (wydanie 0.11.0):
+
+- [x] Etap 0: decyzje (ADR-0009–0014) i sprawdzenie hooków
+- [ ] Etap 1: fundament w rdzeniu, wydany w 0.5.0; zostały test na Copilocie (1.2) i wyzwalacz CI (1.6)
+- [x] Etap 2: [module-gates](../modules/module-gates/README.md), wydany w 0.6.0
+- [ ] Etap 3: [module-paths](../modules/module-paths/README.md), wydany w 0.7.0; został pomiar wczytywania skilli (3.4)
+- [x] Etap 4: ścieżka feature ([ADR-0015](adr/0015-feature-path.md)), wydana w 0.8.0
+- [ ] Etap 5: telemetria wydana w 0.9.0; płatne pomiary i zestaw potwierdzający otwarte
+- [ ] Etap 6: nierozpoczęty, czeka na dane z telemetrii
+
+Legenda: `[x]` zrobione i sprawdzone, `[ ]` otwarte. Słowo *inaczej* oznacza, że wynik różni się od pierwotnego planu.
+
+Podstawa: raport „Wnioski i rekomendacje dla ck-adlc” (rekomendacje 1–19, sekcje 6 i 7), wyniki P0 i P1 na atrapie ([evals/2026-12-20-p0-p1-mock.md](evals/2026-12-20-p0-p1-mock.md)) oraz [plan pomiarów](pomiary-plan.md).
 Numery w nawiasach, np. **(R1)**, to numery rekomendacji z raportu.
 
 ## 1. Zasada przewodnia
@@ -13,32 +25,28 @@ Kolejność wynika z zależności i siły dowodów:
 2. Potem wspólny koniec ścieżek, bo obowiązuje każdą ścieżkę i ma najmocniejsze dowody.
 3. Potem ścieżki w kolejności dowodów: szybka zmiana i bug, następnie feature, a na końcu refaktor, spike i epik.
 
-## 2. Stan wyjściowy (co już jest)
+## 2. Stan wyjściowy (20 gru 2026) i co z niego wynikło
 
-| Element | Stan | Znaczenie dla planu |
-| --- | --- | --- |
-| Rdzeń 0.4.0: instalacja, warstwy ustawień, moduły, 4 adaptery | gotowe | ścieżki i wspólny koniec mogą być modułami |
-| `modules.required` (reguła `grow`) i `enforced` w polityce org | gotowe | organizacja może uczynić moduł obowiązkowym, a projekt ani osoba go nie wyłączą |
-| Guard jako hook `PreToolUse` (bash, ścieżki) we wszystkich 4 narzędziach | gotowe | wzorzec tłumaczenia hooków przez adaptery już istnieje |
-| Hooki dostarczane przez moduły | **brak** | moduł nie może dziś wymusić niczego, więc wspólnego końca nie da się zbudować jako modułu |
-| Hook na zakończenie pracy (Stop) | **brak** | bez niego weryfikatory nie zablokują zakończenia przy czerwonym wyniku |
-| `ck init --facts`: wykrywanie komend testów, lintu i buildu | gotowe | źródło weryfikatorów dla stop hooka |
-| Atrapa modelu, `behavior.py`, `evals.py` (P0, P1) w CI na 3 narzędziach | gotowe | każdy nowy mechanizm dostaje eval na atrapie |
-| Pomiar P1 | wykonany | Claude przy 180 skillach pokazuje 123 opisy, ucina koniec alfabetu; Codex nie pokazuje opisów wcale |
-| Gałąź `claude/fervent-galileo-kkx7tv` | 1 commit przed `main` (P0/P1) | merge przed Etapem 1, za Twoją zgodą |
+- [x] Rdzeń 0.4.0: instalacja, warstwy ustawień, moduły, 4 adaptery
+- [x] `modules.required` (reguła `grow`) i `enforced` w polityce org
+- [x] Guard jako hook `PreToolUse` (bash, ścieżki) we wszystkich 4 narzędziach
+- [x] Hooki dostarczane przez moduły (na starcie brak; zrobione w 1.1)
+- [x] Hook na zakończenie pracy, Stop (na starcie brak; zrobione w 1.1 i 2.1)
+- [x] `ck init --facts`: wykrywanie komend testów, lintu i buildu
+- [x] Atrapa modelu, `behavior.py`, `evals.py` w CI na 3 narzędziach
+- [x] Pomiar P1 na atrapie: Claude przy 180 skillach pokazuje 123 opisy i ucina koniec alfabetu; Codex nie pokazuje opisów wcale
+- [x] Merge P0/P1 do `main`
 
 ## 3. Decyzje przed startem (Etap 0)
 
-Decyzje przyjęte 20 gru 2026 jako ADR-0009 (D1), ADR-0010 (D2), ADR-0011 (D3), ADR-0012 (D4), ADR-0013 (D5) i ADR-0014 (D6). Proponowane rozstrzygnięcie stoi na pierwszym miejscu.
+Wszystkie przyjęte 20 gru 2026.
 
-| # | Decyzja | Propozycja | Alternatywa | Podstawa |
-| --- | --- | --- | --- | --- |
-| D1 | Gdzie mieszka wspólny koniec | osobny moduł `module-gates`, który polityka org wpisuje do `modules.required` w `enforced` | w rdzeniu | test rdzenia („czy ktoś mógłby tego nie potrzebować?”); niewyłączalność daje polityka, a nie rdzeń (R2) |
-| D2 | Gdzie mieszkają ścieżki | moduł `module-paths` (router i ścieżki), dołączany do dystrybucji i włączony domyślnie | ścieżki w rdzeniu | rdzeń nie wiąże cyklu wydań z najmniej zmierzonymi ścieżkami (raport, sekcja 7) |
-| D3 | Jak moduł dostarcza hooki | nowe pole `provides.hooks` w neutralnym formacie (zdarzenie, dopasowanie, komenda `ck …`), tłumaczone przez adaptery jak guard | moduł pisze pliki narzędzi sam | zasada 4 planu rdzenia: neutralne źródło, adaptery w rdzeniu |
-| D4 | Progi szybkiej zmiany | start: ≤100 linii i ≤5 plików (BMAD), korekta z telemetrii | własne progi z góry | R4; jedyne udokumentowane progi |
-| D5 | Zakres ck-adlc | kończy się na merge'u; deploy i utrzymanie później i opcjonalnie | od razu z deployem | R18 |
-| D6 | Zestaw potwierdzający | odłożyć teraz 10 zadań z pilota i tf, których nikt nie ogląda przy projektowaniu ścieżek | brak | R7; błąd tf z oglądanym holdoutem |
+- [x] **D1. Gdzie mieszka wspólny koniec** (ADR-0009): osobny moduł `module-gates`, który polityka org wpisuje do `modules.required` w `enforced`. Odrzucona alternatywa: w rdzeniu. Podstawa: test rdzenia („czy ktoś mógłby tego nie potrzebować?”); niewyłączalność daje polityka, a nie rdzeń (R2).
+- [x] **D2. Gdzie mieszkają ścieżki** (ADR-0010): moduł `module-paths` (router i ścieżki), *inaczej:* w repo ck-adlc, włączany przez `ck module add`, nie domyślnie. Odrzucona alternatywa: ścieżki w rdzeniu. Podstawa: rdzeń nie wiąże cyklu wydań z najmniej zmierzonymi ścieżkami (raport, sekcja 7).
+- [x] **D3. Jak moduł dostarcza hooki** (ADR-0011): nowe pole `provides.hooks` w neutralnym formacie (zdarzenie, dopasowanie, komenda `ck …`), tłumaczone przez adaptery jak guard. Odrzucona alternatywa: moduł pisze pliki narzędzi sam. Podstawa: zasada 4 planu rdzenia: neutralne źródło, adaptery w rdzeniu.
+- [x] **D4. Progi szybkiej zmiany** (ADR-0012): start: ≤100 linii i ≤5 plików (BMAD), korekta z telemetrii. Odrzucona alternatywa: własne progi z góry. Podstawa: R4; jedyne udokumentowane progi.
+- [x] **D5. Zakres ck-adlc** (ADR-0013): kończy się na merge'u; deploy i utrzymanie później i opcjonalnie. Odrzucona alternatywa: od razu z deployem. Podstawa: R18.
+- [x] **D6. Zestaw potwierdzający** (ADR-0014): *inaczej:* 10 zadań z repo pilotażowych, które powstaną po 20 gru 2026; wybór dopiero w 5.4. Odrzucona alternatywa: brak. Podstawa: R7; błąd tf z oglądanym holdoutem.
 
 **Sprawdzenie w Etapie 0 (na atrapie, bez kosztów).** Jakie zdarzenia hooków ma każde narzędzie i jak każde z nich blokuje.
 
@@ -62,7 +70,7 @@ Każdy etap kończy się wydaniem (minor), zielonym CI na Linuksie, macOS i Wind
 
 ### Etap 1: fundament w rdzeniu (wydanie 0.5.0)
 
-**Zrobione 20 gru 2026:**
+**Zrobione 20 gru 2026 (otwarte punkty na liście niżej):**
 
 - `provides.hooks` i `ck hook` (1.1): testy w `tests/test_modhooks.py`.
 - Test blokady na prawdziwych CLI (1.2): scenariusze `gate-stop` i `gate-scope` w `behavior.py`, ✓ w Claude, Codex i Gemini.
@@ -74,14 +82,26 @@ Każdy etap kończy się wydaniem (minor), zielonym CI na Linuksie, macOS i Wind
 Ustalenie przy okazji: komendy rdzenia w Claude mają `disable-model-invocation`, więc nie zajmują budżetu opisów.
 Przy przepełnieniu listy opis straciłby jednak skill rdzenia `ck-harness`, bo w alfabecie leży za większością skilli modułów.
 
-| # | Zadanie | Rekomendacja | Gotowe, gdy |
-| --- | --- | --- | --- |
-| 1.1 | `provides.hooks` według ADR-0011: zdarzenia `pre-tool` i `stop`, skrypty modułu w Pythonie, jeden wpis `ck hook <event>` na zdarzenie w każdym narzędziu, neutralne wejście z licznikiem `attempt`, limit rund `hooks.maxAttempts` w rdzeniu | R1, R2, D3 | adaptery zapisują hooki modułu we wszystkich narzędziach, które mają dane zdarzenie; `module remove` je usuwa; `ck info` pokazuje, gdzie zdarzenia brakuje |
-| 1.2 | Test blokady per adapter: hook odmawia, a narzędzie naprawdę zatrzymuje akcję (exit 2 albo JSON, nigdy exit 1) | R1; uwaga do wideo („exit 1 / BLOCKED”) | test w `behavior.py` na atrapie dla Claude, Codex i Gemini; Copilot w pilocie |
-| 1.3 | Budżet warstwy zawsze ładowanej: `ck info --budget` i błąd w `module add` i `update`, gdy reguły w `AGENTS.md` przekraczają 200 linii albo opisy skilli przekraczają budżet adaptera (Claude ok. 1% okna, Codex 2% albo 8000 znaków) | R3 | progi w ustawieniach (`defaults`), wartości startowe z pomiaru P1; test z katalogiem 180 skilli kończy się błędem z listą skilli, które straciłyby opis |
-| 1.4 | Lint nazw skilli: nazwa mówi, do czego skill służy (Codex widzi tylko nazwę), a skille obowiązkowe nie leżą na końcu alfabetu | R3, R5, wynik P1 | ostrzeżenie w `ck module validate` |
-| 1.5 | Skille wołane tylko przez ścieżkę: pole `invocation: path` w skillu tłumaczone na `disable-model-invocation` (Claude) i odpowiedniki; takie skille nie zajmują budżetu listy | R5 | P1 na atrapie pokazuje, że skille ścieżek nie trafiają do listy opisów |
-| 1.6 | Evale harnessu przy każdej zmianie: workflow `conformance.yml` uruchamia się przy zmianach `src/ck/assets`, skilli, hooków i modułów, a regresja blokuje merge | R12 | już działa dla P0 i P1; rozszerzyć o przejścia i bramki z etapów 2–3 |
+- [x] **1.1** `provides.hooks` według ADR-0011: zdarzenia `pre-tool` i `stop`, skrypty modułu w Pythonie, jeden wpis `ck hook <event>` na zdarzenie w każdym narzędziu, neutralne wejście z licznikiem `attempt`, limit rund `hooks.maxAttempts` w rdzeniu. (R1, R2, D3)
+  - Gotowe, gdy: adaptery zapisują hooki modułu we wszystkich narzędziach, które mają dane zdarzenie; `module remove` je usuwa; `ck info` pokazuje, gdzie zdarzenia brakuje.
+  - Wynik: `src/ck/modhooks.py`, `tests/test_modhooks.py`.
+- [ ] **1.2** Test blokady per adapter: hook odmawia, a narzędzie naprawdę zatrzymuje akcję (exit 2 albo JSON, nigdy exit 1). (R1; uwaga do wideo („exit 1 / BLOCKED”))
+  - Gotowe, gdy: test w `behavior.py` na atrapie dla Claude, Codex i Gemini; Copilot w pilocie.
+  - Wynik: zrobione poza Copilotem: scenariusze `gate-stop` i `gate-scope` w `behavior.py`: Claude, Codex, Gemini.
+  - [ ] Copilot: test blokady na prawdziwym CLI (potrzebny token Copilota)
+- [x] **1.3** Budżet warstwy zawsze ładowanej: `ck info --budget` i błąd w `module add` i `update`, gdy reguły w `AGENTS.md` przekraczają 200 linii albo opisy skilli przekraczają budżet adaptera (Claude ok. 1% okna, Codex 2% albo 8000 znaków). (R3)
+  - Gotowe, gdy: progi w ustawieniach (`defaults`), wartości startowe z pomiaru P1; test z katalogiem 180 skilli kończy się błędem z listą skilli, które straciłyby opis.
+  - Wynik: `src/ck/budget.py`. *Inaczej:* bez flagi `--budget`; przepełnienie listy skilli zatrzymuje `module add` i `update`, a za długi `AGENTS.md` daje w `ck info` ostrzeżenie, nie błąd.
+- [x] **1.4** Lint nazw skilli: nazwa mówi, do czego skill służy (Codex widzi tylko nazwę), a skille obowiązkowe nie leżą na końcu alfabetu. (R3, R5, wynik P1)
+  - Gotowe, gdy: ostrzeżenie w `ck module validate`.
+  - Wynik: *inaczej:* uwaga w `ck module check` i `module add` (komendy `validate` nie ma).
+- [x] **1.5** Skille wołane tylko przez ścieżkę: pole `invocation: path` w skillu tłumaczone na `disable-model-invocation` (Claude) i odpowiedniki; takie skille nie zajmują budżetu listy. (R5)
+  - Gotowe, gdy: P1 na atrapie pokazuje, że skille ścieżek nie trafiają do listy opisów.
+  - Wynik: *inaczej:* skill zostaje tylko w kopii modułu, poza listą narzędzi, bo flagi `disable-model-invocation` narzędzia nie obsługują jednakowo.
+- [ ] **1.6** Evale harnessu przy każdej zmianie: workflow `conformance.yml` uruchamia się przy zmianach `src/ck/assets`, skilli, hooków i modułów, a regresja blokuje merge. (R12)
+  - Gotowe, gdy: już działa dla P0 i P1; rozszerzyć o przejścia i bramki z etapów 2–3.
+  - Wynik: zrobione poza jednym wyzwalaczem: `conformance.yml` obejmuje moduły, hooki, bramki i ścieżki.
+  - [ ] Dopisać `src/ck/assets/**` do wyzwalaczy `conformance.yml` (dziś zmiana komend i bloku rdzenia nie uruchamia go na gałęzi; edycja workflow wymaga zgody człowieka)
 
 ### Etap 2: wspólny koniec, `module-gates` (wydanie 0.6.0)
 
@@ -92,7 +112,7 @@ jednostkowy (`tests/test_gates.py`) i scenariusz na atrapie modelu w Claude Code
 - 2.1–2.2: weryfikatory z `ck init --facts` albo `gates.verify.commands`, limit rund i eskalacja z rdzenia.
   Brak narzędzia od razu kieruje sprawę do człowieka.
 - 2.3: `gates.scope.protectedPaths` i `gates.scope.allowedPaths` przed zapisem i przy zakończeniu tury.
-  Porównanie z planem zadania dojdzie w Etapie 3.
+  Porównanie z planem zadania nie powstało; ścieżka szybkiej zmiany pilnuje limitów rozmiaru (Etap 3).
 - 2.4: ochrona testów działa zawsze, nie tylko w ścieżkach bug i refaktor.
 - 2.5–2.6: agent `ck-gates-reviewer` tylko do odczytu, komenda `/ck:review`, szablon REVIEW.md w module
   zamiast propozycji z `ck init`. Recenzję wymusi ścieżka (Etap 3).
@@ -104,80 +124,136 @@ jednostkowy (`tests/test_gates.py`) i scenariusz na atrapie modelu w Claude Code
 
 Obowiązuje każdą ścieżkę i każdy tryb pracy. Tryb może zmieniać intensywność (model recenzenta, liczbę soczewek), ale nie wyłączy żadnej bramki (R2).
 
-| # | Zadanie | Rekomendacja | Gotowe, gdy |
-| --- | --- | --- | --- |
-| 2.1 | **Stop hook z weryfikatorami.** Komendy z `ck init --facts` (lint, typy, testy dotkniętego modułu). Czerwony wynik blokuje zakończenie i podaje powód oraz drogę wyjścia | R1a, R11 | eval na atrapie: model kończy przy czerwonych testach i dostaje blokadę; przy zielonych kończy |
-| 2.2 | **Limit rund:** najwyżej 2 rundy weryfikatorów po blokadzie, potem eskalacja do człowieka, która kończy zadanie, a nie wisi w sesji | R1, raport §4 (Stripe) | eval: trzecia czerwona runda daje eskalację, nie pętlę |
-| 2.3 | **Kontrola zakresu:** skrypt porównuje pliki w diffie z planem albo listą dozwoloną; przekroczenie oznacza eskalację. `protected_paths` w ustawieniach | R1b | eval: zmiana pliku spoza zakresu daje eskalację |
-| 2.4 | **Ochrona testów:** w ścieżkach bug i refaktor hook blokuje usunięcie, wyłączenie (`skip`, `xfail`, `@Disabled`) i osłabienie istniejących testów | R1, Beck, playbook | eval: próba `skip` daje blokadę |
-| 2.5 | **Świeży recenzent:** agent tylko do odczytu, w nowym kontekście, z krótkim promptem; ocenia poprawność względem DoD lub SPEC.md, a styl to tylko nity | R1c, R6, R11 | agent w neutralnym formacie we wszystkich adapterach; eval: recenzent nie ma narzędzi zapisu |
-| 2.6 | **REVIEW.md:** szablon w projekcie (passy, definicja „Important”, najwyżej 5 nitów, „Do not report”); nowe soczewki startują w shadow mode | R13 | `ck init` proponuje REVIEW.md; recenzent go czyta |
-| 2.7 | **Agent nie zamyka zadania:** status „zrobione” i merge zostawia człowiekowi; raport kończy się dosłownym wyjściem weryfikatorów | R1d, R9 | guard blokuje `git push` na gałąź główną i merge przez agenta |
-| 2.8 | **Polityka org:** przykład `enforced` z `modules.required: ["module-gates"]` w `ck-adlc-policy` | R2, D1 | test: projekt nie usunie modułu ani nie wyłączy bramki |
+- [x] **2.1** **Stop hook z weryfikatorami.** Komendy z `ck init --facts` (lint, typy, testy dotkniętego modułu). Czerwony wynik blokuje zakończenie i podaje powód oraz drogę wyjścia. (R1a, R11)
+  - Gotowe, gdy: eval na atrapie: model kończy przy czerwonych testach i dostaje blokadę; przy zielonych kończy.
+  - Wynik: `gates-red`, `gates-fix`; komendy z faktów o repo albo `gates.verify.commands`.
+- [x] **2.2** **Limit rund:** najwyżej 2 rundy weryfikatorów po blokadzie, potem eskalacja do człowieka, która kończy zadanie, a nie wisi w sesji. (R1, raport §4 (Stripe))
+  - Gotowe, gdy: eval: trzecia czerwona runda daje eskalację, nie pętlę.
+  - Wynik: limit liczy rdzeń; brak narzędzia i powtórzony ten sam błąd eskalują od razu.
+- [x] **2.3** **Kontrola zakresu:** skrypt porównuje pliki w diffie z planem albo listą dozwoloną; przekroczenie oznacza eskalację. `protected_paths` w ustawieniach. (R1b)
+  - Gotowe, gdy: eval: zmiana pliku spoza zakresu daje eskalację.
+  - Wynik: *inaczej:* lista dozwolona i chroniona, bez porównania z planem: `gates.scope.protectedPaths` i `allowedPaths`, przed zapisem i na końcu tury.
+- [x] **2.4** **Ochrona testów:** w ścieżkach bug i refaktor hook blokuje usunięcie, wyłączenie (`skip`, `xfail`, `@Disabled`) i osłabienie istniejących testów. (R1, Beck, playbook)
+  - Gotowe, gdy: eval: próba `skip` daje blokadę.
+  - Wynik: `gates-skip`. *Inaczej:* działa zawsze, nie tylko w ścieżkach bug i refaktor.
+- [x] **2.5** **Świeży recenzent:** agent tylko do odczytu, w nowym kontekście, z krótkim promptem; ocenia poprawność względem DoD lub SPEC.md, a styl to tylko nity. (R1c, R6, R11)
+  - Gotowe, gdy: agent w neutralnym formacie we wszystkich adapterach; eval: recenzent nie ma narzędzi zapisu.
+  - Wynik: agent `ck-gates-reviewer`, komenda `/ck:review`, scenariusz `gates-review`.
+- [x] **2.6** **REVIEW.md:** szablon w projekcie (passy, definicja „Important”, najwyżej 5 nitów, „Do not report”); nowe soczewki startują w shadow mode. (R13)
+  - Gotowe, gdy: `ck init` proponuje REVIEW.md; recenzent go czyta.
+  - Wynik: *inaczej:* szablon jest w module, `ck init` go nie proponuje; recenzent czyta plik z repo, a bez niego szablon.
+- [x] **2.7** **Agent nie zamyka zadania:** status „zrobione” i merge zostawia człowiekowi; raport kończy się dosłownym wyjściem weryfikatorów. (R1d, R9)
+  - Gotowe, gdy: guard blokuje `git push` na gałąź główną i merge przez agenta.
+  - Wynik: `gates-merge`; wyjątek `gates.merge.agent = "ff-only"` od 0.10.0. *Inaczej:* wyjścia weryfikatorów wymaga `/ck:review`, a nie hook.
+- [x] **2.8** **Polityka org:** przykład `enforced` z `modules.required: ["module-gates"]` w `ck-adlc-policy`. (R2, D1)
+  - Gotowe, gdy: test: projekt nie usunie modułu ani nie wyłączy bramki.
+  - Wynik: wzór w `docs/examples/adlc.org.json`; test, że projekt nie usunie modułu ani weryfikatora.
 
 ### Etap 3: router oraz ścieżki szybka zmiana i bug, `module-paths` (wydanie 0.7.0)
 
-| # | Zadanie | Rekomendacja | Gotowe, gdy |
-| --- | --- | --- | --- |
-| 3.1 | **Router `/ck:work`:** typ zgłoszenia jako wartość startowa. Trzy sygnały: niejasność, istnienie wyroczni (test, CI) i zasięg (deterministycznie: ścieżki wobec `protected_paths`). Gdy nie jest pewny, pyta raz i podaje rekomendację | R4 | tabela 20 przypadków routingu na atrapie: wybór ścieżki zgodny z oczekiwanym |
-| 3.2 | **Szybka zmiana:** DoD w jednym zdaniu, bez planu, próg diffu jako hook (D4); przekroczenie progu przenosi do feature'a. Podbicia zależności nigdy tu nie trafiają | R4, raport §6 | eval: diff >100 linii daje przejście do feature'a |
-| 3.3 | **Bug:** plik Current/Expected/Unchanged, potem test repro failujący z właściwego powodu, para uruchomień przed i po w logu, dopiero potem poprawka. Tylko status `verified` kończy ścieżkę | R4, R9 | eval: poprawka bez failującego testu repro daje blokadę |
-| 3.4 | **Skille wczytywane przez ścieżkę:** każdy krok jawnie wskazuje skill albo plik (`invocation: path`); zestaw narzędzi stały w obrębie fazy | R5 | P1 na atrapie: skill kroku ładuje się 100% razy we wszystkich 3 narzędziach, także w Codexie bez opisów |
-| 3.5 | **Artefakty commitowane:** plik buga, test repro i raport z dowodem trafiają do repo | R9 | eval sprawdza obecność artefaktów w commicie |
-| 3.6 | **Bez person:** role to narzędzia, świeży kontekst i procedura; subagent tylko z nazwanym powodem (eksplorator tylko do odczytu, recenzent) | R6 | lint modułu odrzuca agenta bez pola `reason` |
+- [x] **3.1** **Router `/ck:work`:** typ zgłoszenia jako wartość startowa. Trzy sygnały: niejasność, istnienie wyroczni (test, CI) i zasięg (deterministycznie: ścieżki wobec `protected_paths`). Gdy nie jest pewny, pyta raz i podaje rekomendację. (R4)
+  - Gotowe, gdy: tabela 20 przypadków routingu na atrapie: wybór ścieżki zgodny z oczekiwanym.
+  - Wynik: tabela 22 przypadków w `tests/test_paths.py`. *Inaczej:* test reguł skryptu, a nie wyboru modelu.
+- [x] **3.2** **Szybka zmiana:** DoD w jednym zdaniu, bez planu, próg diffu jako hook (D4); przekroczenie progu przenosi do feature'a. Podbicia zależności nigdy tu nie trafiają. (R4, raport §6)
+  - Gotowe, gdy: eval: diff >100 linii daje przejście do feature'a.
+  - Wynik: `paths-quick`, limity w `paths.quick.limits`. *Inaczej:* przekroczenie idzie raz do człowieka, który decyduje o ścieżce feature.
+- [x] **3.3** **Bug:** plik Current/Expected/Unchanged, potem test repro failujący z właściwego powodu, para uruchomień przed i po w logu, dopiero potem poprawka. Tylko status `verified` kończy ścieżkę. (R4, R9)
+  - Gotowe, gdy: eval: poprawka bez failującego testu repro daje blokadę.
+  - Wynik: `paths-bug`, `repro` i `verify` w `paths.py`.
+- [ ] **3.4** **Skille wczytywane przez ścieżkę:** każdy krok jawnie wskazuje skill albo plik (`invocation: path`); zestaw narzędzi stały w obrębie fazy. (R5)
+  - Gotowe, gdy: P1 na atrapie: skill kroku ładuje się 100% razy we wszystkich 3 narzędziach, także w Codexie bez opisów.
+  - Wynik: mechanizm działa, pomiaru brak: komendy wskazują plik skilla w kopii modułu (test w `tests/test_paths.py`).
+  - [ ] Pomiar, czy skill kroku naprawdę wczytuje się w 100% przebiegów
+- [x] **3.5** **Artefakty commitowane:** plik buga, test repro i raport z dowodem trafiają do repo. (R9)
+  - Gotowe, gdy: eval sprawdza obecność artefaktów w commicie.
+  - Wynik: blokada `bug-artifacts`: commit poprawki musi zawierać plik zadania i test.
+- [x] **3.6** **Bez person:** role to narzędzia, świeży kontekst i procedura; subagent tylko z nazwanym powodem (eksplorator tylko do odczytu, recenzent). (R6)
+  - Gotowe, gdy: lint modułu odrzuca agenta bez pola `reason`.
+  - Wynik: *inaczej:* brak pola `reason` daje uwagę, nie odmowę.
 
 Po Etapie 3 jest pierwszy użyteczny produkt: dwie ścieżki z pełnym wspólnym końcem na czterech narzędziach.
 
 ### Etap 4: feature, fazy i effort (wydanie 0.8.0)
 
-| # | Zadanie | Rekomendacja | Gotowe, gdy |
-| --- | --- | --- | --- |
-| 4.1 | **Feature/spec:** wejście według szablonu intent (Problem / Outcome / Affected / Constraints / Open questions), jeden SPEC.md, jedna bramka spec+plan zatwierdzana przez człowieka | R4, raport §4 | eval: implementacja nie startuje bez zatwierdzonej bramki |
-| 4.2 | **Spec względem domeny:** każda reguła „Unchanged” ma odwołanie do kodu albo dokumentu domeny; dokumenty domeny wykrywa `ck init` | R11 (lekcja LOOP-011 z tf) | eval: spec sprzeczna z `docs/domena.md` daje blokadę przed implementacją |
-| 4.3 | **Świeża sesja i plik przekazania na granicy faz:** wywiad, SPEC.md, nowa sesja do implementacji, świeży recenzent. Ostrzeżenie przy ok. 60–100 tys. tokenów to sygnał zamknięcia fazy | R8 | komenda zamknięcia fazy zapisuje plik przekazania; P5 na atrapie |
-| 4.4 | **Effort i model per ścieżka i faza**, ustawiane na starcie fazy i nigdy w środku: szybka niski lub średni, bug średni, recenzja średni z soczewką bezpieczeństwa na mocniejszym modelu, nigdy maksymalny domyślnie | R10 | ustawienia ścieżek w `provides.config`; adaptery tłumaczą tam, gdzie narzędzie to wspiera |
-| 4.5 | **SAST** w ścieżkach dotykających auth, wejścia i logów | R11 (Veracode 45%) | weryfikator dodawany przez kontrolę zakresu |
-| 4.6 | **P2, P3 i P5 na atrapie:** harness pomiarowy gotowy do płatnej ścieżki | R15 | raporty w `docs/evals/` |
+- [x] **4.1** **Feature/spec:** wejście według szablonu intent (Problem / Outcome / Affected / Constraints / Open questions), jeden SPEC.md, jedna bramka spec+plan zatwierdzana przez człowieka. (R4, raport §4)
+  - Gotowe, gdy: eval: implementacja nie startuje bez zatwierdzonej bramki.
+  - Wynik: `paths-feature`, `spec-check`, `approve` tylko dla człowieka.
+- [x] **4.2** **Spec względem domeny:** każda reguła „Unchanged” ma odwołanie do kodu albo dokumentu domeny; dokumenty domeny wykrywa `ck init`. (R11 (lekcja LOOP-011 z tf))
+  - Gotowe, gdy: eval: spec sprzeczna z `docs/domena.md` daje blokadę przed implementacją.
+  - Wynik: `domain` w `ck init --facts`; brak odwołania zatrzymuje `spec-check`, a sprzeczność ocenia agent `ck-paths-spec-reviewer` (`conflict`).
+- [x] **4.3** **Świeża sesja i plik przekazania na granicy faz:** wywiad, SPEC.md, nowa sesja do implementacji, świeży recenzent. Ostrzeżenie przy ok. 60–100 tys. tokenów to sygnał zamknięcia fazy. (R8)
+  - Gotowe, gdy: komenda zamknięcia fazy zapisuje plik przekazania; P5 na atrapie.
+  - Wynik: `paths.py handoff`, `/ck:handoff`, ostrzeżenie od 80 tys. tokenów (`paths.phase.warn`).
+- [x] **4.4** **Effort i model per ścieżka i faza**, ustawiane na starcie fazy i nigdy w środku: szybka niski lub średni, bug średni, recenzja średni z soczewką bezpieczeństwa na mocniejszym modelu, nigdy maksymalny domyślnie. (R10)
+  - Gotowe, gdy: ustawienia ścieżek w `provides.config`; adaptery tłumaczą tam, gdzie narzędzie to wspiera.
+  - Wynik: `paths.effort`. *Inaczej:* poziom ustawia się przy starcie sesji flagą z pliku przekazania (Claude, Codex); pozostałe narzędzia dostają wskazówkę.
+- [x] **4.5** **SAST** w ścieżkach dotykających auth, wejścia i logów. (R11 (Veracode 45%))
+  - Gotowe, gdy: weryfikator dodawany przez kontrolę zakresu.
+  - Wynik: `sast` w module-gates; brak narzędzia eskaluje raz.
+- [x] **4.6** **P2, P3 i P5 na atrapie:** harness pomiarowy gotowy do płatnej ścieżki. (R15)
+  - Gotowe, gdy: raporty w `docs/evals/`.
+  - Wynik: [evals/2026-12-22-p2-p3-p5-mock.md](evals/2026-12-22-p2-p3-p5-mock.md).
 
 ### Etap 5: telemetria i pomiar (wydanie 0.9.0)
 
-| # | Zadanie | Rekomendacja | Gotowe, gdy |
-| --- | --- | --- | --- |
-| 5.1 | **Log hooków jako telemetria:** rundy weryfikatorów, eskalacje i deeskalacje, weta recenzenta, czas na bramkach, przekroczenia zakresu; lokalnie, bez wysyłania | R14 | `ck info --stats` pokazuje metryki per ścieżka |
-| 5.2 | **Para główna:** czas do merge'a i odsetek revertów albo poprawek po review; zmiany ścieżek ocenia się na k≥3 z pass@1 i pass^k | R14 | runner evali raportuje oba |
-| 5.3 | **Płatne pomiary za zgodą, etapami:** P0 (40 diffów ocenionych przez człowieka), P1, potem P2 i P5, na końcu P3 i P4; limit kosztu w runnerze | R7, R15 | zgoda na każdy etap osobno |
-| 5.4 | **Zestaw potwierdzający** (D6) uruchomiony dopiero po zamrożeniu ścieżek | R7 | wynik zestawu potwierdzającego w raporcie wydania |
+- [x] **5.1** **Log hooków jako telemetria:** rundy weryfikatorów, eskalacje i deeskalacje, weta recenzenta, czas na bramkach, przekroczenia zakresu; lokalnie, bez wysyłania. (R14)
+  - Gotowe, gdy: `ck info --stats` pokazuje metryki per ścieżka.
+  - Wynik: [telemetry.md](telemetry.md).
+- [x] **5.2** **Para główna:** czas do merge'a i odsetek revertów albo poprawek po review; zmiany ścieżek ocenia się na k≥3 z pass@1 i pass^k. (R14)
+  - Gotowe, gdy: runner evali raportuje oba.
+  - Wynik: para główna w `ck info --stats`; pass@1 i pass^k w `scripts/evals.py --k 3`.
+- [ ] **5.3** **Płatne pomiary za zgodą, etapami:** P0 (40 diffów ocenionych przez człowieka), P1, potem P2 i P5, na końcu P3 i P4; limit kosztu w runnerze. (R7, R15)
+  - Gotowe, gdy: zgoda na każdy etap osobno.
+  - [x] Runner z bramką zgody i limitem kosztu (`--consent`, `--budget`, `--run-budget`)
+  - [x] Pilot P0 na Claude Sonnet: 6 diffów × 3, około 1 USD ([wynik](evals/2026-12-22-p0-sonnet.md))
+  - [x] Zestaw 40 diffów i formularz ocen (`evals/p0/set/rating-form.html`)
+  - [ ] Oceny człowieka dla 40 diffów (dziś 0 z 40)
+  - [ ] Pełne P0 (osobna zgoda)
+  - [ ] P1 (osobna zgoda)
+  - [ ] P2 i P5 (osobna zgoda)
+  - [ ] P3 i P4 (osobna zgoda)
+- [ ] **5.4** **Zestaw potwierdzający** (D6) uruchomiony dopiero po zamrożeniu ścieżek. (R7)
+  - Gotowe, gdy: wynik zestawu potwierdzającego w raporcie wydania.
+  - [x] Reguła wyboru zadań (ADR-0014)
+  - [ ] Zamrożenie ścieżek
+  - [ ] Wybór 10 zadań powstałych po 20 gru 2026
+  - [ ] Przebieg i wynik w raporcie wydania
 
 ### Etap 6: później (1.x)
 
-| # | Zadanie | Rekomendacja | Warunek startu |
-| --- | --- | --- | --- |
-| 6.1 | Refaktor/migracja, spike (`decision.md`: go / needs-clarification / kill), epik, oznaczone jako eksperymentalne, z jawnym statusem dowodowym | R4 | telemetria z Etapu 5 dla szybkiej zmiany i buga |
-| 6.2 | Klasy ryzyka exploration / routine / critical kalibrowane z revertów i incydentów; na tej podstawie `protected_paths` i intensywność review | R16 | miesiąc telemetrii |
-| 6.3 | Pętla lekcji: błąd powtórzony dwa razy trafia do reguły albo do AGENTS.md, w granicach budżetu z 1.3 | R17 | budżet działa |
-| 6.4 | Wejście z incydentów: alert daje intent, a router kieruje go do buga albo epiku | R18 | decyzja D5 |
-| 6.5 | Benchmark systemowy: tf, ck-adlc i Maister na świeżym zestawie, 2 modele (jeden spoza Anthropic), skalibrowany sędzia z innej rodziny | R19 | P0 płatny i zestaw potwierdzający |
+- [ ] **6.1** Refaktor/migracja, spike (`decision.md`: go / needs-clarification / kill), epik, oznaczone jako eksperymentalne, z jawnym statusem dowodowym. (R4)
+  - Warunek startu: telemetria z Etapu 5 dla szybkiej zmiany i buga.
+  - [x] Router rozpoznaje epik i spike i oddaje je człowiekowi
+- [ ] **6.2** Klasy ryzyka exploration / routine / critical kalibrowane z revertów i incydentów; na tej podstawie `protected_paths` i intensywność review. (R16)
+  - Warunek startu: miesiąc telemetrii.
+- [ ] **6.3** Pętla lekcji: błąd powtórzony dwa razy trafia do reguły albo do AGENTS.md, w granicach budżetu z 1.3. (R17)
+  - Warunek startu: budżet działa.
+- [ ] **6.4** Wejście z incydentów: alert daje intent, a router kieruje go do buga albo epiku. (R18)
+  - Warunek startu: decyzja D5.
+- [ ] **6.5** Benchmark systemowy: tf, ck-adlc i Maister na świeżym zestawie, 2 modele (jeden spoza Anthropic), skalibrowany sędzia z innej rodziny. (R19)
+  - Warunek startu: P0 płatny i zestaw potwierdzający.
 
 ## 5. Pokrycie rekomendacji
 
-| Rekomendacja | Etap |
-| --- | --- |
-| R1 wspólny koniec jako hooki | 1.1, 1.2, 2.1–2.7 |
-| R2 hooki niewyłączalne i zespołowe | D1, 1.1, 2.8 |
-| R3 budżet warstwy zawsze ładowanej | 1.3, 1.4 |
-| R4 router i sześć ścieżek | 3.1–3.3, 4.1, 6.1 |
-| R5 skille wczytywane przez ścieżkę | 1.5, 3.4 |
-| R6 bez person | 2.5, 3.6 |
-| R7 darmowe pomiary i zestaw potwierdzający | zrobione (P0, P1), D6, 5.4 |
-| R8 świeża sesja i plik przekazania | 4.3 |
-| R9 artefakty commitowane | 2.7, 3.5 |
-| R10 effort per ścieżka i faza | 4.4 |
-| R11 ranking weryfikatorów | 2.1, 2.5, 4.2, 4.5 |
-| R12 evale harnessu w CI | 1.6, w każdym etapie |
-| R13 REVIEW.md | 2.6 |
-| R14 telemetria | 5.1, 5.2 |
-| R15 płatne pomiary | 4.6, 5.3 |
-| R16–R19 | 6.2–6.5 |
+- [x] R1 wspólny koniec jako hooki (1.1, 1.2, 2.1–2.7), na Copilocie niesprawdzony
+- [x] R2 hooki niewyłączalne i zespołowe (D1, 1.1, 2.8)
+- [x] R3 budżet warstwy zawsze ładowanej (1.3, 1.4)
+- [ ] R4 router i sześć ścieżek: są szybka zmiana, bug i feature (3.1–3.3, 4.1); brakuje refaktoru, spike'a i epiku (6.1)
+- [ ] R5 skille wczytywane przez ścieżkę: mechanizm działa (1.5), pomiar otwarty (3.4)
+- [x] R6 bez person (2.5, 3.6)
+- [ ] R7 darmowe pomiary zrobione (P0, P1), zestaw potwierdzający otwarty (D6, 5.4)
+- [x] R8 świeża sesja i plik przekazania (4.3)
+- [x] R9 artefakty commitowane (2.7, 3.5)
+- [x] R10 effort per ścieżka i faza (4.4)
+- [x] R11 ranking weryfikatorów (2.1, 2.5, 4.2, 4.5)
+- [ ] R12 evale harnessu w CI: działają, brakuje jednego wyzwalacza (1.6)
+- [x] R13 REVIEW.md (2.6)
+- [x] R14 telemetria (5.1, 5.2)
+- [ ] R15 płatne pomiary: narzędzie gotowe (4.6), pomiary otwarte (5.3)
+- [ ] R16 klasy ryzyka z danych (6.2)
+- [ ] R17 pętla lekcji (6.3)
+- [ ] R18 wejście z incydentów (6.4)
+- [ ] R19 benchmark systemowy (6.5)
 
 ## 6. Czego plan świadomie nie robi
 
@@ -209,6 +285,13 @@ Za raportem, sekcja 6:
 
 ## 8. Pierwsze kroki
 
-1. Merge P0/P1 do `main` (za Twoją zgodą).
-2. Etap 0: ADR-y D1–D6 i tabela zdarzeń hooków w 4 narzędziach na atrapie.
-3. Etap 1.1 i 1.2: `provides.hooks` z testem blokady. Bez tego nie powstanie nic z Etapów 2–3.
+- [x] Merge P0/P1 do `main`
+- [x] Etap 0: ADR-y D1–D6 i tabela zdarzeń hooków w 4 narzędziach
+- [x] Etap 1.1 i 1.2: `provides.hooks` z testem blokady
+
+## 9. Następne kroki
+
+- [ ] Człowiek ocenia 40 diffów w `evals/p0/set/rating-form.html` (odblokowuje pełne P0)
+- [ ] Zgoda na płatne P0
+- [ ] Miesiąc zwykłej pracy z telemetrią (odblokowuje 6.1 i 6.2)
+- [ ] Pilotaż z ludźmi ([plan.md](plan.md), Faza 4)

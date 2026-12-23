@@ -17,7 +17,7 @@ team, and the tools it works with (Claude Code, Codex, Gemini CLI, Copilot) are 
    stored: nothing applies it yet.
 3. **Polish stays only where it is data**: patterns that detect Polish text (injection, secret names, domain documents),
    test data, quoted model answers in old measurements, and what an older `ck` wrote (block markers, changelog headings).
-   Temporary working plans may be in Polish and are removed when the work is done.
+   The four plans in `docs/` stay in Polish as progress checklists (decision of 23 Dec 2026).
 4. **A test guards the rule**: `tests/test_language.py` with a list of exceptions and a reason for each.
 
 ## Consequences

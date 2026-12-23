@@ -26,8 +26,8 @@ This block is added and updated by `ck` (ck-adlc). Do not edit it by hand: `ck u
 The ck-adlc harness is developed with ck-adlc (dogfooding): every task goes through `/ck:work` (quick change, bug,
 feature); telemetry in `ck info --stats`.
 
-- Language: English for everything in the repo (code, messages, file names, docs, commits). Only temporary working
-  plans may be in Polish; they are removed when the work is done. `tests/test_language.py` checks this.
+- Language: English for everything in the repo (code, messages, file names, docs, commits). Only the plans
+  listed in `tests/test_language.py`, which checks this, are in Polish; tick their checklists when an item is done.
 - Stack: Python 3.10+, standard library only; Linux, macOS and Windows (paths, encoding, shell).
 - Verifiers (`module-gates`): `python scripts/verify.py quick` at the end of a turn, `python scripts/verify.py test`
   on a new commit, `python scripts/verify.py lint` (syntax). A single test module:
