@@ -887,9 +887,10 @@ class ResumeTest(ChatBase):
     def clone(self, *options):
         source = self.root
         self.root = self.base / ("clone" + "".join(o.strip("-").replace("=", "") for o in options))
-        subprocess.run(["git", "clone", "-q", "-b", "feature", *options, source.as_uri(), str(self.root)], check=True,
-                       capture_output=True)
-        for key, value in (("user.email", "b@example.com"), ("user.name", "Second"), ("core.autocrlf", "false")):
+        # autocrlf off before the checkout: on Windows files with CRLF would otherwise look changed afterwards
+        subprocess.run(["git", "clone", "-q", "-c", "core.autocrlf=false", "-b", "feature", *options, source.as_uri(),
+                        str(self.root)], check=True, capture_output=True)
+        for key, value in (("user.email", "b@example.com"), ("user.name", "Second")):
             git(self.root, "config", key, value)
         self.install()
 
