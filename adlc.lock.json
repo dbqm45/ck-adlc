@@ -3,8 +3,8 @@
   "modules": {
     "module-gates": {
       "source": "./modules/module-gates",
-      "version": "0.5.0",
-      "sha256": "79a065418ae2bcbe648ba042a8e1506fede76c985af47ab8f7b3758cb0738ce9"
+      "version": "0.6.0",
+      "sha256": "b3df0af6c2a28ee0e693f4f972f5bde74366f4f08fcd7a018e238e80b3ef3591"
     },
     "module-paths": {
       "source": "./modules/module-paths",

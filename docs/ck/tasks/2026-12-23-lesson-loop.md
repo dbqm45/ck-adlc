@@ -1,7 +1,7 @@
 # Feature: Lesson loop
 
 Path: feature
-Status: approved
+Status: done
 Start: 2026-12-23T11:53:24+00:00
 
 ## Intent
