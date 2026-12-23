@@ -3,6 +3,7 @@ in the settings of four tools. The test module is in the repo and is added by pa
 
 import json
 import os
+import shutil
 import subprocess
 import sys
 import unittest
@@ -165,6 +166,27 @@ class HookLifecycleTest(TempDirMixin, unittest.TestCase):
         self.ok("module", "remove", "module-gate")
         stop = json.loads(p.read_text("utf-8"))["hooks"]["Stop"]
         self.assertEqual([h["hooks"][0]["command"] for h in stop], ["my-script"])
+
+    def test_missing_installation_blocks_the_end_of_turn(self):
+        self.ok("install", "--yes", "--shared", "--adapter", "claude")
+        self.ok("module", "add", "./module-gate")
+        gone = self.base / "gone"
+        shutil.move(self.root / ".ck-adlc", gone)
+        reply = self.stop()
+        self.assertIsNotNone(reply, "turn ended without gates")
+        self.assertIn("module-gate", reply["reason"])
+        self.assertIn("ck install", reply["reason"])
+        self.assertIsNone(self.stop(active=True))                 # a repeated attempt passes: no loop
+        shutil.move(gone, self.root / ".ck-adlc")
+        self.assertIsNone(self.stop())
+        self.ok("config", "set", "modules.required", '["module-gate", "module-new"]', "--project")
+        self.assertIn("module-new", self.stop()["reason"])        # required, e.g. after git pull, not installed yet
+
+    def test_no_modules_and_no_installation_passes(self):
+        self.assertIsNone(self.stop())
+        self.ok("install", "--yes", "--shared", "--adapter", "claude")
+        shutil.rmtree(self.root / ".ck-adlc")
+        self.assertIsNone(self.stop())
 
     def test_green_passes_and_gets_neutral_input(self):
         self.installed()

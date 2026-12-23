@@ -275,7 +275,31 @@ def _is_abs(p: str) -> bool:
 CMD_SWITCH = re.compile(r"^/[A-Za-z?]$")      # cmd.exe switches (del /s /q), not paths
 
 
+# Removing (or moving away) a whole folder also removes the harness file in it.
+HARNESS_IN = {".claude": "settings.json", ".codex": "hooks.json", ".gemini": "settings.json",
+              ".github": "hooks/ck.json"}
+HARNESS_PART = re.compile(r"(?:^|[/\\])(?:\.ck-adlc|\.claude|\.codex|\.gemini|\.github|\.husky|adlc\.(?:config|lock)\.json)"
+                          r"(?:[/\\]|$)", re.I)
+REMOVERS = ("rm", "rmdir", "find", "mv", "remove-item", "ri", "del", "erase", "rd", "move-item", "mi", "move")
+
+
+def _removed(name: str, args: list[str]) -> list[str]:
+    """Harness files that disappear with the removed or moved paths of a command."""
+    if name not in REMOVERS or (name == "find" and not any(a in ("-delete", "-exec", "-execdir") for a in args)):
+        return []
+    paths = [a for a in args if not a.startswith("-") and HARNESS_PART.search(a)]
+    if name in ("mv", "move-item", "mi", "move") and paths and paths[-1] == args[-1]:
+        paths.pop()                      # the destination is checked as a write
+    out = []
+    for p in paths:
+        bare = p.rstrip("/\\")
+        inside = HARNESS_IN.get(re.split(r"[/\\]", bare)[-1].lower())
+        out.append(f"{bare}/{inside}" if inside else bare)
+    return out
+
+
 def _segment_targets(name: str, args: list[str], found: list[str]) -> None:
+    found += _removed(name, args)
     if name in ("remove-item", "ri", "del", "erase", "rd", "new-item", "ni", "clear-content", "clc"):
         found += [a for a in args if not a.startswith("-") and not CMD_SWITCH.match(a)]
     elif name in ("copy-item", "cpi", "copy", "move-item", "mi", "move", "robocopy", "xcopy"):
@@ -392,9 +416,9 @@ def secret_path(raw: str) -> bool:
     return not SAFE_ENV.search(name) and bool(SECRET_NAMES.fullmatch(name) or SECRET_DIRS.search(norm))
 # Security and harness configuration in the repo: changed only with the human's consent.
 GUARDRAILS = re.compile(
-    r"^(\.git/|\.ck-adlc/|adlc\.config\.json$|adlc\.lock\.json$|\.claude/settings(\.local)?\.json$|\.claude/hooks/|"
-    r"\.codex/(hooks\.json|config\.toml|rules/)|\.gemini/settings\.json$|\.github/hooks/|\.github/copilot/settings\.json$|"
-    r"\.husky/|lefthook(-local)?\.ya?ml$|\.pre-commit-config\.yaml$|\.github/CODEOWNERS$|CODEOWNERS$)", re.I)
+    r"^(\.git/|\.ck-adlc(/|$)|adlc\.config\.json$|adlc\.lock\.json$|\.claude/settings(\.local)?\.json$|\.claude/hooks(/|$)|"
+    r"\.codex/(hooks\.json|config\.toml|rules(/|$))|\.gemini/settings\.json$|\.github/hooks(/|$)|\.github/copilot/settings\.json$|"
+    r"\.husky(/|$)|lefthook(-local)?\.ya?ml$|\.pre-commit-config\.yaml$|\.github/CODEOWNERS$|CODEOWNERS$)", re.I)
 # Tool settings files in the home directory (hooks, permissions).
 HOME_GUARDRAILS = (".claude/settings.json", ".claude/settings.local.json", ".codex/config.toml", ".codex/hooks.json",
                    ".gemini/settings.json", ".copilot/config.json", ".gitconfig", ".ck-adlc/")

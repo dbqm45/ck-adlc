@@ -211,6 +211,17 @@ class GuardTest(TempDirMixin, unittest.TestCase):
             with self.subTest(cmd=cmd):
                 self.assertDecision(self.bash(cmd), "deny")
 
+    def test_removing_whole_harness_folder_asks(self):
+        for cmd in ("rm -rf .ck-adlc", "rm -r ./.ck-adlc/", "mv .ck-adlc old", "rm -rf .claude", "cd . && rm -rf .ck-adlc",
+                    "rm -rf .codex .gemini", "mv .claude/settings.local.json x.json", "mv adlc.config.json a.json",
+                    "find .ck-adlc -delete", "Remove-Item -Recurse .ck-adlc", f"mv {self.root}/.ck-adlc old"):
+            with self.subTest(cmd=cmd):
+                self.assertDecision(self.bash(cmd), "ask")
+        for cmd in ("ls .ck-adlc", "rm -rf ck-adlc", "rm -rf .ck-adlc-old", "mv a.txt b.txt", "cat .claude/notes.md",
+                    "mkdir -p .claude", "rm .claude/agents/x.md"):
+            with self.subTest(cmd=cmd):
+                self.assertDecision(self.bash(cmd), "allow")
+
     def test_everyday_commands_pass(self):
         for cmd in ("npm test", "git status", "git log --grep vite", "ls -la", "pytest -q", "git commit -m 'fix env'",
                     "cat README.md", "cat .env.example", "echo x > build.log", "rm -rf node_modules",

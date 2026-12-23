@@ -120,6 +120,8 @@ A module can enforce a step instead of reminding about it ([ADR-0011](adr/0011-m
   checks their sums from the installation manifest and translates the answer into the tool's format.
 - Round limit: after `hooks.maxAttempts` blocks in a row (2 by default) the next block orders the model to end the turn with a report,
   and the following end of turn passes. Codex and Gemini have no limit of their own.
+- The end of a turn is also blocked when the settings name modules but the checkout has no installation (a deleted
+  `.ck-adlc`, a fresh clone) or lacks a module from `modules.required`; the reason says how to restore it (`ck install`).
 - A script error, an exceeded time limit and a script changed after installation block. On another attempt to end the turn an error
   lets it through, so that a broken hook does not loop the session.
 - Codex runs changed project hooks only after consent (`/hooks`); `ck module add` and `ck info` say so.

@@ -10,6 +10,8 @@ English everywhere: messages, commands, skills, docs and file names (ADR-0016).
 - **evals:** files and keys renamed: `evals/p0/set`, `human-ratings.json`, `ratings` (was `oceny`), judge answers with `rating` and `reason`, `scripts/p0_set.py`.
 ### Fixed
 - **gates:** (`module-gates` 0.5.0) patterns that start with a dot (`.github/workflows/**` in `gates.scope.protectedPaths` and other path settings) now match; the leading dot was dropped, so such paths were not protected.
+- **core:** `ck guard` asks the human before the whole `.ck-adlc` folder or a tool settings folder (`.claude`, `.codex`, `.gemini`, `.github`) is deleted or moved away; before, only paths inside them were covered.
+- **core:** the end of a turn is blocked when the project settings name modules but the checkout has no installation (a deleted `.ck-adlc`, a fresh clone) or lacks a required module; before, the turn ended without gates and without a message.
 - **paths:** references in Unchanged to files in folders that start with a dot (`.github/…`) are found.
 - **release:** `scripts/release.py` ignores ck task files when it checks for a clean tree; other uncommitted changes still stop the release.
 ### Changed

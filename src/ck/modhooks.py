@@ -172,12 +172,34 @@ def max_attempts(root: Path) -> int:
 # ---------------------------------------------------------------- running
 
 
-def entries(root: Path, event: str) -> list[dict]:
+def _manifest(root: Path) -> dict | None:
     try:
         data = json.loads((root / MANIFEST).read_text(encoding="utf-8"))
     except (OSError, ValueError):
+        return None
+    return data if isinstance(data, dict) else None
+
+
+def not_installed(root: Path) -> list[str]:
+    """Modules the settings name but this checkout does not have: all of them when the installation is missing
+    (a deleted `.ck-adlc`, a fresh clone), otherwise only the required ones (e.g. added by a `git pull`)."""
+    from ck import config
+
+    data = _manifest(root)
+    try:
+        resolved = config.load(root)
+        names = list(resolved.value("modules.required") or [])
+        if data is None:
+            names += resolved.value("modules.enabled") or []
+    except Exception:            # noqa: BLE001 - damaged settings: ck info reports them
         return []
-    hooks = data.get("hooks") if isinstance(data, dict) else None
+    have = (data or {}).get("modules") or {}
+    return sorted({n for n in names if isinstance(n, str) and n not in have})
+
+
+def entries(root: Path, event: str) -> list[dict]:
+    data = _manifest(root) or {}
+    hooks = data.get("hooks")
     return [h for h in hooks or [] if isinstance(h, dict) and h.get("event") == event]
 
 
@@ -253,6 +275,12 @@ def run_all(root: Path, event: str, payload: dict, trace: list | None = None) ->
     """The first block or None. `trace` gets an entry for every script run (module, time, result, kind,
     labels) for the log."""
     found = entries(root, event)
+    lacking = not_installed(root) if event == "stop" else []
+    if lacking:
+        return {"block": True, "error": True, "kind": "not-installed", "module": lacking[0], "reason":
+                f"modules from the project settings are not installed here: {', '.join(lacking)}, so their gates did "
+                "not run. Do not change the settings; ask the human to restore them: ck install (a new module: "
+                "ck update)"}
     if found:
         payload["_settings"] = module_settings(root)
         if event == "stop":
