@@ -33,5 +33,8 @@ or a person who only talks to the model in `/ck`, does not need gates.
 - The core stays small, but it has to get a hook extension point (ADR-0011). Without it the module cannot enforce anything.
 - A private installation without an org policy has no mandatory gates. `ck info` then shows that the shared finish
   is off, and `ck install` proposes enabling the module.
+- 23 Dec 2026: the gates stay a module (the owner asked whether they belong in the core). A place in the core would not
+  protect them better, since whoever can remove a module can also uninstall the core. What protects them: `modules.required`,
+  `ck hook`, which blocks the end of a turn without the installation, and a CI check (`ck info --require-modules`).
 - The strength of the gates depends on the tool: in Codex, project hooks require human consent (`/hooks`), Claude has its own
   limit of blocks (docs/adapters.md, "End-of-turn hooks").

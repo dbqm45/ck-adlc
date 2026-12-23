@@ -8,6 +8,16 @@ Stage 2). The gates are module hooks ([ADR-0011](../../docs/adr/0011-module-hook
 ck module add github:dbqm45/ck-adlc/modules/module-gates@v0.6.0
 ```
 
+Make the module required, so that it cannot be removed with one command, and check it in CI, where nobody can turn it
+off locally:
+
+```bash
+ck config set modules.required '["module-gates"]' --project
+ck info --offline --require-modules module-gates      # a CI step
+```
+
+The settings and the lock are in git: removing the requirement is visible in review (`CODEOWNERS` for `adlc.config.json`).
+
 ## Verifiers at the end of the turn
 
 When the model ends a turn, the `stop` hook runs the project's verifiers: by default `lint`, `typecheck` and `test`.

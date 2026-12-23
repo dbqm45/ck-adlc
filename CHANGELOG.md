@@ -8,6 +8,8 @@ English everywhere: messages, commands, skills, docs and file names (ADR-0016).
 - **core, modules:** the whole harness is in English: `ck` messages, commands, skills, agents, the `AGENTS.md` block and the default `language` (`en`, was `pl`). A project that wants answers in Polish sets `ck config set language pl`. Run `ck update` to replace the installed texts.
 - **paths:** (`module-paths` 0.4.0) the default task folder is `docs/ck/tasks` (was `docs/ck/zadania`) and the headings of task and spec files are in English. Finish features in progress before the update: a spec with Polish headings does not pass `spec-check` and its approval is no longer valid. To keep the old folder: `ck config set paths.dir docs/ck/zadania`.
 - **evals:** files and keys renamed: `evals/p0/set`, `human-ratings.json`, `ratings` (was `oceny`), judge answers with `rating` and `reason`, `scripts/p0_set.py`.
+### Added
+- **core:** `ck info --require-modules NAME[,NAME]` for CI: fails when the project does not require the module, the lock has no pin or the source content differs from the pin. `ck install` says when the gates are off, `ck info` when `module-gates` is installed but not required.
 ### Fixed
 - **gates:** (`module-gates` 0.5.0) patterns that start with a dot (`.github/workflows/**` in `gates.scope.protectedPaths` and other path settings) now match; the leading dot was dropped, so such paths were not protected.
 - **core:** `ck guard` asks the human before the whole `.ck-adlc` folder or a tool settings folder (`.claude`, `.codex`, `.gemini`, `.github`) is deleted or moved away; before, only paths inside them were covered.

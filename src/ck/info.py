@@ -161,6 +161,9 @@ def diagnose(root: Path | None, sysinfo: system.SystemInfo | None = None) -> dic
         warnings.append(f"shared finish is off: no {GATES} (verifiers, scope check, merge by the "
                         f"human); add it: ck module add {GATES_SOURCE}@v{__version__}")
     elif resolved is not None:
+        if manifest.get("mode") == "shared" and GATES not in (resolved.value("modules.required") or []):
+            warnings.append(f"{GATES} is not required, so anyone can remove it; ck config set modules.required "
+                            f"'[\"{GATES}\"]' --project")
         from ck import facts
 
         own = resolved.entries.get("gates.verify.commands")

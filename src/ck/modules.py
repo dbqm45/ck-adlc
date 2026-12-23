@@ -859,6 +859,32 @@ def load(root: Path, name: str, pin: dict, fetch: bool = True) -> Module:
     return mod
 
 
+def verify_required(root: Path, names: list[str]) -> list[str]:
+    """Check for CI (`ck info --require-modules`): the project itself requires the modules, each has a pin in the lock and
+    the source still has exactly the pinned content. Reads the source, not the local copies."""
+    try:
+        project, lock = read_json(root / config.PROJECT_FILE, {}) or {}, read_json(root / "adlc.lock.json", {}) or {}
+    except JsonError as e:
+        return [f"modules: {e}"]
+    required, pins = config.get_path(project, "modules.required"), lock.get("modules") or {}
+    out = []
+    for n in names:
+        if n not in (required if isinstance(required, list) else []):
+            out.append(f"{n} is not in modules.required of {config.PROJECT_FILE}")
+        pin = pins.get(n)
+        if not isinstance(pin, dict):
+            out.append(f"{n} has no pin in adlc.lock.json")
+            continue
+        try:
+            src = source_of_pin(pin, root)
+            files = fetch_remote(src.remote, pin.get("commit"))[1] if src.remote else read_dir(src.path)
+            if digest(files) != pin.get("sha256"):
+                out.append(f"{n}: the content in {pin.get('source')} differs from the pin in adlc.lock.json")
+        except (ModuleError, OSError) as e:
+            out.append(f"{n}: {e}")
+    return out
+
+
 class _suppress:
     def __enter__(self):
         return self

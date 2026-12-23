@@ -4,7 +4,7 @@
     "module-gates": {
       "source": "./modules/module-gates",
       "version": "0.5.0",
-      "sha256": "21bbec5d9ddc8140c8622e515b1e8f1c2530326b877f7c8983d9a5f505471c13"
+      "sha256": "79a065418ae2bcbe648ba042a8e1506fede76c985af47ab8f7b3758cb0738ce9"
     },
     "module-paths": {
       "source": "./modules/module-paths",

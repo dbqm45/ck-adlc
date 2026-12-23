@@ -27,6 +27,18 @@ jobs:
           PYTHONIOENCODING: utf-8
         run: python -m unittest discover -s tests -v
 
+  required-modules:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - name: gates are required and match the lock
+        env:
+          PYTHONPATH: src
+        run: python -m ck info --offline --require-modules module-gates
+
   install-script:
     name: install script (${{ matrix.os }})
     strategy:

@@ -182,6 +182,26 @@ class HookLifecycleTest(TempDirMixin, unittest.TestCase):
         self.ok("config", "set", "modules.required", '["module-gate", "module-new"]', "--project")
         self.assertIn("module-new", self.stop()["reason"])        # required, e.g. after git pull, not installed yet
 
+    def test_required_modules_check_for_ci(self):
+        self.ok("install", "--yes", "--shared", "--adapter", "claude")
+        self.ok("module", "add", "./module-gate")
+        check = ("info", "--offline", "--require-modules", "module-gate")
+        self.assertIn("not in modules.required", self.ck(self.root, *check).stdout)
+        self.ok("config", "set", "modules.required", '["module-gate"]', "--project")
+        self.ok(*check)
+        git(self.root, "add", "-A")
+        git(self.root, "commit", "-qm", "harness")
+        clone = self.base / "clone"                               # CI: a checkout without an installation
+        git(self.base, "clone", "-q", str(self.root), str(clone))
+        self.assertEqual(self.ck(clone, *check).returncode, 0)
+        script = clone / "module-gate/hooks/stop.py"
+        script.write_text(script.read_text("utf-8") + "# changed\n", encoding="utf-8")
+        r = self.ck(clone, *check)
+        self.assertEqual(r.returncode, 1)
+        self.assertIn("differs from the pin", r.stdout)
+        (clone / "adlc.lock.json").write_text('{"lockVersion": 1, "modules": {}}', encoding="utf-8")
+        self.assertIn("no pin", self.ck(clone, *check).stdout)
+
     def test_no_modules_and_no_installation_passes(self):
         self.assertIsNone(self.stop())
         self.ok("install", "--yes", "--shared", "--adapter", "claude")

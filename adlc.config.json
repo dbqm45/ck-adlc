@@ -4,7 +4,9 @@
       "module-gates",
       "module-paths"
     ],
-    "required": []
+    "required": [
+      "module-gates"
+    ]
   },
   "locked": [],
   "adapters": [

@@ -136,6 +136,9 @@ def cmd_install(args: argparse.Namespace, input_fn=input, interactive: bool | No
     if result.backup:
         out.say(f"Backup: {result.backup.relative_to(root).as_posix()}")
     out.say("✓ Installed." if not old else "✓ Installation refreshed.")
+    if info.GATES not in (lifecycle.read_manifest(root) or {}).get("modules", {}):
+        out.say(f"Gates are off (verifiers, scope check, merge by the human). To add them: ck module add "
+                f"{info.GATES_SOURCE}@v{__version__}")
     pending = repo.uncommitted(root, result.plan.commit) if mode == "shared" else []
     if mode == "shared" and pending:
         out.say(f"Shared mode: add {', '.join(pending)} to a commit (ck does not commit by itself).")
@@ -293,6 +296,10 @@ def cmd_info(args: argparse.Namespace) -> int:
         data["orgVerified"] = not check.problems
     elif args.require_org:
         data["problems"].append("--require-org: this is not a git repository")
+    if args.require_modules:
+        names = [n.strip() for n in args.require_modules.split(",") if n.strip()]
+        data["problems"] += (modules.verify_required(root, names) if root is not None and names
+                             else ["--require-modules: needs a git repository and module names"])
     if args.json:
         print(json.dumps(data, ensure_ascii=False, indent=2))
     else:
@@ -705,6 +712,8 @@ def build_parser() -> argparse.ArgumentParser:
                    help="(CI, network) checks the organization policy pin against its repo")
     s.add_argument("--require-org", metavar="github:OWNER/REPO/FILE[@VERSION]",
                    help="(organization CI, network) the project must inherit this policy; includes --verify-org")
+    s.add_argument("--require-modules", metavar="NAME[,NAME]",
+                   help="(CI) the project must require these modules, and their content must match the lock")
     s.add_argument("--stats", action="store_true",
                    help="metrics from the local hook log per task path (rounds, escalations, gates, "
                         "time to merge, reverts and fixes)")
