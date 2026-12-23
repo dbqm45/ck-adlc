@@ -137,7 +137,10 @@ adds the same hooks to the settings of the person ([ADR-0020](adr/0020-hooks-in-
 - **Commands that are not read:** a git or shell alias, a script file, a `ck` or a folder in a variable (`X=ck;
   $X hooks off`), a name or a command that another command prints (`$(echo ck) update`, `eval "$(printf …)"`,
   `bash <(echo …)`, `echo … | bash | bash`) or that brace expansion makes, a text for `source /dev/stdin`, code for an
-  interpreter in `<<<`, a branch name from `xargs`, or a link made after `cd ~`. A folder in a variable means every repo, but
+  interpreter in `<<<`, a branch name from `xargs`, a link made after `cd ~`, a script for
+  `bash /dev/stdin` or `bash -c "$(cat <<EOF …)"`, a command after `env -S`, `eval --`, `flock`, `ionice`, `a[0]=1` or
+  `{fd}>x`. After a `cd` that may not run in `if`, a loop, `{ }` or a function, a write is checked in both folders; a `cd`
+  behind `false &&`, `|` or `&`, in `case`, or undone with `popd` counts as done. A folder in a variable means every repo, but
   the name of the command has to be visible. Bash syntax is read; in PowerShell and `cmd` a quote or an escape can be read
   differently.
 

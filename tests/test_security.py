@@ -612,6 +612,22 @@ class GuardTest(TempDirMixin, unittest.TestCase):
         gem["tool_input"]["file_path"] = "src/ok.txt"
         self.assertDecision(self.hook("paths", gem), "allow")
 
+    def test_cd_that_may_not_run_does_not_hide_a_write(self):
+        """The shell may stay in the repo, so the write is checked in both folders."""
+        for cd in ("if [ -d a ]; then cd a; fi", "if false; then :; else cd a; fi", "if cd a; then :; fi",
+                   "ls | while read x; do cd a; done", "for i in; do cd a; done", "until true; do cd a; done",
+                   "f() { cd a; }", "function f { cd a; }", "coproc cd a", "coproc { cd a; }",
+                   "if x; then cd a; fi; if y; then cd b; fi", "if x; then cd \"$(pwd)/a\"; fi"):
+            with self.subTest(cd=cd):
+                self.assertDecision(self.bash(f"{cd}; echo x > adlc.config.json"), "ask")
+                self.assertIn("a/n.txt" if "$(" not in cd else "n.txt",
+                              [t.replace("\\", "/") for t in guard.write_targets(f"{cd}; echo x > n.txt")])
+        many = "; ".join(f"if x; then cd d{i}; fi" for i in range(40))
+        self.assertDecision(self.bash(f"{many}; echo x > adlc.config.json"), "ask")
+        for cmd in ("cd a; echo x > adlc.config.json", "if [ -d a ]; then cd a; fi; echo x > n.txt"):
+            with self.subTest(cmd=cmd):
+                self.assertDecision(self.bash(cmd), "allow")
+
     def test_shell_writes_use_path_rules(self):
         self.assertDecision(self.bash("sed -i 's/a/b/' adlc.config.json"), "ask")
         self.assertDecision(self.bash("echo X=1 >> .env"), "deny")

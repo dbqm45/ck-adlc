@@ -467,7 +467,7 @@ def _segments(tokens: list[str]) -> list[list[str] | str]:
                 out += [c for c in part if c in "()"]
                 cur = []
         elif t == "{" and cur[:1] in (["function"], ["coproc"]):
-            out, cur = [*out, cur], []
+            out, cur = [*out, cur], ["{"]
         else:
             cur.append(t)
     return out
@@ -600,7 +600,7 @@ def commands(cmd: str) -> list[list[str]]:
 
 
 def _write_targets(cmd: str) -> list[str]:
-    found, bases = [], [None]            # the directory after `cd`/`pushd`, for each open bracket
+    found, bases = [], [[None]]          # the possible directories after `cd`/`pushd`, for each open bracket
     for kind, value in _walked(cmd, remote=False):
         if kind == "text":
             found += [m for r in INLINE_WRITES for m in r.findall(value)]
@@ -614,8 +614,11 @@ def _write_targets(cmd: str) -> list[str]:
     return [f.rstrip("\\") for f in found if f]
 
 
-def _words_targets(words: list[str], base: str | None, found: list[str]) -> str | None:
-    """Adds what one command writes to `found`; the directory for the next command."""
+MAY_RUN = ("if", "then", "elif", "else", "while", "until", "do", "{", "coproc")   # a `cd` after them may not run
+
+
+def _words_targets(words: list[str], bases: list[str | None], found: list[str]) -> list[str | None]:
+    """Adds what one command writes to `found`; the possible directories for the next command."""
     seg, redirects, i = [], [], 0
     while i < len(words):
         t = words[i]
@@ -639,16 +642,17 @@ def _words_targets(words: list[str], base: str | None, found: list[str]) -> str 
         if name in ("cd", "pushd", "chdir", "set-location", "sl"):
             dest = next((a for a in args if not a.startswith("-") or a == "-"), "~")
             if dest == "-" or "$(" in dest or "`" in dest:
-                return None
-            if re.match(r"^(~|\$\{?HOME\}?|\$env:|%)", dest, re.I) or _is_abs(dest):
-                return dest
-            return os.path.join(base, dest) if base else dest
+                after = [None]
+            elif re.match(r"^(~|\$\{?HOME\}?|\$env:|%)", dest, re.I) or _is_abs(dest):
+                after = [dest]
+            else:
+                after = [os.path.join(b, dest) if b else dest for b in bases]
+            return list(dict.fromkeys([*(bases if words[0] in MAY_RUN else []), *after]))[:8]
         for k in dict.fromkeys([0, *starts]):
             _segment_targets(base_name(seg[k]), seg[k + 1:], found)
-    if base:
-        found[found_before:] = [t if re.match(r"^(~|\$\{?HOME\}?|\$env:|%)", t, re.I) or _is_abs(t)
-                                else os.path.join(base, t) for t in found[found_before:]]
-    return base
+    found[found_before:] = [t if not base or re.match(r"^(~|\$\{?HOME\}?|\$env:|%)", t, re.I) or _is_abs(t)
+                            else os.path.join(base, t) for base in bases for t in found[found_before:]]
+    return bases
 
 
 def _is_abs(p: str) -> bool:
