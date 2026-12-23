@@ -1,7 +1,7 @@
 # Feature: Hooks in cloud sessions
 
 Path: feature
-Status: spec
+Status: reviewed
 Base: 83d235cd0bfe5ba2b023832f540b42fd4e6b86ba
 Start: 2026-12-23T15:51:50+00:00
 
@@ -45,54 +45,70 @@ matters: `ck info`, the start of a task and a refused approval.
 
 ## Requirements
 
-Terms: the **start folder** is `CLAUDE_PROJECT_DIR`. The **known repos** are the git repos directly in the start folder, and the
-repo of the current folder, that have ck (`adlc.config.json` or an installation).
+Terms: the **start folder** is `CLAUDE_PROJECT_DIR`. The **known repos** are the git repos in the start folder down to
+three levels, their worktrees wherever they are, and the repo of the current folder, that have ck (`adlc.config.json` or an
+installation).
 
 1. **Command.** `ck hooks on|off|status` for Claude Code. `on` adds to `settings.json` in `~/.claude` (or `CLAUDE_CONFIG_DIR`) the guard for
    the shell and for reads and writes, and the module hooks before a tool (shell, write, read) and at the end of a turn, all with
    the flag `--user` and the absolute path of `ck`. It shows the change and asks; `--yes` skips the question. `off` removes only
-   entries with `--user`. `status` says whether they are there and whether that `ck` still exists. Criterion, a test for each:
-   other content stays, also the person's own `ck guard` entry; `on` twice changes nothing; `off` right after `on` gives the
+   the `ck guard` and `ck hook` entries with `--user`. `status` says whether they are there and whether that `ck` still exists. Criterion, a test for each:
+   other content stays, also the person's own `ck guard` entry and another program's hook with `--user`; `on` twice changes nothing; `off` right after `on` gives the
    same bytes, or no file when there was none; a file that is not valid JSON or is a link out of the folder is refused
    without a write; a path of `ck` with a space works.
 2. **When they are silent.** With `--user` nothing is checked when the start folder is in a git repo or is not known, or when there is
    no known repo. Criterion: a test for each; a session started in a repo with both levels on gives one log record and one
    run of the verifiers for an event, also after `cd` to another repo.
-3. **Guard.** Otherwise the checks that do not depend on a repo run once for every event, also outside a repo: dangerous and
-   irreversible commands, files with secrets, settings in the home directory, session records, `ck` commands that change
-   the harness. The checks that depend on a repo (its protected files, its settings, secrets in a commit) run for each repo
+3. **Guard.** Otherwise the checks that do not depend on a repo run once for every event, also outside a repo: dangerous,
+   irreversible and risky commands, files with secrets, secrets in written content, settings in the home directory, session
+   records, `ck` commands that change the harness. When the event concerns no repo, they use the strictest settings of the known
+   repos; settings that cannot be loaded count as the strictest. The start folder has the same protected files as a repo
+   (`.claude/settings.json` and the like), so the hooks cannot be switched off there without a question. The checks that depend on a repo (its protected files, its settings, secrets in a commit) run for each repo
    that the event concerns, with its settings. The rule "outside the repository" refuses a write only outside the start
    folder, the temp directory and the tool directories. The strictest answer wins. Criterion: from the start folder a read
-   of `a/.env`, a write to a session record and `ck hooks off` get the same answer as today in a repo; a write to
-   `a/adlc.config.json` asks; an ordinary write to `a`, to `b` from the folder `a`, and to a repo without ck passes.
+   of `a/.env`, a write to a session record, `ck hooks off`, `sudo` and written content with a secret get the same answer as today in a repo, and a
+   repo with `deny` for commands decides for the start folder; a write to `a/adlc.config.json` and to `.claude/settings.json` or
+   `.claude/settings.local.json` of the start folder asks; an ordinary write to `a`, to `b` from the folder `a`, and to a repo without ck passes.
 4. **Which repos an event concerns.** A file: the innermost repo and every known repo around it (a submodule, a nested clone). A shell
    command: the repo of the current folder, the folders of `cd`, `pushd`, `git -C`, `--git-dir`, `--work-tree` and `make -C`, also in a
-   subshell and in `bash -c`, and the files it writes to. A folder that cannot be worked out (a variable, `$(…)`, `cd -`) means every
-   known repo. Paths are made absolute once, from the current folder of the event, before any check. Criterion: a push to
-   `main` of `a` is refused from the folder `a` and through each form above, and with `cd "$D"`; `cd a && echo x > adlc.config.json`
+   subshell and in `bash -c`, and the files it writes to. A folder that cannot be worked out (a variable, `$(…)`, `cd -`), and a `gh`
+   command that names a repo or runs outside one, means every known repo. Paths are made absolute once, from the current folder of the event, before any check. Criterion: a push to
+   `main` of `a` is refused from the folder `a`, with `cd a && …`, `pushd a && …`, `(cd a && …)`, `bash -c "cd a && …"`, `git -C a …`,
+   `git --git-dir a/.git --work-tree a …`, `cd "$D" && …` and from a worktree of `a` in the temp directory; `gh pr merge -R owner/a` and
+   `gh api …/merge` are refused from the start folder; `cd a && echo x > adlc.config.json`
    asks; a write in a submodule of `a` is checked with `a`; the approval check of module-paths works after a separate `cd a`
    and still refuses a chain.
 5. **End of a turn.** The gates run for every known repo, in the order of names; a clean repo on its base ends at once, as today. Blocks
    of several repos come back as one message with the names of the repos. The rounds are counted once for the session, in the
-   ck folder of the home directory: a round runs all repos, after the limit there is one report for the human and the next
-   end passes. A repeated end passes an error of a repo only when that error was already shown in this turn. Criterion: both
+   ck folder of the home directory: a round runs all repos, after the limit (the smallest `hooks.maxAttempts` of the repos)
+   there is one report for the human and the next end passes. When one repo refers a matter to the human early and another
+   blocks, the message has both; the matter is kept and repeated in the final report, and the next end passes early only when no
+   repo has an open block. When the state cannot be saved, there is one report and the next end passes. A repeated end passes an error of a repo only when that error was already shown in this turn. Criterion: both
    repos red; only the second red; the first fixed and the second then with an error for the first time; an interrupted turn
-   leaves no state for the next one; a repo without an installation blocks with the existing message.
+   leaves no state for the next one; an early referral in one repo and a block in the other, then the second fixed; different
+   limits; a state that cannot be saved. A repo without an installation blocks with the existing message when it has changes,
+   and is only mentioned once in a session when it is clean.
 6. **Time.** One end of a turn has a budget for all repos that is shorter than the time limit written by `on`, and each script gets at
    most what is left. A repo that was not reached or not finished is a block that names it, never silence. The same for the
-   check before a tool: a refusal. Criterion: a test with a small budget and a slow verifier in the first repo.
-7. **No installation.** Before a tool, `git push` for a known repo with settings but without its modules is refused with the
-   message that is used at the end of the turn. Criterion: refused; after `ck install` it passes.
+   check before a tool: a refusal. Criterion: a test with a small budget and a slow verifier in the first repo, and one with a slow script before a tool.
+7. **No installation.** Before a tool, a push and a merge (`git push`, `git merge` on the default branch, `gh pr merge`, `gh api …/merge`)
+   for a known repo with settings but without its modules are refused with the message that is used at the end of the
+   turn. Criterion: each refused; after `ck install` a push to a working branch passes.
 8. **Code from a clone.** With `--user` a repo whose `.ck-adlc/` has files tracked in git is treated as not installed: its scripts are
-   not run, because a clone could bring them. Criterion: such a script is never started and the end of the turn says why.
+   not run, because a clone could bring them. The message is its own: take
+   `.ck-adlc/` out of git, then `ck install`. Criterion: such a script is never started and the message is this one.
 9. **Do the hooks run here.** `ck guard bash|paths` and `ck hook`, when called with the input of Claude Code, save in the ck folder of the
-   home directory that this kind ran in this session (the id from the input). In the shell of Claude Code (`CLAUDECODE` and
-   `CLAUDE_CODE_SESSION_ID` set) the hook runs before the command, so a missing kind means that it does not run here. `ck info` (also
+   home directory that this kind ran in this session (the id from the input). A run that requirement 2 makes silent saves nothing. In the shell of Claude Code (`CLAUDECODE` and
+   `CLAUDE_CODE_SESSION_ID` set) the hook runs before the command, so a missing kind means that it does not run
+   here; only the kinds that the installation of the repo needs before a shell command are expected, and without an installation
+   both. `disableAllHooks` in the settings files of the person, the start folder or the repo, or no ck entry in any of them, also
+   means that they do not run, whatever the record says. `ck info` (also
    `--json`, in a folder without a repo that has known repos below, and in a clone without an installation), `paths.py start` and
    `paths.py resume` then warn: which of guard and gates are off, what the human can run (`ck install` in a session with one repo,
    `ck hooks on` with several), and that the rules of `AGENTS.md` still apply. Without these variables, or when the record cannot
    be read, they say nothing new. Records unused for 7 days are removed. Criterion, a test for each: no hooks, only the
-   guard, both, another session's record, a commit through `pre-commit` (it does not count), parallel writes, `CLAUDECODE` not
+   guard, both, another session's record, silent user-level hooks in a clone without an installation, hooks turned off
+   later, a repo without modules (no warning about gates), a commit through `pre-commit` (it does not count), parallel writes, `CLAUDECODE` not
    set; a warning never changes the exit code.
 10. **Refused approval.** When `approve` is refused for lack of a permission and the gates do not run here, the message says that this is
     the reason, that sending the message again now does not help, how to turn the hooks on, and that the approval must then
@@ -104,10 +120,23 @@ repo of the current folder, that have ck (`adlc.config.json` or an installation)
     does not stop the session on an error. Criterion: the script taken from the docs runs in a test on two temporary repos,
     one without ck, with a fake `uv`.
 
-Known limits, for ADR-0020 and `docs/security.md`: a repo outside the start folder is checked only while it is the current
-folder; a script that changes another repo is seen at the end of the turn, not before; a command on two repos can be refused
+Details that hold for the requirements above, each with a test:
+
+- Clean (5) means no changes in the tree and no commits ahead of the base.
+- The settings files that count (9) are only those that this session loads: the person's and the start folder's. The
+  entries in a clone below the start folder do not count, neither ck nor `disableAllHooks`.
+- Finding the repos is part of the time budget (6), also in `ck guard`; it skips folders like `node_modules`; when the time runs
+  out, the answer before a tool is a refusal.
+- A worktree has ck when its main repo has it (private mode keeps the ck files out of git).
+- `git push` and `git merge` for which no repo is found (`GIT_DIR=a/.git git push`, `env -C a git push`) concern every known repo.
+
+Known limits, for ADR-0020 and `docs/security.md`: at the end of a turn a repo outside the start folder is checked only when it
+is the current folder or a worktree of a known repo, and a repo deeper than three levels only when it is the current one; a script that changes another repo is seen at the end of the turn, not before; a command on two repos can be refused
 because of the wrong one; a session started in one repo to which others are added has only the hooks of that repo;
-`disableAllHooks` turns everything off and only requirement 9 shows it.
+`disableAllHooks` turns everything off, and only requirement 9 shows it.
+ADR-0020 also says that it changes ADR-0011: the rounds of the user-level hooks are kept in the home directory.
+It also names two more changes: writes are allowed in the whole start folder (`docs/security.md`), and a clean repo without an
+installation is mentioned, not blocked (ADR-0009).
 
 ## Unchanged
 
@@ -139,7 +168,9 @@ because of the wrong one; a session started in one repo to which others are adde
 
 ## Spec review
 
-(written by `paths.py spec-review` after a review by a fresh agent)
+2026-12-23T15:59:45+00:00, verdict **ok**, hash `94787d2f468c1fbf`
+
+Three passes of the fresh reviewer: conflict, conflict, ok. The findings of the first two are worked in. After the last pass only its five details were added as written (section 'Details that hold for the requirements'); the reviewer did not see that text again.
 
 ## Approval
 
