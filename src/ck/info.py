@@ -6,7 +6,7 @@ from __future__ import annotations
 from pathlib import Path
 
 from ck import (__version__, adapters as tools, blocks, budget, config, fsutil, hooks, lifecycle, migrations, modhooks,
-                modules, repo, system)
+                modules, repo, stats, system)
 from ck.fsutil import JsonError, TextError, file_sha, read_json, read_text
 
 
@@ -18,6 +18,7 @@ def diagnose(root: Path | None, sysinfo: system.SystemInfo | None = None) -> dic
     sysinfo = sysinfo or system.detect()
     data: dict = {
         "version": __version__,
+        "package": str(Path(__file__).resolve().parents[1]),   # where module scripts run by the agent find `ck`
         "latest": None,                     # latest release: filled in by `ck info` (selfver, network)
         "system": sysinfo.as_dict(),
         "repo": str(root) if root else None,
@@ -170,6 +171,11 @@ def diagnose(root: Path | None, sysinfo: system.SystemInfo | None = None) -> dic
         if not (own and own.value) and not facts.detect(root)[1]:
             warnings.append(f"{GATES}: no verifier commands (ck init --facts did not detect any); set them: "
                             "ck config set gates.verify.commands '{\"test\": \"…\"}' --project")
+    if GATES in (manifest.get("modules") or {}):
+        found = stats.repeats(root)
+        data["lessons"] = {"new": len(found["new"]), "damaged": found["damaged"]}
+        for rel in found["damaged"]:
+            warnings.append(f"damaged lesson file {rel}: it decides nothing until it is fixed by hand")
     if "gemini" in data["adapters"]:
         pending = tools.gemini_unacknowledged(root)
         data["geminiAgentsPending"] = pending
@@ -282,6 +288,9 @@ def render(data: dict) -> list[str]:
                        + (f" @ {o['commit'][:12]}" if o.get("commit") else "")
                        + (" [file in the repo, editable]" if o.get("source") == "repo" else "")
                        + (f"; enforced: {', '.join(c['enforced'])}" if c["enforced"] else ""))
+    n = (data.get("lessons") or {}).get("new")
+    if n:
+        out.append(f"lessons:  {n} repeated mistake{'s' if n > 1 else ''} without a decision (/ck:lessons)")
     for p in data["problems"]:
         out.append(f"✗ {p}")
     for w in data["warnings"]:

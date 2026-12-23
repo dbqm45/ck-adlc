@@ -115,7 +115,10 @@ A module can enforce a step instead of reminding about it ([ADR-0011](adr/0011-m
   keys without the namespace (`verify.kinds`, not `gates.verify.kinds`).
   It answers `{}` or `{"block": true, "reason": "…"}`; `"escalate": true` refers the matter to the human right away.
   Optionally `"kind"` (the kind of block, e.g. `verify`, `scope`, `bug-order`) and `"labels"` (e.g. `{"path": "bug"}`)
-  go to the log and to `ck info --stats`.
+  go to the log and to `ck info --stats`. `"subjects"` (a list of up to 10, e.g. `["src/app.py"]`) says what the block was
+  about; `ck hook` cleans each one (letters, digits and `_ . / -`, up to 120 characters) and writes it to the log. A block
+  with a subject repeated in two tasks becomes a proposal of a lesson ([telemetry.md](telemetry.md#repeated-mistakes)), so
+  give subjects only for mistakes, not for questions to the human.
 - The tool calls one entry per event: `ck hook stop --host …`. `ck hook` runs the modules' scripts in order,
   checks their sums from the installation manifest and translates the answer into the tool's format.
 - Round limit: after `hooks.maxAttempts` blocks in a row (2 by default) the next block orders the model to end the turn with a report,

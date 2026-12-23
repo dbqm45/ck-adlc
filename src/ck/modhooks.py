@@ -39,6 +39,7 @@ ENV_KEEP = {"PATH", "HOME", "USERPROFILE", "SYSTEMROOT", "SYSTEMDRIVE", "WINDIR"
             "TMP", "TMPDIR", "LANG", "LC_ALL", "LC_CTYPE", "PYTHONPATH", "PYTHONIOENCODING", "APPDATA",
             "LOCALAPPDATA"}
 SESSION_RE = re.compile(r"[^A-Za-z0-9_.-]")
+MAX_SUBJECTS, SUBJECT_CHARS = 10, 120
 
 # Events and tool matchers for each adapter (docs/adapters.md, "End-of-turn hooks").
 STOP_EVENT = {"claude": "Stop", "codex": "Stop", "gemini": "AfterAgent", "copilot": "agentStop"}
@@ -137,6 +138,17 @@ def _labels(trace: list) -> dict:
     for t in trace:
         out.update(t.get("labels") or {})
     return out
+
+
+def clean_subject(text) -> str:
+    """What a block was about (a path, a verifier kind) as one safe word: letters, digits and `_ . / -`; anything else
+    becomes `_`. The subject is part of a lesson key, the only log content that reaches files of the repo."""
+    return re.sub(r"[^\w./-]", "_", text)[:SUBJECT_CHARS] if isinstance(text, str) else ""
+
+
+def _subjects(res: dict) -> dict:
+    """The log field with the subjects of a block; no field when the module gave none."""
+    return {"subjects": res["subjects"]} if res.get("subjects") else {}
 
 
 def log_path(root: Path) -> Path:
@@ -266,9 +278,11 @@ def run_one(root: Path, entry: dict, payload: dict) -> dict:
     reason = out.get("reason") if isinstance(out.get("reason"), str) else ""
     kind = out.get("kind") if isinstance(out.get("kind"), str) else ""
     labels = out.get("labels") if isinstance(out.get("labels"), dict) else {}
+    subjects = out.get("subjects") if isinstance(out.get("subjects"), list) else []
     return {"block": bool(out.get("block")), "escalate": bool(out.get("escalate")), "error": False,
             "reason": f"{module}: {reason}" if reason else module, "kind": kind[:40],
-            "labels": {str(k)[:40]: str(v)[:200] for k, v in list(labels.items())[:10]}}
+            "labels": {str(k)[:40]: str(v)[:200] for k, v in list(labels.items())[:10]},
+            "subjects": [s for s in map(clean_subject, subjects[:MAX_SUBJECTS]) if s]}
 
 
 def run_all(root: Path, event: str, payload: dict, trace: list | None = None) -> dict | None:
@@ -346,10 +360,11 @@ def handle_stop(root: Path, payload: dict) -> tuple[int, str, str]:
         msg = (ESCALATE_EARLY if res.get("escalate") else ESCALATE).format(n=limit, reason=res["reason"])
         _save_state(path, {"blocks": blocks + 1, "escalated": True})
         _log(root, {**base, "result": "escalate", "early": bool(res.get("escalate")), "module": res.get("module"),
-                    "reason": res["reason"]})
+                    **_subjects(res), "reason": res["reason"]})
         return stop_block(f"ck hook: {msg}")
     _save_state(path, {"blocks": blocks + 1})
-    _log(root, {**base, "result": "block", "module": res.get("module"), "reason": res["reason"]})
+    _log(root, {**base, "result": "block", "module": res.get("module"), **_subjects(res),
+                "reason": res["reason"]})
     left = limit - blocks - 1
     return stop_block(f"ck hook: {res['reason']} (round {blocks + 1} of {limit}"
                       + (f"; {left} left)" if left else "; the next block ends in escalation)"))
@@ -362,7 +377,7 @@ def handle_pre(root: Path, payload: dict) -> tuple[int, str, str]:
         return 0, "", ""
     _log(root, {"event": "pre-tool", "session": payload["session_id"], "host": payload.get("host", ""),
                 "result": "block", "module": res.get("module"), "kind": res.get("kind", ""),
-                "labels": _labels(trace), "tool": payload.get("tool_name"), "reason": res["reason"]})
+                "labels": _labels(trace), "tool": payload.get("tool_name"), **_subjects(res), "reason": res["reason"]})
     return 2, "", f"ck hook: {res['reason']}\n"
 
 

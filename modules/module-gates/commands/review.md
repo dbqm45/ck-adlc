@@ -11,6 +11,9 @@ Prepare a fresh review of the current change ({{args}}).
    for its report in the same turn: do not schedule a resume and do not end the turn before the report.
 4. Save the reviewer's verdict (local telemetry, `ck info --stats`):
    `python .ck-adlc/modules/module-gates/hooks/scope.py review --verdict ok|important --important <number>`.
+   Add `--comment "category|file|short note"` for every "Important" comment, with the reviewer's category (missing-test,
+   edge-case, error-handling, security, spec-mismatch, broken-behavior, compatibility, other). A comment repeated in a
+   second task becomes a proposal in `/ck:lessons`.
 5. Fix the "Important" comments or explain why you are not fixing them. Leave the minor comments to the human.
 6. Finish with a report for the human: the reviewer's verdict, what you fixed, what is left, and the verbatim output
    of the verifiers (commands from `ck config gates --json` or `ck init --facts`).

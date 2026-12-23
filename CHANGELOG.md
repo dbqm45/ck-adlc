@@ -2,6 +2,14 @@
 
 All notable changes to ck-adlc. Format: Keep a Changelog; versions: SemVer.
 
+## [Unreleased]
+### Added
+- **gates:** (`module-gates` 0.6.0) lesson loop, stage 1 (ADR-0017): `/ck:lessons` turns a mistake repeated in two tasks into a pull request with a rule in `AGENTS.md` or a fix of the harness, after the human's confirmation. `lessons.py list|propose|reject|rule|pr` writes the lesson files in `docs/ck/lessons/`; the setting `gates.lessons.protections` adds paths whose change gets a warning in the pull request.
+- **gates:** `/ck:review` saves the reviewer's "Important" comments with a category (`scope.py review --comment "category|file|short note"`).
+- **core:** a module's hook reply may carry `subjects` (what a block was about), saved in the hook log. `ck info` shows the number of repeated mistakes without a decision, and `ck info --json` the location of the `ck` package.
+### Changed
+- **gates:** the merge gate refuses the agent a merge into the main branch or a push to it that brings lesson files, also with `gates.merge.agent = "ff-only"`; `git push --branches` is refused like `--all`.
+
 ## [0.11.0] — 2026-12-23
 English everywhere (ADR-0016), required gates and a question before every command that cannot be undone.
 ### Breaking

@@ -138,6 +138,77 @@ class StatsTest(unittest.TestCase):
         self.assertEqual((rec["action"], rec["verdict"], rec["important"]), ("review", "important", 2))
         self.assertEqual(stats.collect(self.root)["paths"][stats.NONE]["reviewVetoes"], 1)
 
+    # repeated mistakes (lesson loop, requirement 3)
+
+    @staticmethod
+    def start(t, task):
+        return {"t": t, "event": "module", "module": "module-paths", "action": "start",
+                "labels": {"path": "quick", "task": task}}
+
+    @staticmethod
+    def block(t, subject="a.py", session="s1", result="block", **more):
+        return {"t": t, "event": "pre-tool", "session": session, "result": result, "module": "module-gates",
+                "kind": "scope", "labels": {}, "subjects": [subject] if subject else [], **more}
+
+    @staticmethod
+    def comment(t, subject="src", kind="edge-case"):
+        return {"t": t, "event": "module", "module": "module-gates", "action": "review-comment", "kind": kind,
+                **({"subjects": [subject]} if subject else {})}
+
+    def new(self):
+        return {e["key"]: e for e in stats.repeats(self.root)["new"]}
+
+    def test_one_task_is_not_a_repeat(self):
+        self.write(self.start(100, "a.md"), self.block(101), self.block(102), self.block(103, session="s2"),
+                   {"t": 104, "event": "module", "action": "finish", "labels": {"task": "a.md"}},
+                   self.block(105, session="s3"))                       # finish does not close the task
+        self.assertEqual(self.new(), {})
+
+    def test_two_tasks_are_a_repeat_with_count_and_dates(self):
+        day = 86400
+        self.write(self.start(100, "a.md"), self.block(101), self.block(102),
+                   self.start(day, "b.md"), self.block(day + 1, result="escalate"),
+                   self.start(2 * day, "c.md"), self.block(2 * day + 1, subject="other.py"))
+        self.assertEqual(self.new(), {"module-gates:scope:a.py": {
+            "key": "module-gates:scope:a.py", "module": "module-gates", "kind": "scope", "subject": "a.py",
+            "source": "gate", "count": 2, "first": "1970-01-01", "last": "1970-01-02", "again": False}})
+
+    def test_review_comments_after_finish(self):
+        for t, task in ((100, "a.md"), (200, "b.md")):
+            self.write(self.start(t, task), {"t": t + 1, "event": "module", "action": "finish", "labels": {"task": task}},
+                       self.comment(t + 2), self.comment(t + 3, subject="", kind="other"))
+        self.assertEqual([(k, e["source"], e["count"]) for k, e in self.new().items()],
+                         [("module-gates:edge-case:src", "review", 2)])
+
+    def test_without_a_task_the_session_counts_and_without_a_session_the_day(self):
+        self.write(self.start(100, "a.md"), {"t": 101, "event": "module", "action": "abandon", "labels": {"task": "a.md"}},
+                   self.block(102, "one", "s1"), self.block(103, "one", "s1"),
+                   self.block(104, "two", "s1"), self.block(105, "two", "s2"),
+                   self.comment(106, "day"), self.comment(107, "day"), self.comment(108, "days"),
+                   self.comment(90000, "days"))
+        self.assertEqual(set(self.new()), {"module-gates:scope:two", "module-gates:edge-case:days"})
+
+    def test_what_does_not_count(self):
+        for t, task in ((100, "a.md"), (200, "b.md")):
+            self.write(self.start(t, task), self.block(t + 1, subject=""), self.block(t + 2, "p", result="pass"),
+                       self.block(t + 3, "e", result="error-pass"),
+                       {"t": t + 4, "event": "module", "action": "verify", "subjects": ["v"]})
+        self.assertEqual(self.new(), {})
+
+    def test_most_frequent_first(self):
+        for i in range(3):
+            self.write(self.start(100 * i, f"{i}.md"), self.block(100 * i + 1, "z"),
+                       *([self.block(100 * i + 2, "a")] if i else []))
+        self.assertEqual([(e["subject"], e["count"]) for e in stats.repeats(self.root)["new"]], [("z", 3), ("a", 2)])
+
+    def test_missing_and_damaged_log(self):
+        self.assertEqual(stats.repeats(self.root), {"new": [], "decided": [], "damaged": []})
+        self.log.write_bytes(b'{"t": "x"}\n[1]\nnot json\n\xff\xfe\n{"t": NaN, "result": "block", "subjects": ["a"]}\n')
+        for t, task in ((100, "a.md"), (200, "b.md")):
+            self.write(self.start(t, task), self.block(t + 1, "a\n`b`", module=7), self.block(t + 2, "ok"),
+                       self.block(t + 3, None, subjects="text"), self.block(t + 4, None, subjects=[None, {}]))
+        self.assertEqual(set(self.new()), {"_:scope:a__b_", "module-gates:scope:ok"})
+
     def test_log_rotates(self):
         from ck import modhooks
 

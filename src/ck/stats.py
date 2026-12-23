@@ -10,16 +10,20 @@ Sources, both local (nothing is sent):
     of changes followed within `FIX_DAYS` days by a revert or a `fix` commit in the same files.
 
 The core does not know the paths: it groups by the labels the modules gave.
+
+`repeats` finds repeated mistakes for the lesson loop (ADR-0017): the same module, kind and subject in at least two tasks.
+Which records count is decided by the module, which gives a record `subjects`; the core knows no kinds.
 """
 from __future__ import annotations
 
+import datetime as dt
 import json
 import re
 import statistics
 import time
 from pathlib import Path
 
-from ck import repo
+from ck import modhooks, repo
 
 NONE = "(no path)"
 WEIGHT = {"quick": 0, "bug": 1, "feature": 2, "human": 3}
@@ -42,7 +46,7 @@ def read(root: Path, days: int | None = None) -> list[dict]:
                 rec = json.loads(line)
             except ValueError:
                 continue
-            if isinstance(rec, dict) and rec.get("t", 0) >= since:
+            if isinstance(rec, dict) and isinstance(rec.get("t", 0), (int, float)) and rec.get("t", 0) >= since:
                 out.append(rec)
     out.sort(key=lambda r: r.get("t", 0))
     return out
@@ -212,6 +216,183 @@ def collect(root: Path, days: int | None = None) -> dict:
             "pair": pair(root, x["tasks"]) if x["tasks"] else None,
         }
     return {"records": len(records), "days": days, "paths": paths}
+
+
+# ---------------------------------------------------------------- repeated mistakes (lesson loop, ADR-0017)
+
+LESSONS = "docs/ck/lessons"                         # lesson files, written by the module
+DECISIONS = "ck-adlc/lessons.json"                  # decisions of this checkout, in the git directory
+LESSON_KEY = re.compile(r"[\w.-]+:[\w.-]+:[\w./-]+")
+LESSON_FIELD = re.compile(r"- (Key|Kind|Status|Count|First|Last|Date|What|Change|Reason): (.*)")
+LESSON_DATE = re.compile(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\+00:00")
+DAY = re.compile(r"\d{4}-\d\d-\d\d")
+
+
+def _day(t: float) -> str:
+    return dt.datetime.fromtimestamp(t, dt.timezone.utc).date().isoformat()
+
+
+def _mistakes(records: list[dict]) -> tuple[dict[str, dict], dict[tuple, float]]:
+    """({key: {module, kind, subject, source, hits: [(time, task)]}}, {task: its first record}). The task of a record is
+    the last one started before it (`finish` does not close it, `abandon` does); without a task the session counts,
+    without a session the day."""
+    found: dict[str, dict] = {}
+    born: dict[tuple, float] = {}
+    task = None
+    for r in records:
+        t = r.get("t", 0)
+        if not 0 <= t < 1e11:                       # also NaN
+            continue
+        labels = r.get("labels") if isinstance(r.get("labels"), dict) else {}
+        action = r.get("action") if r.get("event") == "module" else None
+        if action == "start":
+            task = str(labels.get("task") or t)
+            born.setdefault(("task", task), t)
+        elif action == "abandon" and (not labels.get("task") or labels["task"] == task):
+            task = None
+        session = r.get("session")
+        unit = ("task", task) if task else ("session", str(session)) if session else ("day", _day(t))
+        born.setdefault(unit, t)
+        if r.get("result") not in ("block", "escalate") and action != "review-comment":
+            continue
+        subjects = r.get("subjects") if isinstance(r.get("subjects"), list) else []
+        module, kind = (modhooks.clean_subject(r.get(k)).replace("/", "_") or "_" for k in ("module", "kind"))
+        for subject in filter(None, map(modhooks.clean_subject, subjects)):
+            m = found.setdefault(f"{module}:{kind}:{subject}", {
+                "module": module, "kind": kind, "subject": subject,
+                "source": "review" if action == "review-comment" else "gate", "hits": []})
+            m["hits"].append((t, unit))
+    return found, born
+
+
+def check_lesson(data) -> dict | None:
+    """A lesson with every field it needs, or None."""
+    if not isinstance(data, dict):
+        return None
+    d = {k: v for k, v in data.items() if v not in (None, "", [])}
+    text = all(isinstance(d.get(k, ""), str) for k in ("key", "kind", "status", "first", "last", "date", "what",
+                                                       "change", "reason"))
+    if not text or not LESSON_KEY.fullmatch(d.get("key", "")) or not LESSON_DATE.fullmatch(d.get("date", "")) \
+            or not DAY.fullmatch(d.get("first", "")) or not DAY.fullmatch(d.get("last", "")):
+        return None
+    if d.get("status") not in ("proposed", "rejected") or not str(d.get("count", "")).isdecimal():
+        return None
+    if d["status"] == "proposed" and (d.get("kind") not in ("project", "harness") or not d.get("what")
+                                      or not d.get("change")):
+        return None
+    history = d.get("history", [])
+    if not isinstance(history, list) or not all(isinstance(h, str) for h in history):
+        return None
+    return {**d, "count": int(d["count"]), "history": history}
+
+
+def parse_lesson(text: str) -> dict | None:
+    """A lesson file: `- Field: value` lines and the list under `## History`; None when it is damaged."""
+    head, _, history = text.replace("\r\n", "\n").partition("\n## History\n")
+    data: dict = {"history": [ln[2:] for ln in history.split("\n") if ln.startswith("- ")]}
+    for line in head.split("\n"):
+        m = LESSON_FIELD.fullmatch(line)
+        if m:
+            if m.group(1).lower() in data:
+                return None                         # e.g. an unresolved merge conflict
+            data[m.group(1).lower()] = m.group(2).strip()
+    data["key"] = data.get("key", "").strip("`")
+    return check_lesson(data)
+
+
+def _main_lessons(root: Path, ref: str) -> dict[str, str]:
+    """{path: content} of the lesson files on the main branch, in one git process."""
+    out: dict[str, list[str]] = {}
+    for line in _git(root, "grep", "-a", "-z", "--no-color", "--no-line-number", "--no-column", "--full-name", "-e", "",
+                     ref, "--", LESSONS).split("\n") if ref else []:
+        name, sep, text = line.partition("\0")
+        if sep:
+            out.setdefault(name[len(ref) + 1:], []).append(text)
+    return {p: "\n".join(lines) for p, lines in out.items()
+            if p.endswith(".md") and p.rsplit("/", 1)[0] == LESSONS}
+
+
+def lessons(root: Path) -> tuple[dict[str, dict], list[str]]:
+    """({key: lesson}, damaged files). A lesson is read from the working tree, from the git directory (it holds on every
+    branch of this checkout) and from the main branch. A rejection anywhere wins, otherwise the newest version does;
+    `main` says whether the main branch already has that version. A damaged file is reported and decides nothing."""
+    versions: dict[str, list[dict]] = {}
+    damaged = []
+
+    def add(where: str, file: str, lesson: dict | None) -> None:
+        if lesson is None:
+            damaged.append(where)
+        else:
+            versions.setdefault(lesson["key"], []).append({**lesson, "file": file, "main": where != file})
+
+    for p in sorted((root / LESSONS).glob("*.md")):
+        rel = f"{LESSONS}/{p.name}"
+        try:
+            add(rel, rel, parse_lesson(p.read_text(encoding="utf-8-sig")))
+        except (OSError, UnicodeDecodeError):
+            damaged.append(rel)
+    ref = main_ref(root)
+    for rel, text in _main_lessons(root, ref).items():
+        add(f"{ref}:{rel}", rel, parse_lesson(text))
+    path = repo.git_path(root, DECISIONS)
+    try:
+        saved = json.loads(path.read_text(encoding="utf-8"))
+        if not isinstance(saved, dict):
+            raise ValueError("not an object")
+        for key, data in saved.items():
+            lesson = check_lesson(data)
+            if lesson is None or lesson["key"] != key or not isinstance(data.get("file"), str):
+                damaged.append(f"{path} ({modhooks.clean_subject(key)})")
+            else:
+                add(data["file"], data["file"], lesson)
+    except FileNotFoundError:
+        pass
+    except (OSError, ValueError):
+        damaged.append(str(path))
+    out = {}
+    for key, found in versions.items():
+        newest = max(found, key=lambda v: (v["status"] == "rejected", v["date"]))
+        main = [v for v in found if v["main"] and v["status"] == newest["status"] and v["date"] >= newest["date"]]
+        out[key] = {**newest, "file": main[0]["file"] if main else newest["file"], "main": bool(main)}
+    return out, damaged
+
+
+def lesson_merged(root: Path, lesson: dict) -> int | None:
+    """When this version of the lesson file reached the main branch; a later edit of the file does not move the time."""
+    ref, at = main_ref(root), None
+    if not lesson["main"]:
+        return None
+    for line in _git(root, "log", ref, "--first-parent", "--format=%H %ct", "--", lesson["file"]).splitlines():
+        sha, _, ct = line.partition(" ")
+        version = parse_lesson(_git(root, "show", f"{sha}:{lesson['file']}"))
+        if version is None or version["date"] != lesson["date"]:
+            break
+        at = int(ct)
+    return at
+
+
+def repeats(root: Path) -> dict:
+    """Mistakes repeated in at least two tasks that wait for a decision (`new`, most frequent first), the lessons already
+    proposed or rejected (`decided`) and damaged lesson files. A merged lesson comes back (`again`) only after repeats in
+    two tasks that began after the merge."""
+    decided, damaged = lessons(root)
+    found, born = _mistakes(read(root))
+    new = []
+    for key, m in found.items():
+        hits, lesson = m["hits"], decided.get(key)
+        if lesson and (lesson["status"] == "rejected" or len({u for _, u in hits}) < 2):
+            continue
+        if lesson:
+            merged_at = lesson_merged(root, lesson)
+            hits = [(t, u) for t, u in hits if merged_at is not None and born[u] > merged_at]
+        tasks = {u for _, u in hits}
+        if len(tasks) < 2:
+            continue
+        times = [t for t, _ in hits]
+        new.append({"key": key, **{k: m[k] for k in ("module", "kind", "subject", "source")}, "count": len(tasks),
+                    "first": _day(min(times)), "last": _day(max(times)), "again": bool(lesson)})
+    new.sort(key=lambda e: (-e["count"], e["key"]))
+    return {"new": new, "decided": [decided[k] for k in sorted(decided)], "damaged": damaged}
 
 
 def _kinds(d: dict) -> str:

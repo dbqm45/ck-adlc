@@ -227,6 +227,8 @@ Po Etapie 3 jest pierwszy użyteczny produkt: dwie ścieżki z pełnym wspólnym
   - Warunek startu: miesiąc telemetrii.
 - [ ] **6.3** Pętla lekcji: błąd powtórzony dwa razy trafia do reguły albo do AGENTS.md, w granicach budżetu z 1.3. (R17)
   - Warunek startu: budżet działa.
+  - [x] Etap 1: wykrywanie powtórek, plik lekcji i pull request w tym samym repo (`/ck:lessons`, ADR-0017)
+  - [ ] Etap 2: wysyłanie lekcji o harnessie z innych projektów do ck-adlc (osobna specyfikacja)
 - [ ] **6.4** Wejście z incydentów: alert daje intent, a router kieruje go do buga albo epiku. (R18)
   - Warunek startu: decyzja D5.
 - [ ] **6.5** Benchmark systemowy: tf, ck-adlc i Maister na świeżym zestawie, 2 modele (jeden spoza Anthropic), skalibrowany sędzia z innej rodziny. (R19)

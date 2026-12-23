@@ -10,6 +10,9 @@ a merge or a push to the main branch (action plan 2.7: the human closes the task
   pyproject.toml, pytest.ini, jest.config, Makefile…): straight to the human;
 - fewer tests in total in the change or a new marker that disables a test: a block with a way out;
   after the round limit `ck hook` refers the matter to the human.
+A merge or a push to the main branch that brings lesson files (`docs/ck/lessons/`) is always refused, also with
+`merge.agent = "ff-only"`: a human merges lessons (ADR-0017). Blocks carry `subjects` (what they were about) for the hook
+log, from which `lessons.py` finds repeated mistakes.
 A matter once referred to the human does not come back in later turns until the set of problems changes
 (`.git/ck-adlc/gates/ack.json`).
 """
@@ -21,9 +24,11 @@ import json
 import os
 import re
 import shlex
+import shutil
 import subprocess
 import sys
 import time
+from fnmatch import fnmatchcase
 from pathlib import Path
 
 TEST_FILE = re.compile(
@@ -56,6 +61,39 @@ def git(root: Path, *args: str) -> str | None:
     except (OSError, subprocess.TimeoutExpired):
         return None
     return r.stdout.decode("utf-8", "replace") if r.returncode == 0 else None
+
+
+def clean(text: str) -> str:
+    """One safe word for the log, as `ck hook` cleans subjects."""
+    return re.sub(r"[^\w./-]", "_", text)[:120]
+
+
+def load_core() -> bool:
+    """Makes the `ck` package importable. Hooks run in its interpreter; a script started by the agent runs in the
+    system Python, which does not see a `ck` installed as a tool, so `ck info` says where the package is."""
+    try:
+        from ck import secrets  # noqa: F401
+        return True
+    except ImportError:
+        pass
+    ck = shutil.which("ck")
+    if not ck:
+        return False
+    try:
+        r = subprocess.run([ck, "info", "--offline", "--json"], capture_output=True, text=True, encoding="utf-8",
+                           errors="replace", timeout=60, stdin=subprocess.DEVNULL)
+        package = json.loads(r.stdout).get("package")
+    except (OSError, ValueError, AttributeError, subprocess.TimeoutExpired):
+        return False
+    if not isinstance(package, str) or not (Path(package) / "ck").is_dir():
+        return False
+    sys.path.append(package)
+    sys.modules.pop("ck", None)
+    try:
+        from ck import secrets  # noqa: F401
+        return True
+    except (ImportError, SyntaxError):
+        return False
 
 
 def glob_re(pattern: str) -> re.Pattern:
@@ -169,6 +207,7 @@ def merge_problem(command: str, root: Path, settings: dict) -> str | None:
     ff_only = settings.get("merge.agent") == "ff-only"
     branches = main_branches(root, settings)
     current = (git(root, "rev-parse", "--abbrev-ref", "HEAD") or "").strip()
+    command = re.sub(r"\\\r?\n", "", command or "")            # a line continued with a backslash is one command
     for segment in SEGMENT.split(command or ""):
         words = _words(segment)
         if words[:3] == ["gh", "pr", "merge"]:
@@ -185,7 +224,7 @@ def merge_problem(command: str, root: Path, settings: dict) -> str | None:
         if args[0] != "push":
             continue
         opts = [a for a in args[1:] if a.startswith("-")]
-        if {"--all", "--mirror"} & set(opts):
+        if {"--all", "--mirror", "--branches"} & set(opts):
             return "git push --all/--mirror also pushes the main branch"
         pos = [a for a in args[1:] if not a.startswith("-")]
         specs = pos[1:]
@@ -201,6 +240,186 @@ def merge_problem(command: str, root: Path, settings: dict) -> str | None:
                 dst = current
             if dst in branches:
                 return f"git push to branch {dst}"
+    return lesson_problem(command, root, branches, current)
+
+
+# Lessons (ADR-0017): only a human merges them. What counts is the commits that are new for the main branch on the
+# remote, not the name of the branch.
+LESSONS = "docs/ck/lessons"
+LESSON_SPEC = f":(top,icase){LESSONS}"
+LESSON_TEXT = re.compile(r"docs[\\/]+ck[\\/]+lessons|lessons\.py['\"]?\s+(propose|reject)", re.I)
+REDIRECT = re.compile(r"^(\d*|&)[<>]")
+VALUE_OPTS = {                               # options whose value is the next word
+    "push": {"-o", "--push-option", "--repo", "--receive-pack", "--exec"},
+    "merge": {"-m", "--message", "-F", "--file", "-s", "--strategy", "-X", "--strategy-option", "--into-name",
+              "--cleanup"},
+    "pull": {"-s", "--strategy", "-X", "--strategy-option", "-o", "--server-option", "--upload-pack", "--depth",
+             "--deepen", "--shallow-since", "--shallow-exclude", "-j", "--jobs", "--refmap", "--cleanup"},
+}
+
+
+def _no_redirects(words: list[str]) -> list[str]:
+    out, skip = [], False
+    for w in words:
+        if skip:
+            skip = False
+        elif REDIRECT.match(w):
+            skip = w[-1] in "<>"                     # `> file`; `2>file` has the target in the same word
+        else:
+            out.append(w)
+    return out
+
+
+def _positional(args: list[str]) -> list[str]:
+    takes, out, skip = VALUE_OPTS.get(args[0], set()), [], False
+    for a in args[1:]:
+        if skip:
+            skip = False
+        elif a in takes:
+            skip = True
+        elif not a.startswith("-"):
+            out.append(a)
+    return out
+
+
+def _resolve(root: Path, names: list[str]) -> dict[str, str]:
+    """Commits the names point to, in one git process; a name that is not a commit is left out."""
+    names = [n for n in dict.fromkeys(names) if n and not re.search(r"\s", n)]
+    try:
+        r = subprocess.run(["git", "cat-file", "--batch-check=%(objectname)"], cwd=root, capture_output=True, timeout=60,
+                           input="".join(n + "^{commit}\n" for n in names).encode("utf-8", "replace"))
+    except (OSError, subprocess.TimeoutExpired):
+        return {}
+    lines = r.stdout.decode("utf-8", "replace").split("\n")
+    return {n: ln for n, ln in zip(names, lines) if re.fullmatch(r"[0-9a-f]{40,64}", ln)}
+
+
+def _switched(root: Path, args: list[str], cur: str, branches: set[str]) -> str:
+    """The branch after `git checkout` or `git switch`; a target that is not a known branch changes nothing."""
+    rest = args[1:]
+    for flag, name in zip(rest, rest[1:]):
+        if flag in ("-b", "-B", "-c", "-C", "--orphan"):
+            return name
+    names = [a for a in rest if a == "-" or not a.startswith("-")]
+    if "--" in rest or len(names) != 1:
+        return cur
+    if names[0] in ("-", "@{-1}"):
+        return (git(root, "rev-parse", "--abbrev-ref", "@{-1}") or "").strip() or cur
+    known = names[0] in branches or git(root, "show-ref", "--verify", f"refs/heads/{names[0]}") is not None
+    return names[0] if known else cur
+
+
+def _push_targets(root: Path, pos: list[str], cur: str, moved: bool, branches: set[str]) -> list[tuple[str, str]]:
+    """(main branch, source) pairs that `git push` with these arguments updates."""
+    local = [b for b in sorted(branches) if git(root, "show-ref", "--verify", f"refs/heads/{b}") is not None]
+    here = cur if moved else "HEAD"
+    if not pos[1:]:
+        if (git(root, "config", "push.default") or "").strip() == "matching":
+            return [(b, b) for b in local]
+        if cur in branches:
+            return [(cur, here)]
+        push = f"{cur if moved else ''}@{{push}}"
+        up = (git(root, "rev-parse", "--abbrev-ref", push) or "").strip().partition("/")[2]
+        return [(up, here)] if up in branches else []
+    out = []
+    for spec in pos[1:]:
+        spec = spec.lstrip("+")
+        src, colon, dst = spec.partition(":")
+        if spec == ":":
+            out += [(b, b) for b in local]
+            continue
+        if not src:
+            continue                                 # deleting a branch: refused above
+        dst = re.sub(r"^(refs/)?heads/", "", dst if colon else src)
+        if "*" in dst:
+            out += [(b, b) for b in local if fnmatchcase(b, dst)]
+            continue
+        dst = cur if dst in ("HEAD", "@") else dst
+        if dst in branches:
+            out.append((dst, here if src in ("HEAD", "@") else src))
+    return out
+
+
+def _fetched(root: Path, args: list[str], branches: set[str], fetched: set[str]) -> set[str]:
+    """Refs that git changes with this command, so their commits are not known yet: `FETCH_HEAD`, the remote branches
+    other than the main one (its new commits are already on the remote) and the targets of a refspec."""
+    out = {"FETCH_HEAD"}
+    pos = _positional(args)
+    out |= {re.sub(r"^refs/heads/", "", s.partition(":")[2]) for s in pos[1:] if ":" in s}
+    if args[0] == "pull" and any(re.sub(r"^\+?(refs/heads/)?", "", s).partition(":")[0] not in branches for s in pos[1:]):
+        out.add("HEAD")                              # it also merges what it fetched
+    refs = (git(root, "for-each-ref", "--format=%(refname:short)", "refs/remotes") or "").split()
+    out |= {r for r in refs if r.partition("/")[2] not in branches | {"", "HEAD"}}
+    return fetched | out
+
+
+def _main_updates(command: str, root: Path, branches: set[str], current: str
+                  ) -> list[tuple[str, str, list, bool, set[str]]]:
+    """Merges into a main branch and pushes to it: (branch, remote or "", sources, whether a part came before, refs that
+    the command fetches)."""
+    out, cur, earlier, fetched = [], current, False, set()
+    for segment in SEGMENT.split(command):
+        words = _no_redirects(_words(segment))
+        if not words:
+            continue
+        args = _git_args(words)
+        op = args[0] if args else ""
+        if op in ("fetch", "pull") or args and args[:2] == ["remote", "update"]:
+            fetched = _fetched(root, args, branches, fetched)
+        if op in ("checkout", "switch"):
+            cur = _switched(root, args, cur, branches)
+        elif op == "push":
+            pos = _positional(args)
+            for dst, src in _push_targets(root, pos, cur, cur != current, branches):
+                out.append((dst, pos[0] if pos else "", [src], earlier, fetched))
+        elif op == "merge" and cur in branches and not {"--abort", "--quit"} & set(args):
+            srcs = ["MERGE_HEAD"] if "--continue" in args else _positional(args) or [f"{cur}@{{upstream}}"]
+            out.append((cur, "", srcs, earlier, fetched))
+        elif op == "pull" and cur in branches:
+            pos = _positional(args)
+            srcs = [s.lstrip("+").partition(":")[0] for s in pos[1:]]
+            if srcs:
+                out.append((cur, pos[0], srcs, earlier, fetched))
+        earlier = True
+    return out
+
+
+def lesson_problem(command: str, root: Path, branches: set[str], current: str) -> str | None:
+    """A merge into the main branch or a push to it that brings lesson files. After an earlier part of the command, which
+    may change the branch or commit, every ref the command names, the current branch and uncommitted files count."""
+    updates = _main_updates(command, root, branches, current)
+    if not updates:
+        return None
+    remotes = (git(root, "remote") or "").split()
+    for branch, remote, sources, chained, fetched in updates:
+        what = f"a change of branch {branch} with lesson files ({LESSONS}/); a human merges lessons"
+        if remote not in remotes:
+            own = (git(root, "config", f"branch.{branch}.remote") or "").strip()
+            remote = own if own in remotes else "origin" if "origin" in remotes else (remotes or [""])[0]
+        named = {re.sub(r"^refs/(remotes|heads)/", "", w) for w in
+                 [*sources, *(re.split(r"[\s:='\"`()<>|;&,~^+]+", command) if fetched else [])]}
+        unknown = sorted(named & (fetched - {"HEAD"})) or (["HEAD"] if "HEAD" in fetched else [])
+        if unknown:
+            return (f"the command fetches {unknown[0]} and uses it for branch {branch}, so ck cannot check whether it brings "
+                    "lesson files; run git fetch as a separate command first")
+        words = [w.lstrip("+") for w in re.split(r"[\s:='\"`()<>|;&,]+", command)] + ["HEAD"] if chained else []
+        words += [f"{r}/{w}" for r in remotes for w in words]
+        base = f"refs/remotes/{remote}/{branch}" if remotes else f"refs/heads/{branch}"
+        found = _resolve(root, [base, *sources, *(f"{remote}/{s}" for s in sources), *words])
+        lost = [s for s in sources if s not in found and f"{remote}/{s}" not in found]
+        # without a remote an unknown source goes nowhere: git itself fails
+        if lost and (remotes or re.search(r"\bremote\s+add\b", command)):
+            return f"cannot resolve {lost[0]}, so ck cannot check whether it brings lesson files to branch {branch}"
+        since = found.pop(base, None)
+        commits = sorted(set(found.values()))
+        if commits:
+            new = git(root, "rev-list", "--full-history", "-n", "1", *commits, *(["--not", since] if since else []),
+                      "--", LESSON_SPEC)
+            if new is None or new.strip():
+                return what
+        if chained and (LESSON_TEXT.search(command) or
+                        git(root, "status", "--porcelain", "--untracked-files=all", "--", LESSON_SPEC) != ""):
+            return what
     return None
 
 
@@ -212,14 +431,15 @@ def pre_tool(data: dict, root: Path, settings: dict) -> dict:
     if data.get("tool") == "shell":
         merge = merge_problem(data.get("command") or "", root, settings)
         if merge:
-            return {"block": True, "kind": "merge", "reason": f"{merge}. " + EXIT_MERGE}
-    problems = []
+            return {"block": True, "kind": "merge", "subjects": ["main-branch"], "reason": f"{merge}. " + EXIT_MERGE}
+    problems, outside = [], []
     for raw in data.get("paths") or []:
         rel = relative(root, raw, cwd)
         if rel is not None and scope_problem(rel, settings):
             problems.append(scope_problem(rel, settings))
+            outside.append(rel)
     if problems:
-        return {"block": True, "kind": "scope", "reason": "; ".join(problems) + ". " + EXIT_SCOPE}
+        return {"block": True, "kind": "scope", "subjects": outside, "reason": "; ".join(problems) + ". " + EXIT_SCOPE}
     markers = disable_markers(settings)
     for raw, text in data.get("contents") or []:
         rel = relative(root, raw, cwd)
@@ -231,7 +451,8 @@ def pre_tool(data: dict, root: Path, settings: dict) -> dict:
             continue
         new = [m.pattern for m in markers if m.search(text) and not m.search(old)]
         if new:
-            return {"block": True, "kind": "tests", "reason": f"{rel}: the change disables a test (marker {new[0]!r}). " + EXIT_TESTS}
+            return {"block": True, "kind": "tests", "subjects": [rel],
+                    "reason": f"{rel}: the change disables a test (marker {new[0]!r}). " + EXIT_TESTS}
     return {}
 
 
@@ -270,11 +491,11 @@ def _defs(text: str) -> int:
 
 
 def test_problems(root: Path, base: str, files: list[tuple[str, str]], untracked: list[str],
-                  settings: dict) -> list[str]:
+                  settings: dict) -> tuple[list[str], list[str]]:
     """Fewer tests (in total across all files, so moving a test is not a problem) or an added marker
-    that disables a test in an existing file."""
+    that disables a test in an existing file: (problems, files)."""
     markers = disable_markers(settings)
-    found, net, lost_in = [], 0, []
+    found, net, lost_in, marked = [], 0, [], []
     for status, rel in files:
         if not TEST_FILE.search(rel):
             continue
@@ -294,6 +515,7 @@ def test_problems(root: Path, base: str, files: list[tuple[str, str]], untracked
         new = markers_in("\n".join(added), markers) - markers_in("\n".join(removed), markers)
         if new > 0:
             found.append(f"{rel}: added marker that disables a test ({new})")
+            marked.append(rel)
     for rel in untracked:
         if TEST_FILE.search(rel):
             try:
@@ -302,7 +524,8 @@ def test_problems(root: Path, base: str, files: list[tuple[str, str]], untracked
                 pass
     if net < 0:
         found.insert(0, f"fewer tests ({-net}): {', '.join(lost_in)}")
-    return found
+        marked = lost_in + [f for f in marked if f not in lost_in]
+    return found, marked
 
 
 # ---------------------------------------------------------------- verifier configuration
@@ -496,7 +719,8 @@ def stop(data: dict, root: Path, settings: dict) -> dict:
             remember(root, "scope", key)
             shown = ", ".join(out_of_scope[:10]) + (f" (and {len(out_of_scope) - 10} more)"
                                                      if len(out_of_scope) > 10 else "")
-            return {"escalate": True, "kind": "scope", "reason": f"files out of scope: {shown}. " + EXIT_SCOPE}
+            return {"escalate": True, "kind": "scope", "subjects": out_of_scope,
+                    "reason": f"files out of scope: {shown}. " + EXIT_SCOPE}
     configs = verifier_problems(root, base, files, untracked)
     if configs:
         seen, key = acked(root, "verifiers", configs)
@@ -526,42 +750,74 @@ def stop(data: dict, root: Path, settings: dict) -> dict:
             if int(data.get("attempt") or 1) > int(data.get("max_attempts") or 2):
                 remember(root, "secrets", key)
             shown = "; ".join(leaks[:10]) + (f" (and {len(leaks) - 10} more)" if len(leaks) > 10 else "")
-            return {"block": True, "kind": "secrets", "reason": f"probable secrets in the change: {shown}. " + EXIT_SECRETS}
-    problems = test_problems(root, base, files, untracked, settings)
+            return {"block": True, "kind": "secrets", "subjects": ["secret"],
+                    "reason": f"probable secrets in the change: {shown}. " + EXIT_SECRETS}
+    problems, weakened = test_problems(root, base, files, untracked, settings)
     if problems:
         seen, key = acked(root, "tests", problems)
         if seen:
             return {}
         if int(data.get("attempt") or 1) > int(data.get("max_attempts") or 2):
             remember(root, "tests", key)              # ck hook now refers the matter to the human
-        return {"block": True, "kind": "tests", "reason": "weakened tests: " + "; ".join(problems) + ". " + EXIT_TESTS}
+        return {"block": True, "kind": "tests", "subjects": weakened,
+                "reason": "weakened tests: " + "; ".join(problems) + ". " + EXIT_TESTS}
     return {}
 
 
+CATEGORIES = ("missing-test", "edge-case", "error-handling", "security", "spec-mismatch", "broken-behavior",
+              "compatibility", "other")
+
+
+def review_comment(root: Path, raw: str) -> dict:
+    """A reviewer's comment `category|file|short note` as a log record: the category as the kind and the folder of the
+    file as the subject, so that a repeated comment can be recognized; `other` has no subject."""
+    category, file, note = [p.strip() for p in (raw.split("|", 2) + ["", ""])[:3]]
+    if category not in CATEGORIES:
+        raise ValueError(f"unknown category {category!r}; known: {', '.join(CATEGORIES)}")
+    if not file:
+        raise ValueError(f"no file in {raw!r}; expected \"category|file|short note\"")
+    rel = relative(root, file.replace("\\", "/"), str(root))
+    rec = {"action": "review-comment", "kind": category}
+    if category != "other" and rel is not None:
+        rec["subjects"] = [clean(Path(rel).parent.as_posix())]
+    if note and load_core():                         # without the scanner the note is left out
+        from ck import secrets
+        rec["note"] = secrets.mask(note)[:300]
+    return rec
+
+
 def record_review(argv: list[str]) -> int:
-    """`scope.py review --verdict ok|important [--important N]`: the reviewer's verdict to the core hook log
-    (`ck info --stats` counts reviewer vetoes); local, nothing is sent."""
+    """`scope.py review --verdict ok|important [--important N] [--comment "category|file|short note"]…`: the reviewer's
+    verdict and comments to the core hook log (`ck info --stats` counts reviewer vetoes, `lessons.py` finds repeated
+    comments); local, nothing is sent."""
     import argparse
 
     ap = argparse.ArgumentParser(prog="scope.py review")
     ap.add_argument("--verdict", choices=["ok", "important"], required=True)
     ap.add_argument("--important", type=int, default=0, help="number of Important comments")
+    ap.add_argument("--comment", action="append", default=[], metavar="CATEGORY|FILE|NOTE",
+                    help="an Important comment (repeatable); categories: " + ", ".join(CATEGORIES))
     args = ap.parse_args(argv)
     root = Path((git(Path.cwd(), "rev-parse", "--show-toplevel") or ".").strip() or ".")
+    try:
+        comments = [review_comment(root, c) for c in args.comment]
+    except ValueError as e:
+        ap.error(str(e))                             # code 2
     out = (git(root, "rev-parse", "--git-path", "ck-adlc/hooks/log.jsonl") or "").strip()
     path = Path(out or ".git/ck-adlc/hooks/log.jsonl")
     path = path if path.is_absolute() else root / path
-    rec = {"t": int(time.time()), "event": "module", "module": "module-gates", "action": "review",
-           "verdict": args.verdict, "important": max(args.important, 1 if args.verdict == "important" else 0)}
+    common = {"t": int(time.time()), "event": "module", "module": "module-gates"}
+    rec = {**common, "action": "review", "verdict": args.verdict,
+           "important": max(args.important, 1 if args.verdict == "important" else 0)}
     try:
         path.parent.mkdir(parents=True, exist_ok=True)
-        with path.open("a", encoding="utf-8") as f:
-            f.write(json.dumps(rec, ensure_ascii=False) + "\n")
+        with path.open("a", encoding="utf-8", errors="replace") as f:
+            f.write("".join(json.dumps(r, ensure_ascii=False) + "\n"
+                            for r in [rec, *({**common, **c} for c in comments)]))
     except OSError as e:
         print(f"cannot save the verdict: {e}", file=sys.stderr)
         return 1
-    print(f"Review verdict saved: {args.verdict}.")
-
+    print(f"Review verdict saved: {args.verdict}." + (f" Comments: {len(comments)}." if comments else ""))
     return 0
 
 

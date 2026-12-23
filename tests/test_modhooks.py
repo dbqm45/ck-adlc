@@ -24,6 +24,9 @@ elif (root / "ESCALATE").exists():
     print(json.dumps({"escalate": True, "reason": "a human decision is needed"}))
 elif (root / "CRASH").exists():
     raise SystemExit("hook crash")
+elif (root / "SUBJECTS").exists():
+    print(json.dumps({"block": True, "kind": "demo", "reason": "r",
+                      "subjects": json.loads((root / "SUBJECTS").read_text(encoding="utf-8"))}))
 """
 SCOPE = """import json, sys
 data = json.load(sys.stdin)
@@ -283,6 +286,39 @@ class HookLifecycleTest(TempDirMixin, unittest.TestCase):
         shell = self.hook("pre-tool", {"tool_name": "run_shell_command", "tool_input": {"command": "rm forbidden"}},
                           "gemini")
         self.assertEqual(shell.returncode, 2)
+
+    def log(self):
+        return [json.loads(ln) for ln in (self.root / ".git/ck-adlc/hooks/log.jsonl").read_text("utf-8").splitlines()]
+
+    def test_subjects_are_cleaned_and_logged(self):
+        self.installed()
+        given = ["src/a\n`rm -rf`.py", "x" * 200, 7, "", *[f"f{i}" for i in range(20)]]
+        (self.root / "SUBJECTS").write_text(json.dumps(given), encoding="utf-8")
+        self.stop()
+        self.stop(active=True)
+        self.stop(active=True)
+        records = self.log()
+        self.assertEqual([r["result"] for r in records], ["block", "block", "escalate"])
+        for r in records:
+            self.assertEqual(r["subjects"], ["src/a__rm_-rf_.py", "x" * 120, *[f"f{i}" for i in range(6)]])
+
+    def test_reply_without_subjects_logs_as_before(self):
+        self.installed()
+        (self.root / "RED").write_text("x", encoding="utf-8")
+        self.stop()
+        r = self.hook("pre-tool", {"tool_name": "Bash", "tool_input": {"command": "echo forbidden"}})
+        self.assertEqual(r.returncode, 2)
+        stop, pre = self.log()
+        self.assertEqual(set(stop), {"t", "event", "session", "host", "attempt", "ms", "modules", "labels", "kind",
+                                     "result", "module", "reason"})
+        self.assertEqual(set(pre), {"t", "event", "session", "host", "result", "module", "kind", "labels", "tool",
+                                    "reason"})
+
+    def test_bad_subjects_do_not_break_the_hook(self):
+        self.installed()
+        (self.root / "SUBJECTS").write_text('{"a": 1}', encoding="utf-8")
+        self.assertIn("round 1 of 2", self.stop()["reason"])
+        self.assertNotIn("subjects", self.log()[0])
 
     def test_no_modules_no_entries(self):
         self.ok("install", "--yes", "--adapter", ALL)

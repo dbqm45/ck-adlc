@@ -374,7 +374,8 @@ def turn_list(root: Path, todo: list[tuple[str, str]], settings: dict, base: str
 # ---------------------------------------------------------------- decision
 
 
-def decide(root: Path, todo: list[tuple[str, str]], base: tuple[str, str], attempt: int = 1) -> tuple[dict, bool]:
+def decide(root: Path, todo: list[tuple[str, str]], base: tuple[str, str], attempt: int = 1,
+           max_attempts: int = 2) -> tuple[dict, bool]:
     """(response, whether green)."""
     deadline = time.monotonic() + BUDGET
     red, env, flaky = [], [], []
@@ -428,9 +429,11 @@ def decide(root: Path, todo: list[tuple[str, str]], base: tuple[str, str], attem
                                 "the same failure as before the fix, so further rounds are unlikely to help. "
                                 "Describe in the report what you tried and your hypotheses.\n" + "\n\n".join(parts))
             if res:
-                return res, False
+                return {**res, "subjects": [k for k, _, _ in new]}, False
         return {"block": True, "kind": "verify", "reason": "verifiers do not pass.\n" + "\n\n".join(parts) + "\n\n"
-                + "".join(n + "\n" for n in notes) + EXIT}, False
+                + "".join(n + "\n" for n in notes) + EXIT,
+                # a red test during work is not a mistake; one that reaches the round limit is (ck hook escalates it)
+                **({"subjects": [k for k, _, _ in new]} if attempt > max_attempts else {})}, False
     if env:
         return escalate_once(root, "env", [e.split("`")[1] for e in env] + [base[0]],
                              "a verifier did not start; this is a matter of the environment, not your change. "
@@ -493,7 +496,7 @@ def main() -> int:
     fp = fingerprint(root, todo, base)
     if fp is None and not pending or fp is not None and load(root, "green.json").get("fingerprint") == fp:
         return 0
-    res, green = decide(root, todo, base, int(data.get("attempt") or 1))
+    res, green = decide(root, todo, base, int(data.get("attempt") or 1), int(data.get("max_attempts") or 2))
     if res:
         print(json.dumps(res, ensure_ascii=False))
     if green:

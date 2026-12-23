@@ -149,24 +149,54 @@ Always on, with no setting that turns it off.
 - Review rules: `REVIEW.md` in the repo root. Without it the reviewer reads the module template
   (`.ck-adlc/modules/module-gates/review/REVIEW.md`): passes, the definition of "Important", at most 5 minor comments,
   "Do not report", lenses in shadow mode. Copy the template to the repo and adapt it to your team.
+- Every "Important" comment has one category from a closed list: `missing-test`, `edge-case`, `error-handling`, `security`,
+  `spec-mismatch`, `broken-behavior`, `compatibility`, `other`.
 - The review is not enforced by a hook yet. The task path will enforce it (`module-paths`, Stage 3).
 
 Step 4 of `/ck:review` saves the reviewer's verdict in the local hook log
 (`python .ck-adlc/modules/module-gates/hooks/scope.py review --verdict ok|important --important N`);
-`ck info --stats` counts reviewer vetoes from it ([docs/telemetry.md](../../docs/telemetry.md)).
+`ck info --stats` counts reviewer vetoes from it ([docs/telemetry.md](../../docs/telemetry.md)). `--comment "category|file|short
+note"` (repeatable) saves the "Important" comments for the lessons below.
+
+## Lessons from repeated mistakes
+
+A mistake that appears in a second task becomes a proposal ([ADR-0017](../../docs/adr/0017-lesson-loop.md)): a block with a
+subject (protected or out-of-scope path, weakened test, merge, secret, a verifier failure that reached the human) or a
+reviewer's comment of the same category in the same folder. `ck info` shows the number of proposals; `/ck:lessons` goes
+through them one at a time, and nothing is written before the human confirms.
+
+| Command (`python .ck-adlc/modules/module-gates/hooks/lessons.py …`) | What it does |
+| --- | --- |
+| `list [--all] [--json]` | new repeats with their source (gate or review); `--all` adds the proposed and rejected ones |
+| `propose <key> --kind project\|harness --what "…" --change "…"` | writes `docs/ck/lessons/<slug>.md` |
+| `reject <key> --reason "…"` | the mistake is never listed again |
+| `rule <slug> --text "…"` | one line in `## Lessons` in `AGENTS.md`, outside the ck block, within `context.budget.rulesLines` |
+| `pr <slug> [--checked "…"]` | prints the title and body of the pull request, with a "Changes protections" warning when the change touches `gates.lessons.protections` |
+
+- The script sends nothing and calls no model; the agent opens the pull request with the tools of the session.
+- Merging the pull request accepts the lesson. When the mistake is repeated in two new tasks after the merge, the lesson
+  comes back with the note that the change did not help.
+- A lesson about the harness can be sent only from the ck-adlc repo itself; sending from other projects is stage 2.
+- A project with its own `REVIEW.md` should add the categories from the module's template.
 
 ## Merge is done by the human
 
 The `pre-tool` hook rejects commands that close the task for the human:
 - `git push` to the main branch (`main`, `master`, the default branch of `origin` and `gates.merge.branches`), including
-  `HEAD:main`, `+x:refs/heads/main`, `--all`, `--mirror` and a plain `git push` from the main branch;
+  `HEAD:main`, `+x:refs/heads/main`, `--all`, `--branches`, `--mirror` and a plain `git push` from the main branch;
 - `git merge` on the main branch;
 - `gh pr merge` and `gh api … /merge` with the method `PUT` or `POST`.
 
 Project exception: `gates.merge.agent = "ff-only"` lets the agent merge by fast-forward
 (`git merge --ff-only`) and push the main branch without force. Still rejected are `gh pr merge`, a regular
-`git merge`, `+refspec`, `--force*`, `--all`, `--mirror` and deleting branches. Default `deny`; the organization can
+`git merge`, `+refspec`, `--force*`, `--all`, `--branches`, `--mirror` and deleting branches. Default `deny`; the organization can
 enforce `deny` (`tighten`).
+
+Lesson files (`docs/ck/lessons/`) are merged only by a human, also with `ff-only`: the hook refuses a merge into the main
+branch or a push to it when the commits that are new for the main branch on the remote change them, or when it cannot tell
+what the source is. In a chained command it checks every ref the command names, the current branch and uncommitted files.
+A `git fetch` or `git pull` of another branch in the same command is refused: fetch in a separate command first. After the
+human's merge run `git fetch`, so that the hook knows the current state of the remote.
 
 The core guard asks about every `git push`. The module blocks a push to the main branch even when the guard allows
 the push or the human approves by reflex.
@@ -187,6 +217,7 @@ the push or the human approves by reflex.
 | `gates.tests.markers` | `[]` | Additional markers of a disabled test (regular expressions). A `grow` list. |
 | `gates.merge.agent` | `"deny"` | `ff-only`: the agent merges only by fast-forward and pushes without force; `deny`: not at all. `tighten`. |
 | `gates.merge.branches` | `["main", "master"]` | Branches the agent does not push to and does not merge on (besides the default branch of `origin`). A `grow` list. |
+| `gates.lessons.protections` | guards, gates, hooks, harness settings, CI | Paths whose change by a lesson gets a warning in the pull request. The built-in ones always count; the setting only adds. |
 
 To keep a project from removing the module or a verifier, the organization sets in `enforced`
 `modules.required: ["module-gates"]` and `gates.verify.kinds` (example: `docs/examples/adlc.org.json`).

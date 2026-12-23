@@ -32,6 +32,20 @@ Stage 5, recommendation R14. Everything stays in the user's repo: nothing is sen
 The main pair says whether a path gives changes that reach main quickly and do not come back. The rest explains why.
 A change from the last 14 days is still "in the window": the report gives their number.
 
+## Repeated mistakes
+
+`ck info` shows one line when the same mistake appeared in at least two tasks and nobody has decided about it yet;
+`/ck:lessons` goes through them ([ADR-0017](adr/0017-lesson-loop.md)). Metrics of `ck info --stats` do not change.
+
+- **What counts:** blocks and escalations with the field `subjects` (what the block was about, given by the module) and the
+  reviewer's comments: `scope.py review --comment "category|file|short note"` adds one record each with the action
+  `review-comment`, the category in `kind` and the folder of the file as the subject. Notes have secrets masked.
+- **Key:** module, kind and subject. The subject has only letters, digits and `_ . / -` (other characters become `_`), up to
+  120 characters.
+- **Task of a record:** the last task started before it; `finish` does not close it (a review comes after it), `abandon`
+  does. Without a task the session counts, without a session the day.
+- **Decisions:** `.git/ck-adlc/lessons.json` in this checkout and the files in `docs/ck/lessons/`.
+
 ## Limitations
 
 - Gate times are counted from events in this clone; a task started in another clone has no start.

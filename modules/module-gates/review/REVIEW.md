@@ -18,6 +18,10 @@ A comment is "Important" when, without a fix, the change:
 - introduces a bug that can be pointed to in a specific place,
 - weakens tests or security.
 
+Every "Important" comment gets one category, the closest one, so that repeated mistakes can be recognized
+(`/ck:lessons`): `missing-test`, `edge-case`, `error-handling`, `security`, `spec-mismatch`, `broken-behavior`,
+`compatibility`, `other`. The list is closed.
+
 Everything else is a minor comment. At most 5 minor comments; skip the rest.
 
 ## Do not report
@@ -39,7 +43,7 @@ A new lens (an additional pass) runs in shadow mode for the first weeks: its com
 Verdict: approved | needs changes
 
 Important:
-- file:line — what is wrong and why
+- [category] file:line — what is wrong and why
 
 Minor:
 - file:line — comment

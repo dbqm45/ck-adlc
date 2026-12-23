@@ -42,6 +42,23 @@ class CliTest(unittest.TestCase):
             data = json.loads(run_ck("info", "--json", cwd=d).stdout)
             self.assertEqual(Path(data["repo"]).resolve(), Path(d).resolve())
 
+    def test_info_says_where_the_package_is(self):
+        with tempfile.TemporaryDirectory() as d:       # module scripts run by the agent import `ck` from there
+            data = json.loads(run_ck("info", "--json", "--offline", cwd=d).stdout)
+            self.assertEqual(Path(data["package"]).resolve(), SRC)
+
+    def test_info_has_no_lessons_line_without_module_gates(self):
+        with tempfile.TemporaryDirectory() as d:
+            subprocess.run(["git", "init", "-q", d], check=True)
+            log = Path(d) / ".git/ck-adlc/hooks/log.jsonl"
+            log.parent.mkdir(parents=True)
+            log.write_text("".join(json.dumps({"t": t, "event": "pre-tool", "session": str(t), "result": "block",
+                                               "module": "module-gates", "kind": "scope", "subjects": ["a"]}) + "\n"
+                                   for t in (1, 2)), encoding="utf-8")
+            self.assertEqual(run_ck("install", "--yes", "--adapter", "claude", cwd=d).returncode, 0)
+            self.assertNotIn("repeated mistake", run_ck("info", "--offline", cwd=d).stdout)
+            self.assertNotIn("lessons", json.loads(run_ck("info", "--offline", "--json", cwd=d).stdout))
+
     def test_module_usage_errors(self):
         r = run_ck("module", "unknown")
         self.assertEqual(r.returncode, 2)

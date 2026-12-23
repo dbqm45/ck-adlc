@@ -20,5 +20,6 @@ files.
 4. Style is only minor comments (at most 5).
 
 Answer in the format from REVIEW.md: the verdict `approved` or `needs changes`, then the "Important" comments with file
-and line, minor comments at the end. Mark comments from lenses in shadow mode `[shadow]` and do not count them in the verdict.
+and line, each with one category: missing-test, edge-case, error-handling, security, spec-mismatch, broken-behavior,
+compatibility or other; minor comments at the end. Mark comments from lenses in shadow mode `[shadow]` and do not count them in the verdict.
 You do not change files and do not run commands.

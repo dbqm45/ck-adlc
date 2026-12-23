@@ -47,7 +47,7 @@ class ModuleTest(unittest.TestCase):
         self.assertEqual([h["event"] for h in mod.hooks], ["stop", "stop", "pre-tool"])
         self.assertEqual(list(mod.agents), ["ck-gates-reviewer"])
         self.assertEqual(mod.agents["ck-gates-reviewer"].capabilities, ["read"])
-        self.assertEqual(list(mod.commands), ["review"])
+        self.assertEqual(list(mod.commands), ["review", "lessons"])
         self.assertIn("env-all", {f.code for f in modules.audit(mod)})   # whole environment: visible in the audit
 
     def test_env_all_passes_whole_environment(self):
@@ -104,6 +104,11 @@ class GatesBase(TempDirMixin, unittest.TestCase):
         """Exit code and stderr of the pre-tool hook (2 = refusal)."""
         r = self.hook("pre-tool", {"hook_event_name": "PreToolUse", "tool_name": tool, "tool_input": tool_input})
         return r.returncode, r.stderr
+
+    def log(self) -> list[dict]:
+        """Records of the hook log."""
+        p = self.root / ".git/ck-adlc/hooks/log.jsonl"
+        return [json.loads(ln) for ln in p.read_text(encoding="utf-8").splitlines()] if p.exists() else []
 
     def runs(self) -> int:
         p = self.root / ".git" / "runs.txt"
@@ -638,6 +643,249 @@ class MergeTest(GatesBase):
         self.assertEqual(self.pre("Bash", {"command": "git push"})[0], 2)
         self.assertEqual(self.pre("Bash", {"command": "git merge feature"})[0], 2)
         self.assertEqual(self.pre("Bash", {"command": "git merge --abort"})[0], 0)
+
+
+class SubjectsTest(GatesBase):
+    """Lesson loop, requirement 1: what a block was about goes to the log; decisions and red tests in work do not."""
+
+    def last(self):
+        r = self.log()[-1]
+        return r["kind"], r["result"], r.get("subjects")
+
+    def test_scope_one_per_file_before_a_write_and_at_the_end(self):
+        self.ok("config", "set", "gates.scope.protectedPaths", json.dumps(["ci/**"]), "--project")
+        self.pre("Bash", {"command": "echo x > ci/a.yml; echo y > ci/b.yml"})
+        self.assertEqual(self.last(), ("scope", "block", ["ci/a.yml", "ci/b.yml"]))
+        (self.root / "ci").mkdir()
+        for name in ("a.yml", "b.yml"):
+            (self.root / "ci" / name).write_text("x", encoding="utf-8")
+        self.stop()
+        self.assertEqual(self.last(), ("scope", "escalate", ["ci/a.yml", "ci/b.yml"]))
+
+    def test_weakened_tests_and_merge(self):
+        path = self.root / "tests" / "test_calc.py"
+        self.pre("Edit", {"file_path": str(path), "old_string": "    def test_value",
+                          "new_string": "    @unittest.skip('later')\n    def test_value"})
+        self.assertEqual(self.last(), ("tests", "block", ["tests/test_calc.py"]))
+        self.pre("Bash", {"command": "git push origin main"})
+        self.assertEqual(self.last(), ("merge", "block", ["main-branch"]))
+        path.unlink()
+        self.stop()
+        self.assertEqual(self.last(), ("tests", "block", ["tests/test_calc.py"]))
+
+    def test_secret(self):
+        (self.root / "config.py").write_text("KEY = 'AKIA" + "QWERTYUIOPASDFGH'\n", encoding="utf-8")
+        self.stop()
+        self.assertEqual(self.last(), ("secrets", "block", ["secret"]))
+
+    def test_verifier_only_at_the_round_limit(self):
+        self.ok("config", "set", "hooks.maxAttempts", "1", "--project")
+        self.break_code()
+        self.stop()
+        self.assertEqual(self.last(), ("verify", "block", None))
+        (self.root / "calc.py").write_text("def value():\n    return 33  # still broken\n", encoding="utf-8")
+        self.stop(active=True)
+        self.assertEqual(self.last(), ("verify", "escalate", ["test"]))
+
+    def test_verifier_same_failure_again(self):
+        self.break_code()
+        self.stop()
+        (self.root / "other.py").write_text("x = 1\n", encoding="utf-8")
+        self.stop(active=True)
+        self.assertEqual(self.last(), ("verify-repeat", "escalate", ["test"]))
+
+    def test_matters_for_a_decision_have_none(self):
+        (self.root / "requirements.txt").write_text("a==1\n", encoding="utf-8")
+        self.stop()
+        self.assertEqual(self.last(), ("deps", "escalate", None))
+        (self.root / "pytest.ini").write_text("[pytest]\n", encoding="utf-8")
+        self.stop()
+        self.assertEqual(self.last(), ("verifiers", "escalate", None))
+        (self.root / "auth").mkdir()
+        (self.root / "auth" / "a.py").write_text("x = 1\n", encoding="utf-8")
+        self.stop()
+        self.assertEqual(self.last(), ("sast", "escalate", None))
+
+
+class ReviewCommentTest(GatesBase):
+    """Lesson loop, requirement 2: categories of the reviewer's comments."""
+
+    def review(self, *comments, cwd=None):
+        args = [a for c in comments for a in ("--comment", c)]
+        return subprocess.run([sys.executable, str(GATES / "hooks" / "scope.py"), "review", "--verdict", "important",
+                               "--important", str(len(comments)), *args], cwd=cwd or self.root,
+                              capture_output=True, text=True, encoding="utf-8",
+                              env=dict(os.environ, PYTHONPATH=str(SRC), PYTHONIOENCODING="utf-8"))
+
+    def test_folder_is_the_same_however_the_path_is_written(self):
+        r = self.review("edge-case|./src/x/a.py|empty list", f"edge-case|{self.root / 'src' / 'x' / 'b.py'}|n",
+                        "edge-case|src\\x\\c.py|n", "edge-case|src/x/d.py:12|n", "edge-case|src/`x`/d.py|n",
+                        "other|src/x/a.py|n", "security|top.py|n", cwd=self.root / "tests")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        verdict, *found = self.log()
+        self.assertEqual((verdict["action"], verdict["important"]), ("review", 7))
+        self.assertEqual({c["action"] for c in found}, {"review-comment"})
+        self.assertEqual([(c["kind"], c.get("subjects")) for c in found],
+                         [("edge-case", ["src/x"])] * 4 + [("edge-case", ["src/_x_"]), ("other", None),
+                                                           ("security", ["."])])
+        self.assertEqual(found[0]["note"], "empty list")
+
+    def test_unknown_category_is_a_usage_error_and_saves_nothing(self):
+        r = self.review("edge-case|a.py|n", "style|a.py|n")
+        self.assertEqual(r.returncode, 2)
+        self.assertIn("missing-test, edge-case, error-handling, security, spec-mismatch, broken-behavior, "
+                      "compatibility, other", r.stderr)
+        self.assertEqual(self.review("edge-case").returncode, 2)
+        self.assertEqual(self.log(), [])
+
+    def test_secret_in_a_note_is_masked(self):
+        key = "AKIA" + "QWERTYUIOPASDFGH"
+        self.assertEqual(self.review(f"security|a.py|key {key} in code").returncode, 0)
+        note = self.log()[-1]["note"]
+        self.assertNotIn(key, note)
+        self.assertIn("hidden secret", note)
+
+    def test_three_comments_are_one_review(self):
+        self.review("edge-case|a.py|n", "security|b.py|n", "other|c.py|n")
+        data = json.loads(self.ok("info", "--stats", "--json").stdout)["paths"]["(no path)"]
+        self.assertEqual((data["reviews"], data["reviewVetoes"]), (1, 1))
+
+    def test_categories_are_the_same_everywhere(self):
+        spec = importlib.util.spec_from_file_location("gates_scope", GATES / "hooks" / "scope.py")
+        scope = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(scope)
+        for rel in ("review/REVIEW.md", "agents/gates-reviewer.md", "commands/review.md"):
+            text = (GATES / rel).read_text("utf-8")
+            self.assertEqual([c for c in scope.CATEGORIES if c not in text], [], rel)
+
+
+class LessonMergeTest(GatesBase):
+    """Lesson loop, requirement 11: a human merges lessons, also with `gates.merge.agent = "ff-only"`."""
+
+    LESSON = "docs/ck/lessons/x.md"
+
+    def setUp(self):
+        super().setUp()
+        git(self.root, "checkout", "-q", self.main)
+        git(self.root, "branch", "-M", "main")
+        self.ok("config", "set", "gates.merge.agent", "ff-only", "--project")
+        self.remote = self.base / "remote.git"
+        git(self.base, "init", "-q", "--bare", "-b", "main", str(self.remote))
+        git(self.root, "remote", "add", "origin", str(self.remote))
+        git(self.root, "push", "-q", "-u", "origin", "main")
+        self.commit("plain", "plain.py")
+        self.commit("ck/lesson-x", self.LESSON)
+        git(self.root, "checkout", "-qb", "other")                     # the same commit under another name
+        git(self.root, "checkout", "-q", "main")
+
+    def commit(self, branch, rel):
+        git(self.root, "checkout", "-qb", branch, "main")
+        (self.root / rel).parent.mkdir(parents=True, exist_ok=True)
+        (self.root / rel).write_text("x\n", encoding="utf-8")
+        git(self.root, "add", "-A")
+        git(self.root, "commit", "-qm", branch)
+
+    def run_pre(self, cmd):
+        return self.pre("Bash", {"command": cmd})
+
+    def refused(self, *commands, why="a human merges lessons"):
+        for cmd in commands:
+            with self.subTest(cmd):
+                code, err = self.run_pre(cmd)
+                self.assertEqual(code, 2, cmd)
+                self.assertIn(why, err)
+
+    def passes(self, *commands):
+        for cmd in commands:
+            with self.subTest(cmd):
+                code, err = self.run_pre(cmd)
+                self.assertEqual(code, 0, err)
+
+    def test_push_and_merge_with_a_lesson_are_refused(self):
+        sha = git(self.root, "rev-parse", "other").stdout.strip()
+        self.refused("git push origin ck/lesson-x:main", "git push origin other:refs/heads/main",
+                     f"git push origin {sha}:main",
+                     f"git push {self.remote.as_posix()} other:main", "git push -o ci.skip origin other:heads/main",
+                     "git merge --ff-only ck/lesson-x", "git merge --ff-only other > out.txt", "git merge --ff-only " + sha)
+        git(self.root, "checkout", "-q", "other")
+        self.refused("git push origin HEAD:main", "git push origin @:main")
+
+    def test_main_after_a_local_merge_is_refused(self):
+        git(self.root, "merge", "-q", "--ff-only", "ck/lesson-x")
+        self.refused("git push", "git push origin", "git push origin main", "git push origin HEAD", "git push origin :",
+                     "git push origin 'refs/heads/*:refs/heads/*'")
+
+    def test_branch_that_tracks_main(self):
+        git(self.root, "checkout", "-q", "other")
+        git(self.root, "branch", "-q", "--set-upstream-to", "origin/main")
+        git(self.root, "config", "push.default", "upstream")
+        self.refused("git push")
+
+    def test_lesson_removed_again_and_merge_commit_still_count(self):
+        git(self.root, "checkout", "-q", "other")
+        git(self.root, "rm", "-q", self.LESSON)
+        git(self.root, "commit", "-qm", "remove")
+        self.refused("git push origin other:main")
+
+    def test_chained_commands(self):
+        self.refused("git checkout main && git merge --ff-only ck/lesson-x && git push origin main",
+                     "git merge --ff-only plain && git reset --hard other; git push origin main",
+                     "git branch tmp other && git push origin main")
+        self.refused("git branch tmp plain && git push origin tmp:main", why="cannot resolve tmp")
+        git(self.root, "checkout", "-q", "other")
+        self.refused("git checkout main && git merge --ff-only plain", "git checkout - && git merge --ff-only plain",
+                     "npm test && git push origin main")
+        self.passes("git push origin main | tail -3", "git push origin main 2>&1", "git checkout -b more && git push")
+
+    def test_uncommitted_lesson_in_a_chained_command(self):
+        chain = "git add -A && git commit -m x && git push origin main"
+        self.passes(chain)
+        self.refused(f"echo x > {self.LESSON} && {chain}")
+        (self.root / self.LESSON).parent.mkdir(parents=True)
+        (self.root / self.LESSON).write_text("x\n", encoding="utf-8")
+        self.refused(chain, "git commit -am x && git push origin main")
+        self.passes("git push origin main", "git add -A && git commit -m x && git push origin plain")
+
+    def test_fetch_in_the_same_command(self):
+        # known before the command, but the fetch in it can bring lesson commits
+        git(self.root, "push", "-q", "origin", "plain:feature")
+        git(self.root, "fetch", "-q", "origin", "feature")
+        self.refused("git fetch origin ck/lesson-y && git merge --ff-only FETCH_HEAD && git push origin main",
+                     "git fetch && git merge --ff-only origin/feature && git push origin main",
+                     "git remote update; git push origin origin/feature:main",
+                     "git fetch origin && git reset --hard origin/feature && git push origin main",
+                     "git fetch origin ck/lesson-y:plain && git push origin plain:main",
+                     "git pull origin feature", "git pull origin feature && git push origin main",
+                     "git pull origin plain && git push origin HEAD:main",
+                     why="run git fetch as a separate command")
+        self.passes("git fetch && git merge --ff-only origin/main", "git fetch origin main && git push origin main",
+                    "git fetch -q && git merge --ff-only plain && git push origin main", "git pull origin main",
+                    "git pull --ff-only && git push origin main", "git merge --ff-only origin/feature",
+                    "git fetch origin feature && git push origin plain")
+
+    def test_line_continuation_and_push_after_a_switch(self):
+        self.refused("git push \\\n  origin other:main", "git push origin \\\r\n other:main")
+        git(self.root, "branch", "-q", "--set-upstream-to", "origin/main", "other")
+        git(self.root, "config", "push.default", "upstream")
+        self.refused("git checkout other && git push")
+
+    def test_unknown_source_is_refused(self):
+        self.refused("git push origin nothing:main", "git merge --ff-only nothing", why="cannot resolve nothing")
+
+    def test_without_lessons_or_after_the_human_merged_it_works_as_before(self):
+        self.passes("git push origin plain:main", "git merge --ff-only plain", "git push origin main", "git push",
+                    "git checkout main && git merge --ff-only plain && git push origin main",
+                    "git push -u origin ck/lesson-x", "git merge --ff-only origin/main", "git pull --ff-only")
+        git(self.root, "push", "-q", "origin", "ck/lesson-x:main")      # the human
+        git(self.root, "fetch", "-q")
+        self.passes("git merge --ff-only origin/main", "git push origin ck/lesson-x:main",
+                    "git checkout main && git merge --ff-only origin/main && git push origin main")
+
+    def test_default_setting_refuses_too(self):
+        self.ok("config", "set", "gates.merge.agent", "deny", "--project")
+        self.assertEqual(self.run_pre("git push origin ck/lesson-x:main")[0], 2)
+        git(self.root, "checkout", "-q", "plain")
+        self.refused("git checkout main && git merge ck/lesson-x")
 
 
 class ReviewerTest(TempDirMixin, unittest.TestCase):
