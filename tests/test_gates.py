@@ -730,6 +730,12 @@ class ReviewCommentTest(GatesBase):
                                                            ("security", ["."])])
         self.assertEqual(found[0]["note"], "empty list")
 
+    def test_version_of_the_module_is_logged(self):
+        """Sending lessons, requirement 8."""
+        self.review("edge-case|a.py|n")
+        version = json.loads((GATES / "ck-module.json").read_text("utf-8"))["version"]
+        self.assertEqual([r["version"] for r in self.log()], [version, version])
+
     def test_unknown_category_is_a_usage_error_and_saves_nothing(self):
         r = self.review("edge-case|a.py|n", "style|a.py|n")
         self.assertEqual(r.returncode, 2)
@@ -845,6 +851,76 @@ class LessonMergeTest(GatesBase):
         (self.root / self.LESSON).write_text("x\n", encoding="utf-8")
         self.refused(chain, "git commit -am x && git push origin main")
         self.passes("git push origin main", "git add -A && git commit -m x && git push origin plain")
+
+    def test_lessons_received_from_projects(self):
+        """Sending lessons, requirement 11."""
+        self.commit("lesson/x", "docs/ck/lessons/received/x.md")
+        self.refused("git push origin lesson/x:main", "git push origin HEAD:main")
+        git(self.root, "checkout", "-q", "main")
+        self.refused("git merge --ff-only lesson/x")
+        for command in ("resolve x --result done", "sent x --url https://example.com/1"):
+            self.refused(f"python .ck-adlc/x/lessons.py {command} && git commit -am x && git push origin main")
+        self.passes("python modules/module-gates/hooks/lessons.py resolve x --result done",
+                    "python modules/module-gates/hooks/lessons.py received && git push origin main")
+
+    def test_api_write_of_a_lesson_file(self):
+        """Sending lessons, requirement 11: without a branch GitHub writes to the main branch."""
+        url = "repos/o/r/contents/docs/ck/lessons/received/x.md"
+        body = "-f message=m -f content=eA=="
+        self.refused(f"gh api -X PUT {url} {body}", f"gh api -X PUT {url} {body} -f branch=main",
+                     f"gh api {url} -XPUT {body} --raw-field branch=refs/heads/main",
+                     f"gh api --method=PUT /{url} --input f.json",
+                     f"gh api --method DELETE {url} -f sha=1", f"gh api {url} {body}",
+                     f"gh api -X PUT {url} {body} -f branch=$B",
+                     f"GH_TOKEN=x gh api -X PUT {url.replace('docs/ck', 'docs%2Fck')} {body}",
+                     f"gh api {url} --field=branch=main",
+                     f"gh api -X PUT '{url}?branch=main' {body}",
+                     f"gh api -X PUT {url} {body} -F branch=lesson/x -F branch=main",
+                     f"echo branch=lesson/x; gh api -X PUT {url} {body}", f"gh api -X PUT {url} \\\n {body}",
+                     f"gh api -X PUT {url} -f content=\"$(base64 x | tr -d y)\"",
+                     f"gh api -X PUT {url.replace('received/', '')} {body}")
+        self.passes(f"gh api -X PUT {url} {body} -f branch=lesson/x", f"gh api -X PUT {url} -fbranch=lesson/x {body}",
+                    f"gh api -X PUT {url} -f content=\"$(base64 x | tr -d y)\" --field branch=lesson/x",
+                    f"gh api {url}", f"gh api '{url}?ref=main'", f"gh api -X GET {url} -f ref=main",
+                    f"gh api -X PUT repos/o/r/contents/docs/a.md {body}",
+                    f"gh api repos/o/r/pulls -f title=t -f head=lesson/x -f base=main -f body='adds {url}'")
+
+    def test_gh_is_found_wherever_the_shell_runs_it(self):
+        """Sending lessons, requirement 11, and the older rules for `gh pr merge` and `gh api … /merge`."""
+        forms = ("r=$({})", "echo $({})", 'echo "$({})"', "echo `{}`", "({})", "{{ {}; }}", "if {}; then echo x; fi", "! {}",
+                 "time {}", "timeout 9 {}", "env -i {}", "env X=1 {}", 'bash -c "{}"', "timeout 9 bash -lc '{}'",
+                 "eval '{}'",
+                 "echo x | xargs {}", "echo x | xargs -I{{}} sh -c '{}'", "bash <<'EOF'\n{}\nEOF", "cat <<EOF\n$({})\nEOF",
+                 "echo \"it's\" && {}", "cat <<'EOF'\nit's\nEOF\n{}", "echo x # it's\n{}", "diff <({}) y", "2>/dev/null {}",
+                 "/usr/bin/{}", "echo 'open; {}")
+        write = "gh api -X PUT repos/o/r/contents/docs/ck/lessons/received/x.md -f message=m -f content=eA=="
+        for command, why in ((write, "gh api writes a lesson file"), ("gh pr merge 5", "gh pr merge merges"),
+                             ("gh api -X PUT repos/o/r/pulls/5/merge", "gh api merges")):
+            self.refused(*(f.format(command) for f in forms), why=why)
+        self.refused(write.replace("gh api", "gh -R o/r api"), write.replace("-X PUT", "2>&1 -X PUT"),
+                     write.replace("-X PUT", "-iXPUT"), "echo repos/o/r/contents/docs/ck/lessons/x.md | xargs gh api -X PUT",
+                     why="gh api writes a lesson file")
+        self.refused("gh pr -R o/r merge 5", "gh -R o/r pr merge 5", why="gh pr merge merges")
+        self.refused("gh api --method=PUT repos/o/r/pulls/5/merge", "gh api repos/o/r/merges -f base=main -f head=x",
+                     why="gh api merges")
+        self.refused("r=$(git push origin other:main)", 'bash -c "git push --all"', why="")
+
+    def test_lesson_branch_is_one_that_the_feature_creates(self):
+        write = "gh api -X PUT repos/o/r/contents/docs/ck/lessons/received/x.md -f message=m"
+        self.refused(*(f"{write} -f branch={b}" for b in ("heads/main", "refs/heads/main", "develop", "' main'",
+                                                          "heads/lesson/x",
+                                                         "lesson/$X", "lesson/", "@file")),
+                     f"{write} -f branch=lesson/x --input body.json", why="gh api writes a lesson file")
+        self.passes(f"{write} -f branch=ck/lesson-x", f"r=$({write} -f branch=lesson/module-gates-scope-1a2b3c4d)",
+                    f"{write} -f content=$(base64 x | tr -d y) -f branch=lesson/x")
+
+    def test_text_about_gh_is_not_a_command(self):
+        write = "gh api -X PUT repos/o/r/contents/docs/ck/lessons/received/x.md"
+        self.passes("gh pr view 5", "gh pr list && gh api repos/o/r/pulls/5/merge", f"git commit -m 'Use {write}'",
+                    f"git commit -m 'gh pr merge; {write}'", f"git commit -m \"$(cat <<'EOF'\nDon't run\n{write}\nEOF\n)\"",
+                    f"gh pr create --title t --body '{write}'", f"grep -rn '{write}' .",
+                    "gh pr diff 5 | grep docs/ck/lessons",
+                    f"r=$({write.replace('-X PUT ', '')} --jq .content | base64 -d)")
 
     def test_fetch_in_the_same_command(self):
         # known before the command, but the fetch in it can bring lesson commits

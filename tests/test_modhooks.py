@@ -310,9 +310,27 @@ class HookLifecycleTest(TempDirMixin, unittest.TestCase):
         self.assertEqual(r.returncode, 2)
         stop, pre = self.log()
         self.assertEqual(set(stop), {"t", "event", "session", "host", "attempt", "ms", "modules", "labels", "kind",
-                                     "result", "module", "reason"})
-        self.assertEqual(set(pre), {"t", "event", "session", "host", "result", "module", "kind", "labels", "tool",
+                                     "result", "module", "version", "reason"})
+        self.assertEqual(set(pre), {"t", "event", "session", "host", "result", "module", "version", "kind", "labels", "tool",
                                     "reason"})
+
+    def test_version_of_the_module_is_logged(self):
+        """Sending lessons, requirement 8: a repeat after an update is told from an older one."""
+        self.installed()
+        (self.root / "RED").write_text("x", encoding="utf-8")
+        for active in (False, True, True):
+            self.stop(active=active)
+        self.hook("pre-tool", {"tool_name": "Bash", "tool_input": {"command": "echo forbidden"}})
+        self.assertEqual([(r["result"], r["version"]) for r in self.log()],
+                         [("block", "0.1.0"), ("block", "0.1.0"), ("escalate", "0.1.0"), ("block", "0.1.0")])
+        path = self.root / modhooks.MANIFEST
+        data = json.loads(path.read_text("utf-8"))
+        for modules_ in (None, [], {"module-gate": "0.1.0"}, {"module-gate": {"version": 7}}):
+            with self.subTest(modules_):                                 # a manifest without it changes only the log
+                path.write_text(json.dumps({**data, "modules": modules_}), encoding="utf-8")
+                self.assertEqual(self.hook("pre-tool", {"tool_name": "Bash",
+                                                        "tool_input": {"command": "echo forbidden"}}).returncode, 2)
+                self.assertNotIn("version", self.log()[-1])
 
     def test_bad_subjects_do_not_break_the_hook(self):
         self.installed()

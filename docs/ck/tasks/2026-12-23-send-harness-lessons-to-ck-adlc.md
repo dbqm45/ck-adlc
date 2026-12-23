@@ -1,7 +1,7 @@
 # Feature: Send harness lessons to ck-adlc
 
 Path: feature
-Status: approved
+Status: reviewed
 Base: 5e9f6fca24091fd0908b8004acf29a937ca1e75f
 Start: 2026-12-23T15:13:21+00:00
 
@@ -200,9 +200,9 @@ harness is then made in ck-adlc, where its tests are, and a human merges that to
 
 ## Spec review
 
-2026-12-23T15:30:16+00:00, verdict **ok**, hash `c71b3219161546ec`
+2026-12-23T16:45:20+00:00, verdict **ok**, hash `bf7caf9738ec6614`
 
-Two reviews by the same agent: first conflict (ADR-0017 point 5) and gaps, then ok. The two Important comments of the second review (a lesson that came back can be sent again; the guard question cannot be switched off) and its five minor ones were worked in after it, as the reviewer proposed, and not reviewed again.
+Change of requirement 3 (and 1, 7) decided by the owner after the code review. Three passes of the reviewer: conflict, conflict, conflict only over wording, with ok announced for the exact wording given. That wording and the six details for the code were put into the spec; the reviewer did not see the final text again. The code of the spec approved before (c71b3219161546ec) already exists and stays.
 
 ## Approval
 

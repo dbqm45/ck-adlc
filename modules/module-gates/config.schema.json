@@ -165,5 +165,15 @@
     ],
     "grow": true,
     "help": "paths (glob) of guards, gates, hooks, harness settings and CI: a lesson that changes them gets a \"Changes protections\" warning at the start of its pull request. The built-in paths always count; the setting only adds to them"
+  },
+  "lessons.send": {
+    "type": "string",
+    "choices": [
+      "ask",
+      "deny"
+    ],
+    "default": "ask",
+    "tighten": true,
+    "help": "ask: a lesson about the harness may be sent to ck-adlc after the human accepts the exact text; deny: lessons.py send refuses. The organization can enforce deny"
   }
 }

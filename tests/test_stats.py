@@ -201,6 +201,25 @@ class StatsTest(unittest.TestCase):
                        *([self.block(100 * i + 2, "a")] if i else []))
         self.assertEqual([(e["subject"], e["count"]) for e in stats.repeats(self.root)["new"]], [("z", 3), ("a", 2)])
 
+    def test_sent_lesson_comes_back_only_with_a_newer_version(self):
+        """Sending lessons, requirement 8."""
+        date = "2026-01-01T00:00:00+00:00"
+        lesson = {"key": "module-gates:scope:a.py", "kind": "harness", "status": "proposed", "count": 2,
+                  "first": "1970-01-01",
+                  "last": "1970-01-01", "date": date, "what": "w", "change": "c", "file": "docs/ck/lessons/x.md"}
+        store = self.log.parents[1] / "lessons.json"
+        for i, version in enumerate(("0.7.0", "0.10.0", None, "x", "0.7.1", 8)):
+            self.write(self.start(100 * i, f"{i}.md"), self.block(100 * i + 1, version=version))
+        for sent, new in ((f"{date}, 0.7.0, by hand", True), (f"{date}, 0.7.1, by hand", False),
+                          (f"{date}, 0.9.0, https://example.com/1", False),
+                          ("2025-12-31T23:59:59+00:00, 0.7.0, by hand", False)):       # older than the proposal
+            with self.subTest(sent):
+                store.write_text(json.dumps({lesson["key"]: {**lesson, "sent": sent}}), encoding="utf-8")
+                self.assertEqual([(e["count"], e["again"], e["sent"]) for e in self.new().values()],
+                                 [(2, True, True)] if new else [])
+        store.write_text(json.dumps({lesson["key"]: {**lesson, "sent": f"{date}, 0.7.0, ftp://x"}}), encoding="utf-8")
+        self.assertEqual(len(stats.repeats(self.root)["damaged"]), 1)
+
     def test_missing_and_damaged_log(self):
         self.assertEqual(stats.repeats(self.root), {"new": [], "decided": [], "damaged": []})
         self.log.write_bytes(b'{"t": "x"}\n[1]\nnot json\n\xff\xfe\n{"t": NaN, "result": "block", "subjects": ["a"]}\n')

@@ -1,6 +1,6 @@
 {
   "name": "module-gates",
-  "version": "0.6.0",
+  "version": "0.7.0",
   "type": "workflow",
   "description": "Shared finish of a task: verifiers at the end of the turn, scope control, test protection, round limit and escalation to the human, lessons from repeated mistakes.",
   "core": ">=0.6.1 <1.0",

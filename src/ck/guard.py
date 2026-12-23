@@ -534,6 +534,26 @@ def ck_change(variants) -> str | None:
     return None
 
 
+# A harness lesson sent to ck-adlc with `gh` (ADR-0019): what leaves the project becomes public, so always a question to the
+# human, whatever safety.guards.bash says.
+_SEP = r"(?:[\\/]|%2F)+"
+LESSON_SENT = re.compile(rf"docs{_SEP}ck{_SEP}lessons{_SEP}received", re.I)
+# `gh` where the shell runs it: at the start of a command, also in `$(…)`, after `if`, `timeout 9` or `bash -c`.
+_START = r"(?:^|[;&|\n(`{!]|(?:^|\s)(?:if|then|elif|else|while|until|do|eval|-\w*c|/c|-Command)\s)\s*"
+_BEFORE = (r"(?:\w+=\S*\s+){0,8}"
+           r"(?:(?:sudo|doas|command|exec|env|nohup|nice|time|timeout|stdbuf|setsid|xargs|parallel|find|watch)"
+           r"(?:\s+(?:-\S+(?:\s+(?!\w+=)[^\s\d-]\S*)?|\w+=\S*|\d\S*)){0,8}\s+){0,3}")
+GH = re.compile(rf"{_START}{_BEFORE}(?:[^\s;&|()`]*[/\\])?gh(?:\.exe)?(?=\s)", re.I)
+
+
+def runs_gh(cmd: str) -> bool:
+    """Whether `gh` is a command here, not a word in a commit message or an argument of grep."""
+    text = QUOTED.sub(lambda m: m.group(0) if "$(" in m.group(0) or "`" in m.group(0)
+                      else "''" if re.search(r"\s", m.group(0)) else m.group(0)[1:-1],
+                      cmd if HEREDOC_SHELL.search(cmd) else _strip_heredocs(cmd))
+    return bool(GH.search(text) or SHELL_IN_SHELL.search(text) and GH.search(dequote(cmd)))
+
+
 # Loading a .env file into the variables of a started program (node --env-file, dotenv run) does not show its content.
 ENV_FILE_FLAG = re.compile(r"--env-file(?:=|\s+)\S+|\bdotenv\s+(?:-f|--file)(?:=|\s+)\S+")
 ENV_FROM_TEMPLATE = re.compile(r"(cp|copy|Copy-Item)\s+(-\w+\s+)*[\w./-]*\.env\.(example|sample|template|dist)\s+"
@@ -592,7 +612,10 @@ def check_bash(cmd: str, ctx: Context) -> tuple[str, str] | None:
     hits = [reason for rx, reason in _RISKY if any(rx.search(v) for v in risky_variants)]
     hits += destructive.check(cmd, shell_variants, [_norm(_abs(t, ctx)) for t in targets],
                               _norm(ctx.root) if ctx.root else None, ctx.cwd)
-    if hits and ctx.bash_level != ALLOW:
+    sends = runs_gh(cmd) and any(LESSON_SENT.search(v) for v in variants)
+    if sends:
+        hits.insert(0, "sending a lesson about the harness out of this project (gh, docs/ck/lessons/received/)")
+    if hits and (sends or ctx.bash_level != ALLOW):
         reason = "; ".join(dict.fromkeys(hits))
         if ctx.bash_level == DENY:
             return DENY, f"{reason}: safety.guards.bash = deny; the human should run it"

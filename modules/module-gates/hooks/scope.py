@@ -11,8 +11,9 @@ a merge or a push to the main branch (action plan 2.7: the human closes the task
 - fewer tests in total in the change or a new marker that disables a test: a block with a way out;
   after the round limit `ck hook` refers the matter to the human.
 A merge or a push to the main branch that brings lesson files (`docs/ck/lessons/`) is always refused, also with
-`merge.agent = "ff-only"`: a human merges lessons (ADR-0017). Blocks carry `subjects` (what they were about) for the hook
-log, from which `lessons.py` finds repeated mistakes.
+`merge.agent = "ff-only"`: a human merges lessons (ADR-0017, ADR-0019). So is a `gh api` write of a lesson file that does
+not name a branch of a lesson. Blocks carry `subjects` (what they were about) for the hook log, from which `lessons.py` finds
+repeated mistakes.
 A matter once referred to the human does not come back in later turns until the set of problems changes
 (`.git/ck-adlc/gates/ack.json`).
 """
@@ -30,6 +31,7 @@ import sys
 import time
 from fnmatch import fnmatchcase
 from pathlib import Path
+from urllib.parse import unquote
 
 TEST_FILE = re.compile(
     r"(^|/)(tests?|__tests__|spec|specs)/|(^|/)test_[^/]*\.py$|_test\.(py|go)$|\.(test|spec)\.[cm]?[jt]sx?$"
@@ -208,13 +210,11 @@ def merge_problem(command: str, root: Path, settings: dict) -> str | None:
     branches = main_branches(root, settings)
     current = (git(root, "rev-parse", "--abbrev-ref", "HEAD") or "").strip()
     command = re.sub(r"\\\r?\n", "", command or "")            # a line continued with a backslash is one command
-    for segment in SEGMENT.split(command or ""):
-        words = _words(segment)
-        if words[:3] == ["gh", "pr", "merge"]:
-            return "gh pr merge merges a pull request"
-        if words[:2] == ["gh", "api"] and re.search(r"/merges?\b", segment) and \
-                re.search(r"(-X|--method)\s*['\"]?(PUT|POST)", segment, re.I):
-            return "gh api merges branches or a pull request"
+    found = _commands(command)
+    problem = gh_problem(found, command, branches)
+    if problem:
+        return problem
+    for words in [*map(_words, SEGMENT.split(command)), *found]:
         args = _git_args(words)
         if not args:
             continue
@@ -247,7 +247,7 @@ def merge_problem(command: str, root: Path, settings: dict) -> str | None:
 # remote, not the name of the branch.
 LESSONS = "docs/ck/lessons"
 LESSON_SPEC = f":(top,icase){LESSONS}"
-LESSON_TEXT = re.compile(r"docs[\\/]+ck[\\/]+lessons|lessons\.py['\"]?\s+(propose|reject)", re.I)
+LESSON_TEXT = re.compile(r"docs[\\/]+ck[\\/]+lessons|lessons\.py['\"]?\s+(propose|reject|resolve|sent)", re.I)
 REDIRECT = re.compile(r"^(\d*|&)[<>]")
 VALUE_OPTS = {                               # options whose value is the next word
     "push": {"-o", "--push-option", "--repo", "--receive-pack", "--exec"},
@@ -256,6 +256,211 @@ VALUE_OPTS = {                               # options whose value is the next w
     "pull": {"-s", "--strategy", "-X", "--strategy-option", "-o", "--server-option", "--upload-pack", "--depth",
              "--deepen", "--shallow-since", "--shallow-exclude", "-j", "--jobs", "--refmap", "--cleanup"},
 }
+
+
+LESSON_API = re.compile(rf"^[^\s=]*/contents/+(\./+)*{LESSONS.replace('/', '/+')}(/|$|\?)", re.I)
+LESSON_BRANCH = re.compile(r"(ck/lesson-|lesson/)\w[\w.-]*", re.A)              # the branches `/ck:lessons` creates
+KEYWORDS = {"if", "then", "elif", "else", "while", "until", "do", "!", "{", "coproc"}
+WRAPPERS = {"sudo", "doas", "command", "builtin", "exec", "env", "nohup", "nice", "ionice", "time", "timeout", "gtimeout",
+            "stdbuf", "setsid", "xargs", "parallel", "find", "watch", "winpty", "wsl"}
+SHELLS = {"sh", "bash", "zsh", "dash", "ksh", "fish", "eval", "pwsh", "powershell", "cmd"}
+HEREDOC = re.compile(r"<<-?[ \t]*(['\"\\]?)([\w.-]+)['\"]?")
+
+
+def _name(word: str) -> str:
+    return re.split(r"[/\\]", word)[-1].lower().removesuffix(".exe")
+
+
+class _Reader:
+    """The simple commands of a shell command as lists of words, also those in `$(…)`, backticks, `(…)`, `<(…)`, a heredoc
+    and `bash -c "…"`. Quoted text and comments are not commands. It is a reader for a gate, not a shell: on
+    an open quote the caller adds the parts split at every separator."""
+
+    def __init__(self, text: str, depth: int = 0):
+        self.text, self.depth, self.found = text, depth, []
+
+    def nested(self, text: str) -> None:
+        if self.depth < 5:
+            self.found += _commands(text, self.depth + 1)
+
+    def add(self, words: list[str]) -> None:
+        """A command without what stands before its name: keywords, variables, redirections, `timeout 9`."""
+        while words and (words[0] in KEYWORDS or re.match(r"\w+\+?=", words[0]) or REDIRECT.match(words[0])):
+            words = words[2:] if REDIRECT.match(words[0]) and words[0][-1] in "<>" else words[1:]
+        if words and _name(words[0]) in WRAPPERS:
+            words = words[next((i for i, w in enumerate(words) if _name(w) in SHELLS | {"gh", "git"}), 0):]
+        if not words:
+            return
+        self.found.append(words)
+        if _name(words[0]) in SHELLS:
+            for w in words[1:]:
+                if re.search(r"\s", w):
+                    self.nested(w)
+            self.nested(" ".join(w for w in words[1:] if not re.match(r"[-/]\w+$", w)))
+
+    def substitution(self, i: int) -> int | None:
+        """The end of the `$(…)`, `<(…)` or backticks that start at `i`; None when there are none."""
+        text = self.text
+        if text[i] == "`":
+            end = re.compile(r"(?:[^`\\]|\\.)*`", re.S).match(text, i + 1)
+            if not end:
+                raise ValueError("open backtick")
+            self.nested(re.sub(r"\\([`$\\])", r"\1", text[i + 1:end.end() - 1]))
+            return end.end()
+        return self.read(i + 2, ")") if text[i] in "$<>" and text[i + 1:i + 2] == "(" else None
+
+    def quoted(self, i: int) -> int:
+        """The end of a text in double quotes that starts after `i`."""
+        while i < len(self.text):
+            if self.text[i] == '"':
+                return i + 1
+            i = i + 2 if self.text[i] == "\\" else self.substitution(i) or i + 1 if self.text[i] in "$`" else i + 1
+        raise ValueError("open quote")
+
+    def heredocs(self, i: int, waiting: list[tuple[str, str]], line: list[str]) -> int:
+        """Skips the texts that start at the line `i`; a shell runs its text, and one without quotes runs its `$(…)`."""
+        for quote, end in waiting:
+            body = []
+            while i < len(self.text):
+                row, _, _ = self.text[i:].partition("\n")
+                i += len(row) + 1
+                if row.strip() == end:
+                    break
+                body.append(row)
+            text = "\n".join(body)
+            if any(_name(w) in SHELLS for w in line):
+                self.nested(text)
+            elif not quote and re.search(r"\$\(|`", text):
+                self.nested('"' + re.sub(r'(?<!\\)"', r'\\"', text) + '"')
+        return i
+
+    def read(self, i: int = 0, close: str = "") -> int:
+        text, words, line, waiting, word = self.text, [], [], [], None
+
+        def end_word():
+            nonlocal word
+            if word is not None:
+                words.append(word)
+                line.append(word)
+            word = None
+
+        def end_part():
+            nonlocal words
+            end_word()
+            self.add(words)
+            words = []
+
+        while i < len(text):
+            c = text[i]
+            after = self.substitution(i) if c in "$`<>" else None
+            if after:
+                word, i = (word or "") + text[i:after], after
+            elif c == "'":
+                end = text.find("'", i + 1)
+                if end < 0:
+                    raise ValueError("open quote")
+                word, i = (word or "") + text[i + 1:end], end + 1
+            elif c == '"':
+                end = self.quoted(i + 1)
+                word, i = (word or "") + re.sub(r'\\(["$`\\])', r"\1", text[i + 1:end - 1]), end
+            elif c == "\\":
+                word, i = (word or "") + text[i + 1:i + 2], i + 2
+            elif c == "#" and word is None:
+                i = text.find("\n", i) if "\n" in text[i:] else len(text)
+            elif text.startswith("<<<", i):
+                word, i = (word or "") + "<<<", i + 3
+            elif text.startswith("<<", i) and (m := HEREDOC.match(text, i)):
+                waiting.append((m.group(1), m.group(2)))
+                i = m.end()
+            elif c == "\n":
+                end_part()
+                i, waiting, line = self.heredocs(i + 1, waiting, line), [], []
+            elif c in ";|" or c == "&" and text[i - 1:i] not in ("<", ">") and text[i + 1:i + 2] != ">":
+                end_part()
+                i += 1
+            elif c == "(":
+                end_part()
+                i = self.read(i + 1, ")")
+            elif c == ")":
+                end_part()
+                i += 1
+                if close:
+                    return i
+            elif c.isspace():
+                end_word()
+                i += 1
+            else:
+                word, i = (word or "") + c, i + 1
+        end_part()
+        if close:
+            raise ValueError("open bracket")
+        return i
+
+
+def _commands(command: str, depth: int = 0) -> list[list[str]]:
+    reader = _Reader(command, depth)
+    try:
+        reader.read()
+    except ValueError:
+        for segment in SEGMENT.split(command):
+            reader.add(_words(segment))
+    return reader.found
+
+
+GH_VALUES = {"-X", "--method", "-f", "-F", "--field", "--raw-field", "--input", "-H", "--header", "-q", "--jq", "-t",
+             "--template", "-p", "--preview", "--cache", "--hostname"}      # options of `gh api` with a value
+
+
+def _gh_api(args: list[str]) -> tuple[bool, list[str], list[str], bool]:
+    """(whether `gh api` with these arguments writes, endpoints, fields, whether the body comes from `--input`)."""
+    method, ends, fields, given, i = "", [], [], False, 0
+    while i < len(args):
+        w, i = args[i], i + 1
+        m = re.fullmatch(r"(--[\w-]+)(?:=(.*))?|-i*([XfFHqtp])(.*)", w, re.S)
+        if not m:
+            ends += [unquote(w)] if not w.startswith("-") else []
+            continue
+        opt, value = m.group(1) or f"-{m.group(3)}", m.group(2) if m.group(1) else m.group(4) or None
+        if value is None and opt in GH_VALUES:
+            value, i = "".join(args[i:i + 1]), i + 1
+        if opt in ("-X", "--method"):
+            method = value.lstrip("=").upper()
+        elif opt in ("-f", "-F", "--field", "--raw-field"):
+            fields.append(value)
+        given = given or opt == "--input"
+    return method not in ("GET", "HEAD") and bool(method or fields or given), ends, fields, given
+
+
+def gh_problem(commands: list[list[str]], command: str, branches: set[str]) -> str | None:
+    """`gh` that merges, or that writes a lesson file: without a branch GitHub commits to the main branch, so only a branch
+    that `/ck:lessons` creates counts, named literally in the command."""
+    for words in commands:
+        if _name(words[0]) != "gh":
+            continue
+        args, head = words[1:], []
+        while args and len(head) < 2 and head != ["api"]:
+            w, args = args[0], args[1:]
+            if w in ("-R", "--repo", "--hostname"):
+                args = args[1:]
+            elif not w.startswith("-"):
+                head.append(w)
+        if head == ["pr", "merge"]:
+            return "gh pr merge merges a pull request"
+        if head != ["api"]:
+            continue
+        writes, ends, fields, given = _gh_api(args)
+        if not writes:
+            continue
+        if any(re.search(r"^[^\s=]*/merges?/*($|\?)", e) for e in ends):
+            return "gh api merges branches or a pull request"
+        if not any(LESSON_API.search(e) for e in ends) and (ends or not LESSON_TEXT.search(command)):
+            continue                                 # without an endpoint `xargs` adds it: the whole command counts
+        named = [f[len("branch="):] for f in fields if f.startswith("branch=")]
+        named += [b for e in ends for b in re.findall(r"[?&]branch=([^&]*)", e)]
+        if given or not named or not all(LESSON_BRANCH.fullmatch(b) and b not in branches for b in named):
+            return (f"gh api writes a lesson file ({LESSONS}/) and the command does not name a branch lesson/… or "
+                    "ck/lesson-… for it (without --input); a human merges lessons")
+    return None
 
 
 def _no_redirects(words: list[str]) -> list[str]:
@@ -358,8 +563,13 @@ def _main_updates(command: str, root: Path, branches: set[str], current: str
     """Merges into a main branch and pushes to it: (branch, remote or "", sources, whether a part came before, refs that
     the command fetches)."""
     out, cur, earlier, fetched = [], current, False, set()
-    for segment in SEGMENT.split(command):
-        words = _no_redirects(_words(segment))
+    parts = [_no_redirects(_words(segment)) for segment in SEGMENT.split(command)]
+    known = [_git_args(p) for p in parts]
+    for words in map(_no_redirects, _commands(command)):         # those the split does not see, as in `$(git push …)`
+        args = _git_args(words)
+        if args and args[0] in ("push", "merge", "pull") and args not in known:
+            parts.append(words)
+    for words in parts:
         if not words:
             continue
         args = _git_args(words)
@@ -807,6 +1017,11 @@ def record_review(argv: list[str]) -> int:
     path = Path(out or ".git/ck-adlc/hooks/log.jsonl")
     path = path if path.is_absolute() else root / path
     common = {"t": int(time.time()), "event": "module", "module": "module-gates"}
+    try:                                             # tells a comment repeated after an update from an older one
+        manifest = json.loads((Path(__file__).resolve().parents[1] / "ck-module.json").read_text(encoding="utf-8"))
+        common["version"] = str(manifest["version"])[:40]
+    except (OSError, ValueError, KeyError, TypeError):
+        pass
     rec = {**common, "action": "review", "verdict": args.verdict,
            "important": max(args.important, 1 if args.verdict == "important" else 0)}
     try:

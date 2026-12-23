@@ -151,6 +151,15 @@ def _subjects(res: dict) -> dict:
     return {"subjects": res["subjects"]} if res.get("subjects") else {}
 
 
+def _version(root: Path, module) -> dict:
+    """The log field with the installed version of the module that blocked, so that a mistake repeated after an update can
+    be told from an older one; no field when the manifest does not say it."""
+    modules = (_manifest(root) or {}).get("modules")
+    entry = modules.get(module) if isinstance(modules, dict) and isinstance(module, str) else None
+    version = entry.get("version") if isinstance(entry, dict) else None
+    return {"version": version[:40]} if isinstance(version, str) and version else {}
+
+
 def log_path(root: Path) -> Path:
     from ck import repo
 
@@ -360,11 +369,11 @@ def handle_stop(root: Path, payload: dict) -> tuple[int, str, str]:
         msg = (ESCALATE_EARLY if res.get("escalate") else ESCALATE).format(n=limit, reason=res["reason"])
         _save_state(path, {"blocks": blocks + 1, "escalated": True})
         _log(root, {**base, "result": "escalate", "early": bool(res.get("escalate")), "module": res.get("module"),
-                    **_subjects(res), "reason": res["reason"]})
+                    **_version(root, res.get("module")), **_subjects(res), "reason": res["reason"]})
         return stop_block(f"ck hook: {msg}")
     _save_state(path, {"blocks": blocks + 1})
-    _log(root, {**base, "result": "block", "module": res.get("module"), **_subjects(res),
-                "reason": res["reason"]})
+    _log(root, {**base, "result": "block", "module": res.get("module"), **_version(root, res.get("module")),
+                **_subjects(res), "reason": res["reason"]})
     left = limit - blocks - 1
     return stop_block(f"ck hook: {res['reason']} (round {blocks + 1} of {limit}"
                       + (f"; {left} left)" if left else "; the next block ends in escalation)"))
@@ -376,7 +385,8 @@ def handle_pre(root: Path, payload: dict) -> tuple[int, str, str]:
     if res is None:
         return 0, "", ""
     _log(root, {"event": "pre-tool", "session": payload["session_id"], "host": payload.get("host", ""),
-                "result": "block", "module": res.get("module"), "kind": res.get("kind", ""),
+                "result": "block", "module": res.get("module"), **_version(root, res.get("module")),
+                "kind": res.get("kind", ""),
                 "labels": _labels(trace), "tool": payload.get("tool_name"), **_subjects(res), "reason": res["reason"]})
     return 2, "", f"ck hook: {res['reason']}\n"
 

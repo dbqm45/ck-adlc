@@ -172,12 +172,31 @@ through them one at a time, and nothing is written before the human confirms.
 | `reject <key> --reason "…"` | the mistake is never listed again |
 | `rule <slug> --text "…"` | one line in `## Lessons` in `AGENTS.md`, outside the ck block, within `context.budget.rulesLines` |
 | `pr <slug> [--checked "…"]` | prints the title and body of the pull request, with a "Changes protections" warning when the change touches `gates.lessons.protections` |
+| `send <slug> --what "…" --change "…"` | prints a lesson about the harness for ck-adlc; writes and sends nothing |
+| `sent <slug> [--url <address>]` | saves in the lesson that it was sent (without `--url`: by hand) |
+| `received [--json]`, `resolve <name> --result "…"` | only in ck-adlc: lists and closes the lessons from other projects |
 
 - The script sends nothing and calls no model; the agent opens the pull request with the tools of the session.
 - Merging the pull request accepts the lesson. When the mistake is repeated in two new tasks after the merge, the lesson
   comes back with the note that the change did not help.
-- A lesson about the harness can be sent only from the ck-adlc repo itself; sending from other projects is stage 2.
 - A project with its own `REVIEW.md` should add the categories from the module's template.
+
+### Sending a lesson about the harness to ck-adlc
+
+A lesson about the harness found in another project can be sent to ck-adlc as a pull request with one file
+([ADR-0019](../../docs/adr/0019-harness-lessons-from-projects.md)). The file has the gate, the source, the number of tasks,
+the versions and two texts written for this purpose; nothing is copied from the local lesson.
+
+- **Consent each time.** The agent shows the exact text and the target repo and waits for a clear yes. The repo may be
+  public: the text, the account name and the author of the commit become visible. `ck guard` also asks before a `gh` command
+  that names `docs/ck/lessons/received/`. Without write access the person gets the text and sends it themselves; the agent
+  creates no fork and no issue.
+- **Check for project details.** `send` refuses a text with paths, folder and file names of the repo, names from the remotes,
+  the organization, the git user name, the branch, an absolute path, an IP address, a URL or an e-mail address. It does not know other
+  names, for example of customers: read the text.
+- **Target:** the repo ck comes from (`CK_SELF_REPO` for a company mirror).
+- **Switch off:** `gates.lessons.send = "deny"`; an organization sets it in `enforced`.
+- **Afterwards** the lesson comes back only when the mistake is repeated in two tasks with a newer version of the module.
 
 ## Merge is done by the human
 
@@ -195,7 +214,8 @@ enforce `deny` (`tighten`).
 Lesson files (`docs/ck/lessons/`) are merged only by a human, also with `ff-only`: the hook refuses a merge into the main
 branch or a push to it when the commits that are new for the main branch on the remote change them, or when it cannot tell
 what the source is. In a chained command it checks every ref the command names, the current branch and uncommitted files.
-A `git fetch` or `git pull` of another branch in the same command is refused: fetch in a separate command first. After the
+A `git fetch` or `git pull` of another branch in the same command is refused: fetch in a separate command first. A `gh api`
+write of a lesson file is refused when the command does not name a branch `lesson/…` or `ck/lesson-…`. After the
 human's merge run `git fetch`, so that the hook knows the current state of the remote.
 
 The core guard asks about every `git push`. The module blocks a push to the main branch even when the guard allows
@@ -218,6 +238,7 @@ the push or the human approves by reflex.
 | `gates.merge.agent` | `"deny"` | `ff-only`: the agent merges only by fast-forward and pushes without force; `deny`: not at all. `tighten`. |
 | `gates.merge.branches` | `["main", "master"]` | Branches the agent does not push to and does not merge on (besides the default branch of `origin`). A `grow` list. |
 | `gates.lessons.protections` | guards, gates, hooks, harness settings, CI | Paths whose change by a lesson gets a warning in the pull request. The built-in ones always count; the setting only adds. |
+| `gates.lessons.send` | `"ask"` | `ask`: a lesson about the harness may be sent to ck-adlc after the human accepts the exact text; `deny`: not at all. `tighten`: the organization can enforce `deny`. |
 
 To keep a project from removing the module or a verifier, the organization sets in `enforced`
 `modules.required: ["module-gates"]` and `gates.verify.kinds` (example: `docs/examples/adlc.org.json`).

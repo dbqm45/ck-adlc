@@ -37,6 +37,8 @@ A change from the last 14 days is still "in the window": the report gives their 
 
 `ck info` shows one line when the same mistake appeared in at least two tasks and nobody has decided about it yet;
 `/ck:lessons` goes through them ([ADR-0017](adr/0017-lesson-loop.md)). Metrics of `ck info --stats` do not change.
+A lesson about the harness can be sent to ck-adlc, but not by ck: the script prints a text written for this purpose, without
+log content, and the agent sends it after the human accepts it ([ADR-0019](adr/0019-harness-lessons-from-projects.md)).
 
 - **What counts:** blocks and escalations with the field `subjects` (what the block was about, given by the module) and the
   reviewer's comments: `scope.py review --comment "category|file|short note"` adds one record each with the action
@@ -45,6 +47,9 @@ A change from the last 14 days is still "in the window": the report gives their 
   120 characters.
 - **Task of a record:** the last task started before it; `finish` does not close it (a review comes after it), `abandon`
   does. Without a task the session counts, without a session the day.
+- **Version:** a record of a block and of a reviewer's comment has the version of the module (`version`). A lesson sent to
+  ck-adlc comes back only after repeats in two tasks with a newer version than the one saved when it was sent; a record
+  without a version does not count.
 - **Decisions:** `.git/ck-adlc/lessons.json` in this checkout and the files in `docs/ck/lessons/`.
 
 ## Limitations

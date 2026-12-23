@@ -23,7 +23,7 @@ import statistics
 import time
 from pathlib import Path
 
-from ck import modhooks, repo
+from ck import migrations, modhooks, repo
 
 NONE = "(no path)"
 WEIGHT = {"quick": 0, "bug": 1, "feature": 2, "human": 3}
@@ -223,9 +223,12 @@ def collect(root: Path, days: int | None = None) -> dict:
 LESSONS = "docs/ck/lessons"                         # lesson files, written by the module
 DECISIONS = "ck-adlc/lessons.json"                  # decisions of this checkout, in the git directory
 LESSON_KEY = re.compile(r"[\w.-]+:[\w.-]+:[\w./-]+")
-LESSON_FIELD = re.compile(r"- (Key|Kind|Status|Count|First|Last|Date|What|Change|Reason): (.*)")
+LESSON_FIELD = re.compile(r"- (Key|Kind|Status|Count|First|Last|Date|What|Change|Reason|Sent): (.*)")
 LESSON_DATE = re.compile(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\+00:00")
 DAY = re.compile(r"\d{4}-\d\d-\d\d")
+# When a harness lesson was sent to ck-adlc, the version of its module then, and where to (ADR-0019).
+SENT = re.compile(rf"({LESSON_DATE.pattern}), (\d{{1,5}}\.\d{{1,5}}\.\d{{1,5}}), "
+                  r"(https://[A-Za-z0-9][A-Za-z0-9.-]*(?::\d+)?/[\w./~#%+-]{1,300}|by hand)", re.A)
 
 
 def _day(t: float) -> str:
@@ -233,9 +236,9 @@ def _day(t: float) -> str:
 
 
 def _mistakes(records: list[dict]) -> tuple[dict[str, dict], dict[tuple, float]]:
-    """({key: {module, kind, subject, source, hits: [(time, task)]}}, {task: its first record}). The task of a record is
-    the last one started before it (`finish` does not close it, `abandon` does); without a task the session counts,
-    without a session the day."""
+    """({key: {module, kind, subject, source, hits: [(time, task, module version)]}}, {task: its first record}). The task
+    of a record is the last one started before it (`finish` does not close it, `abandon` does); without a task the session
+    counts, without a session the day."""
     found: dict[str, dict] = {}
     born: dict[tuple, float] = {}
     task = None
@@ -261,8 +264,20 @@ def _mistakes(records: list[dict]) -> tuple[dict[str, dict], dict[tuple, float]]
             m = found.setdefault(f"{module}:{kind}:{subject}", {
                 "module": module, "kind": kind, "subject": subject,
                 "source": "review" if action == "review-comment" else "gate", "hits": []})
-            m["hits"].append((t, unit))
+            m["hits"].append((t, unit, r.get("version")))
     return found, born
+
+
+def parse_sent(value) -> dict | None:
+    """The `Sent` field of a lesson as {date, version, to}, or None."""
+    m = SENT.fullmatch(value) if isinstance(value, str) else None
+    return {"date": m.group(1), "version": m.group(2), "to": m.group(3)} if m else None
+
+
+def newer_version(version, than: str) -> bool:
+    """Whether a log record was made with a newer module version; a record without a readable version was not."""
+    m = re.match(r"\d{1,5}(\.\d{1,5}){2}(?!\d)", version, re.A) if isinstance(version, str) else None
+    return bool(m) and migrations.vtuple(m.group(0)) > migrations.vtuple(than)
 
 
 def check_lesson(data) -> dict | None:
@@ -279,6 +294,8 @@ def check_lesson(data) -> dict | None:
         return None
     if d["status"] == "proposed" and (d.get("kind") not in ("project", "harness") or not d.get("what")
                                       or not d.get("change")):
+        return None
+    if "sent" in d and parse_sent(d["sent"]) is None:
         return None
     history = d.get("history", [])
     if not isinstance(history, list) or not all(isinstance(h, str) for h in history):
@@ -315,7 +332,8 @@ def _main_lessons(root: Path, ref: str) -> dict[str, str]:
 def lessons(root: Path) -> tuple[dict[str, dict], list[str]]:
     """({key: lesson}, damaged files). A lesson is read from the working tree, from the git directory (it holds on every
     branch of this checkout) and from the main branch. A rejection anywhere wins, otherwise the newest version does;
-    `main` says whether the main branch already has that version. A damaged file is reported and decides nothing."""
+    `main` says whether the main branch already has that version. `sent` from any copy counts when it is not older than
+    the newest version, so a new proposal can be sent again. A damaged file is reported and decides nothing."""
     versions: dict[str, list[dict]] = {}
     damaged = []
 
@@ -354,6 +372,10 @@ def lessons(root: Path) -> tuple[dict[str, dict], list[str]]:
         newest = max(found, key=lambda v: (v["status"] == "rejected", v["date"]))
         main = [v for v in found if v["main"] and v["status"] == newest["status"] and v["date"] >= newest["date"]]
         out[key] = {**newest, "file": main[0]["file"] if main else newest["file"], "main": bool(main)}
+        sent = max((v["sent"] for v in found if v.get("sent")), default="")
+        out[key].pop("sent", None)
+        if sent[:len(newest["date"])] >= newest["date"]:
+            out[key]["sent"] = sent
     return out, damaged
 
 
@@ -374,23 +396,28 @@ def lesson_merged(root: Path, lesson: dict) -> int | None:
 def repeats(root: Path) -> dict:
     """Mistakes repeated in at least two tasks that wait for a decision (`new`, most frequent first), the lessons already
     proposed or rejected (`decided`) and damaged lesson files. A merged lesson comes back (`again`) only after repeats in
-    two tasks that began after the merge."""
+    two tasks that began after the merge. For a lesson sent to ck-adlc (`sent`) an update of the harness takes the place of
+    the merge: only repeats made with a newer version of the module count."""
     decided, damaged = lessons(root)
     found, born = _mistakes(read(root))
     new = []
     for key, m in found.items():
         hits, lesson = m["hits"], decided.get(key)
-        if lesson and (lesson["status"] == "rejected" or len({u for _, u in hits}) < 2):
+        if lesson and (lesson["status"] == "rejected" or len({u for _, u, _ in hits}) < 2):
             continue
-        if lesson:
+        sent = parse_sent(lesson.get("sent")) if lesson else None
+        if sent:
+            hits = [h for h in hits if newer_version(h[2], sent["version"])]
+        elif lesson:
             merged_at = lesson_merged(root, lesson)
-            hits = [(t, u) for t, u in hits if merged_at is not None and born[u] > merged_at]
-        tasks = {u for _, u in hits}
+            hits = [h for h in hits if merged_at is not None and born[h[1]] > merged_at]
+        tasks = {u for _, u, _ in hits}
         if len(tasks) < 2:
             continue
-        times = [t for t, _ in hits]
+        times = [t for t, _, _ in hits]
         new.append({"key": key, **{k: m[k] for k in ("module", "kind", "subject", "source")}, "count": len(tasks),
-                    "first": _day(min(times)), "last": _day(max(times)), "again": bool(lesson)})
+                    "first": _day(min(times)), "last": _day(max(times)), "again": bool(lesson),
+                    **({"sent": True} if sent else {})})
     new.sort(key=lambda e: (-e["count"], e["key"]))
     return {"new": new, "decided": [decided[k] for k in sorted(decided)], "damaged": damaged}
 

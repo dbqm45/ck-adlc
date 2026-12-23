@@ -321,6 +321,35 @@ class GuardTest(TempDirMixin, unittest.TestCase):
             with self.subTest(cmd=cmd):
                 self.assertDecision(self.bash(cmd), "allow")
 
+    def test_sending_a_lesson_with_gh_always_asks(self):
+        """Sending lessons to ck-adlc (ADR-0019): what leaves the project becomes public."""
+        cfg = self.root / "adlc.config.json"
+        path = "docs/ck/lessons/received/module-gates-scope-1a2b3c4d.md"
+        sends = (f"gh api -X PUT repos/o/r/contents/{path} -f branch=lesson/x",
+                 f"gh pr create --title t --body 'adds {path}'",
+                 f"gh.exe api repos/o/r/contents/{path.replace('/', '%2F')}", f"cat {path} | gh api x --input -",
+                 f"gh pr create --body-file - <<'EOF'\nadds {path}\nEOF", f'bash -c "gh api repos/o/r/contents/{path}"',
+                 f"GH_TOKEN=x /usr/bin/gh api {path}", "gh api docs/ck/\"lessons\"/received/x.md",
+                 f"cd x && gh api {path.replace('/', chr(92))}", f"r=$(gh api {path})", f'echo "$(gh api {path})"',
+                 f"(gh api {path})", f"{{ gh api {path}; }}", f"if gh api {path}; then x; fi", f"! gh api {path}",
+                 f"timeout 9 gh api {path}", f"env -i gh api {path}", f"ls | xargs -I {{}} gh api {path}",
+                 f'"gh" api {path}',
+                 f"sudo -u me gh api {path}", f"eval 'gh api {path}'", f"echo x\ngh api {path}")
+        for level in ("ask", "allow"):
+            cfg.write_text(json.dumps({"safety": {"guards": {"bash": level}}}), encoding="utf-8")
+            for cmd in sends:
+                with self.subTest(level=level, cmd=cmd):
+                    self.assertDecision(self.bash(cmd), "ask")
+                    self.assertIn("lesson about the harness", self.bash(cmd)[1])
+                    self.assertDecision(self.bash(cmd, headless=True), "deny")
+            for cmd in ("gh pr list", f"cat {path}", "gh pr create --title t --body b", f"ls {path} high",
+                        f"git commit -m 'gh and {path}'", f"grep -rn gh {path}", f"ls | xargs grep gh {path}",
+                        f"git commit -m \"$(cat <<'EOF'\nUse\ngh api {path}\nEOF\n)\"", f"echo 'x; gh api {path}'"):
+                with self.subTest(level=level, cmd=cmd):
+                    self.assertDecision(self.bash(cmd), "allow")
+        cfg.write_text(json.dumps({"safety": {"guards": {"bash": "deny"}}}), encoding="utf-8")
+        self.assertDecision(self.bash(sends[0]), "deny")
+
     def test_ask_format_per_tool(self):
         cmd = "git push"
         _c, out, _e = self.bash(cmd)
