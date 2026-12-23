@@ -23,7 +23,7 @@ Telemetria lokalna, para główna i płatne pomiary za zgodą (Etap 5).
 - **core:** telemetria lokalna `ck info --stats [--days N] [--json]`: metryki per ścieżka zadania z dziennika hooków (tury, rundy weryfikatorów, blokady i eskalacje według rodzaju, odmowy przed narzędziem, czas hooków, deeskalacje, konflikty i czekanie na bramce, weta recenzenta, przekazania) oraz para główna z historii git: czas do merge'a i odsetek revertów albo poprawek `fix:` w 14 dni. Dziennik notuje każde zakończenie tury (wynik, czas, rodzaj blokady, etykiety modułu) i rotuje się po 5 MB.
 - **paths, gates:** (`module-paths` i `module-gates` 0.3.0) rodzaje blokad (`kind`), etykieta ścieżki zadania i zdarzenia modułów w dzienniku (route, start, repro, verify, spec-review, approve, handoff, finish); `/ck:review` zapisuje werdykt recenzenta.
 - **evals:** pilot P0 na Claude Sonnet (6 diffów × 3, ok. 1 USD): oceny spójne (rozrzut 0,17), zgodność z człowiekiem czeka na prawdziwe oceny.
-- **evals:** zestaw 40 zmian do pełnego P0 (`scripts/p0_zestaw.py`) z formularzem oceny dla człowieka i `--diffs` w `scripts/evals.py p0`.
+- **evals:** zestaw 40 zmian do pełnego P0 (`scripts/p0_set.py`) z formularzem oceny dla człowieka i `--diffs` w `scripts/evals.py p0`.
 - **evals:** pass@1 i pass^k w raporcie `scripts/evals.py paths`; płatny pomiar na Claude Code (`--model`) tylko ze zgodą na dany etap (`--consent`) i limitem kosztu (`--budget`, `--run-budget`).
 
 ## [0.8.0] — 2026-12-22
@@ -89,7 +89,7 @@ Moduły mają własne ustawienia.
 - **module:** `ck module check` sprawdza schemat ustawień
 
 ## [0.3.2] — 2026-12-20
-Ostatnie znaleziska z przeglądu przed pilotażem (punkty C, `docs/przeglad-przed-pilotazem.md`).
+Ostatnie znaleziska z przeglądu przed pilotażem (punkty C, `docs/pre-pilot-review.md`).
 ### Fixed
 - **guard:** polecenia dla innej powłoki (`bash -c "…"`, `eval`, `pwsh -Command`, `cmd /c`) sprawdzane pod kątem zapisów jak zwykłe; usuwanie i zapis w kodzie w poleceniu (`shutil.rmtree`, `os.remove`, `fs.rmSync`, `Path.home()…`) liczą się jako zapis
 - **guard:** odczyt pliku z sekretami przez `. .env`, edytor (`vim .env`) i historię gita (`git show HEAD:.env`, `git log -p -- .env`) jest blokowany
@@ -102,7 +102,7 @@ Ostatnie znaleziska z przeglądu przed pilotażem (punkty C, `docs/przeglad-prze
 - **info:** zaufanie Claude Code czytane z `CLAUDE_CONFIG_DIR`, gdy jest ustawiony
 
 ## [0.3.1] — 2026-12-20
-Poprawki z pilotażu zastępczego (`docs/pilotaz-zastepczy.md`): przypadki brzegowe z `tf` i droga uczestnika na dziesięciu publicznych repo, na trzech systemach.
+Poprawki z pilotażu zastępczego (`docs/substitute-pilot.md`): przypadki brzegowe z `tf` i droga uczestnika na dziesięciu publicznych repo, na trzech systemach.
 ### Fixed
 - **lifecycle:** po zgubionym manifeście (przerwana instalacja, usunięty uszkodzony manifest) `ck install` rozpoznaje swoje pliki po treści, więc `ck uninstall` nic nie zostawia; pusty manifest jest odrzucany z instrukcją
 - **install:** tryb zespołowy zapisuje adaptery w `adlc.config.json`, a `ck install` czyta ustawienie `adapters`: klon repo dostaje te same narzędzia i nie jest proszony o commit plików, które już są w gicie
@@ -111,7 +111,7 @@ Poprawki z pilotażu zastępczego (`docs/pilotaz-zastepczy.md`): przypadki brzeg
 - **update:** własny plik tylko do odczytu nie zatrzymuje `ck update --force`, a usuwanie zdejmuje atrybut tylko do odczytu (Windows)
 
 ## [0.3.0] — 2026-12-20
-Poprawki z przeglądu przed pilotażem (`docs/przeglad-przed-pilotazem.md`, punkty A i B).
+Poprawki z przeglądu przed pilotażem (`docs/pre-pilot-review.md`, punkty A i B).
 ### Fixed
 - **lifecycle:** ck nie zapisuje poza repo przez link symboliczny; `--force` zachowuje oryginał w `.ck-adlc/originals/`, a `ck uninstall` go przywraca; pliki obecne przed instalacją lub zmienione przez człowieka zostają
 - **lifecycle:** działa w wielu worktree (wspólna blokada, osobne znaczniki w exclude, hook zostaje, gdy używa go inny worktree); globalny `core.hooksPath` daje ostrzeżenie; czytelny błąd bez gita; same końce linii (CRLF) to nie zmiana

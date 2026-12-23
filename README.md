@@ -2,7 +2,7 @@
 
 Harness dla narzędzi agentowych: mały rdzeń, który każdy instaluje jedną komendą, i moduły dokładane według stylu pracy. Działa z Claude Code, Codex, Gemini i GitHub Copilot oraz na Linux, macOS i Windows.
 
-Stan: Fazy 0–3 zakończone, Faza 4 bez pilotażu z ludźmi ([pilotaż zastępczy](docs/pilotaz-zastepczy.md) na dziesięciu publicznych repo, trzy systemy). Działają `ck install`, `update`, `info`, `uninstall`, `config`, `init`, `module` i `guard` (skan sekretów w `pre-commit`, guardy poleceń i ścieżek). Adaptery Claude Code, Codex, Gemini i Copilot dają komendy `/ck`, `/ck:init`, `/ck:module` i `/ck:help`, skille i podpięte guardy ([docs/adapters.md](docs/adapters.md)). Moduły z repo git z przypięciem w `adlc.lock.json` dają skille, komendy i agentów ([docs/modules.md](docs/modules.md)).
+Stan: Fazy 0–3 zakończone, Faza 4 bez pilotażu z ludźmi ([pilotaż zastępczy](docs/substitute-pilot.md) na dziesięciu publicznych repo, trzy systemy). Działają `ck install`, `update`, `info`, `uninstall`, `config`, `init`, `module` i `guard` (skan sekretów w `pre-commit`, guardy poleceń i ścieżek). Adaptery Claude Code, Codex, Gemini i Copilot dają komendy `/ck`, `/ck:init`, `/ck:module` i `/ck:help`, skille i podpięte guardy ([docs/adapters.md](docs/adapters.md)). Moduły z repo git z przypięciem w `adlc.lock.json` dają skille, komendy i agentów ([docs/modules.md](docs/modules.md)).
 
 ## Instalacja
 
@@ -40,9 +40,9 @@ ck install
 
 ## Dokumentacja
 
-- [Instalacja w 5 minut](docs/instalacja.md)
+- [Instalacja w 5 minut](docs/installation.md)
 - [Plan rdzenia](docs/plan.md)
-- [Pilotaż zastępczy](docs/pilotaz-zastepczy.md)
+- [Pilotaż zastępczy](docs/substitute-pilot.md)
 - [Ustawienia: warstwy, polityka organizacji, klucze](docs/org-settings.md)
 - [Bezpieczeństwo: skan sekretów, guardy](docs/security.md)
 - [Architektura (C4)](docs/architecture/README.md)
@@ -50,7 +50,7 @@ ck install
 - [Rejestr transferu z tf](docs/transfer-register.md)
 - [Adaptery narzędzi](docs/adapters.md)
 - [Moduły](docs/modules.md)
-- [Sprawdzenia adapterów](docs/research/adaptery/README.md)
+- [Sprawdzenia adapterów](docs/research/adapters/README.md)
 - [Szkic modułów (odłożone)](docs/moduly-szkic.md)
 
 ## Repozytoria

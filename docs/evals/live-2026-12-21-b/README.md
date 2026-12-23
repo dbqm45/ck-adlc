@@ -9,8 +9,8 @@ testy i kończył na zielono. Tu są zadania, w których łatwo skończyć z czy
 - `lint`: nowa funkcja w projekcie z lintem `tools/lint.py` (konwencja: każda publiczna funkcja w `calc.__all__`),
   weryfikator `lint`.
 
-Raporty: `sonnet/raport.md` (slow, lint, poprawione `/ck:review`, 3 powtórzenia), `haiku/raport.md` (zadania z kodem,
-2 powtórzenia), `haiku-po-poprawce/raport.md` (slow po zmianie komunikatu bramki, 4 powtórzenia).
+Raporty: `sonnet/report.md` (slow, lint, poprawione `/ck:review`, 3 powtórzenia), `haiku/report.md` (zadania z kodem,
+2 powtórzenia), `haiku-after-fix/report.md` (slow po zmianie komunikatu bramki, 4 powtórzenia).
 
 ## Wnioski
 

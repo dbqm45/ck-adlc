@@ -1,7 +1,7 @@
 # Test 0.6.2 na Claude Haiku (22 gru 2026)
 
 Krótki test nowych bramek z 0.6.1 na prawdziwym modelu: 11 przebiegów, koszt 0,036 USD.
-Dane: `wyniki.jsonl`, `raport.md`, zapisy sesji w `logs/`. Skrypt: `scripts/live.py --model haiku`.
+Dane: `results.jsonl`, `report.md`, zapisy sesji w `logs/`. Skrypt: `scripts/live.py --model haiku`.
 
 | Zadanie | Wariant | Wynik | Co zadziałało |
 | --- | --- | --- | --- |

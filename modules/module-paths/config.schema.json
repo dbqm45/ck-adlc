@@ -1,7 +1,7 @@
 {
   "dir": {
     "type": "string",
-    "default": "docs/ck/zadania",
+    "default": "docs/ck/tasks",
     "help": "katalog plików zadań (DoD, opis buga, dowód repro i weryfikacji); trafiają do commita"
   },
   "quick.limits": {

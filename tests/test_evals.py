@@ -153,8 +153,8 @@ class P0Test(unittest.TestCase):
 
     def test_fixtures_cover_every_diff(self):
         ids = {i for i, _ in evals.p0_items()}
-        human = json.loads((ROOT / "evals/p0/oceny-czlowieka.przyklad.json").read_text("utf-8"))["oceny"]
-        mock = json.loads((ROOT / "evals/p0/atrapa-oceniajacego.json").read_text("utf-8"))["oceny"]
+        human = json.loads((ROOT / "evals/p0/human-ratings.example.json").read_text("utf-8"))["ratings"]
+        mock = json.loads((ROOT / "evals/p0/mock-judge.json").read_text("utf-8"))["ratings"]
         self.assertEqual(set(human), ids)
         self.assertEqual(set(mock), ids)
         self.assertTrue(all(1 <= v <= 5 for v in human.values()))
@@ -307,10 +307,10 @@ class LiveTest(unittest.TestCase):
 
 class P0SetTest(unittest.TestCase):
     def test_set_has_40_items_with_intent_outside_diff_block(self):
-        folder = ROOT / "evals/p0/zestaw/diffy"
+        folder = ROOT / "evals/p0/set/diffs"
         items = evals.p0_items(folder)
         self.assertEqual(len(items), 40)
-        sources = json.loads((folder.parent / "zrodla.json").read_text("utf-8"))["zrodla"]
+        sources = json.loads((folder.parent / "sources.json").read_text("utf-8"))["zrodla"]
         self.assertEqual(sorted(sources), [i for i, _ in items])
         item_id, diff = next((i, d) for i, d in items if d.startswith("Opis zmiany:"))
         prompt = evals.judge_prompt(item_id, diff)

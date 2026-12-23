@@ -1,4 +1,4 @@
-"""Regresje z przeglądu przed pilotażem (docs/przeglad-przed-pilotazem.md); numery A*/B* jak w dokumencie."""
+"""Regresje z przeglądu przed pilotażem (docs/pre-pilot-review.md); numery A*/B* jak w dokumencie."""
 
 import json
 import os

@@ -2,7 +2,7 @@
 
 `ck install --adapter claude,codex,gemini,copilot` (domyślnie wykryte narzędzia) tłumaczy neutralne źródła
 harnessu na pliki, które czyta każde narzędzie. Logika zostaje w `ck`: adapter tylko wskazuje blok w `AGENTS.md`,
-skille `.agents/skills/ck-*`, komendy i `ck guard`. Decyzja: [ADR-0007](adr/0007-adaptery-pliki-lokalne.md).
+skille `.agents/skills/ck-*`, komendy i `ck guard`. Decyzja: [ADR-0007](adr/0007-adapters-local-files.md).
 
 ## Co powstaje
 
@@ -182,4 +182,4 @@ python scripts/hookprobe.py --only claude,codex,gemini
 - Gemini w trybie prywatnym nie zobaczy bloku ck, gdy `GEMINI.md` jest w gicie, a `AGENTS.md` też (blok jest
   wtedy w `.ck-adlc/AGENTS.md`); Codex i Copilot czytają tylko `AGENTS.md`, więc w tym przypadku blok zobaczą
   dopiero w trybie zespołowym. `ck install` mówi o tym w uwagach.
-- Przebieg ręczny w Claude Code, Codex i Gemini zaliczony 2026-12-18 ([faza3-przebieg-reczny.md](faza3-przebieg-reczny.md)); testy automatyczne przechodzą na Linuksie, macOS i Windows.
+- Przebieg ręczny w Claude Code, Codex i Gemini zaliczony 2026-12-18 ([phase3-manual-run.md](phase3-manual-run.md)); testy automatyczne przechodzą na Linuksie, macOS i Windows.

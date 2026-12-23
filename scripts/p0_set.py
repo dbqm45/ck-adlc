@@ -1,17 +1,17 @@
 #!/usr/bin/env python3
 """Zestaw P0 do oceny przez człowieka: 40 zmian z trzech źródeł, w losowej (stałej) kolejności.
 
-    python scripts/p0_zestaw.py [--tf ../tf] [--out evals/p0/zestaw]
+    python scripts/p0_set.py [--tf ../tf] [--out evals/p0/set]
 
 Źródła:
-- 6 diffów z `evals/p0/diffy/` (zestaw atrapy),
+- 6 diffów z `evals/p0/diffs/` (zestaw atrapy),
 - 15 zmian z P2 (`scripts/evals_paths.py`, `CHANGES`): 12 z podłożonym błędem, 3 czyste; opis zmiany to cel
   podany recenzentowi w P2,
 - 19 jednoplikowych wycinków z historii `tf` i `ck-adlc` (commity `fix`/`feat`, 6–40 zmienionych linii); opis
   zmiany to temat commita.
 
-Wynik w `--out`: `diffy/p0-1NN.diff`, pusty `oceny-czlowieka.json` (wartości null do wypełnienia),
-`do-oceny.html` (formularz: ocena 1–5 każdej zmiany i gotowy JSON do skopiowania) oraz `zrodla.json` (skąd
+Wynik w `--out`: `diffs/p0-1NN.diff`, pusty `human-ratings.json` (wartości null do wypełnienia),
+`rating-form.html` (formularz: ocena 1–5 każdej zmiany i gotowy JSON do skopiowania) oraz `sources.json` (skąd
 pochodzi każda zmiana; nie zaglądać przed oceną). Kolejność ustala ziarno, więc ponowne uruchomienie daje
 ten sam zestaw.
 """
@@ -67,7 +67,7 @@ def collect(tf: Path) -> list[tuple[str, str]]:
     import evals_paths as ep
 
     items = []
-    for p in sorted((ROOT / "evals/p0/diffy").glob("*.diff")):
+    for p in sorted((ROOT / "evals/p0/diffs").glob("*.diff")):
         items.append((f"atrapa:{p.stem}", p.read_text("utf-8")))
     for ch in ep.CHANGES:
         old, new = ep.BASE[ch.file].splitlines(keepends=True), ch.text().splitlines(keepends=True)
@@ -97,7 +97,7 @@ label{{margin-right:14px;cursor:pointer}} .done{{border-color:#3b8c57}}
 <h1>P0: ocena zmian</h1>
 <div class="card">{card}</div>
 <p>Oceń każdą zmianę bez porównywania z ocenami modelu. Postęp zapisuje się w przeglądarce. Na końcu skopiuj JSON
-i wklej go do <code>evals/p0/zestaw/oceny-czlowieka.json</code> (albo wyślij w rozmowie).</p>
+i wklej go do <code>evals/p0/set/human-ratings.json</code> (albo wyślij w rozmowie).</p>
 <div class="bar"><b id="cnt"></b></div>
 {items}
 <h2>Wynik</h2>
@@ -105,7 +105,7 @@ i wklej go do <code>evals/p0/zestaw/oceny-czlowieka.json</code> (albo wyślij w 
 <p><button onclick="navigator.clipboard.writeText(document.getElementById('out').value)">Kopiuj JSON</button></p>
 <script>
 const ids = {ids};
-const key = "ck-p0-zestaw";
+const key = "ck-p0-set";
 const st = JSON.parse(localStorage.getItem(key) || "{{}}");
 function upd() {{
   const oceny = {{}}; let n = 0;
@@ -148,27 +148,27 @@ def form(ids: list[str], texts: list[str], card: str) -> str:
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__.split("\n", 1)[0])
     ap.add_argument("--tf", default=str(ROOT.parent / "tf"))
-    ap.add_argument("--out", default=str(ROOT / "evals/p0/zestaw"))
+    ap.add_argument("--out", default=str(ROOT / "evals/p0/set"))
     args = ap.parse_args()
     items = collect(Path(args.tf))
     random.Random(SEED).shuffle(items)
     out = Path(args.out)
-    (out / "diffy").mkdir(parents=True, exist_ok=True)
+    (out / "diffs").mkdir(parents=True, exist_ok=True)
     ids, texts, sources = [], [], {}
     for n, (src, text) in enumerate(items, 101):
         i = f"p0-{n}"
-        (out / "diffy" / f"{i}.diff").write_text(text, encoding="utf-8")
+        (out / "diffs" / f"{i}.diff").write_text(text, encoding="utf-8")
         ids.append(i)
         texts.append(text)
         sources[i] = src
-    (out / "zrodla.json").write_text(json.dumps({"opis": "Skąd pochodzi każda zmiana. Nie zaglądać przed oceną.",
+    (out / "sources.json").write_text(json.dumps({"opis": "Skąd pochodzi każda zmiana. Nie zaglądać przed oceną.",
                                                   "zrodla": sources}, ensure_ascii=False, indent=1) + "\n", "utf-8")
-    template = out / "oceny-czlowieka.json"
+    template = out / "human-ratings.json"
     if not template.exists():
-        template.write_text(json.dumps({"oceniajacy": "człowiek", "oceny": {i: None for i in ids}},
+        template.write_text(json.dumps({"oceniajacy": "człowiek", "ratings": {i: None for i in ids}},
                                        ensure_ascii=False, indent=1) + "\n", "utf-8")
-    card = (ROOT / "evals/p0/karta.md").read_text("utf-8")
-    (out / "do-oceny.html").write_text(form(ids, texts, card), "utf-8")
+    card = (ROOT / "evals/p0/rubric.md").read_text("utf-8")
+    (out / "rating-form.html").write_text(form(ids, texts, card), "utf-8")
     print(f"{len(ids)} zmian w {out}")
     return 0
 

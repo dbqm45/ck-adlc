@@ -1,8 +1,8 @@
 # module-gates
 
 Wspólny koniec każdego zadania: weryfikatory, kontrola zakresu, ochrona testów, świeży recenzent i merge
-przez człowieka ([ADR-0009](../../docs/adr/0009-wspolny-koniec-module-gates.md), plan działania,
-Etap 2). Bramki to hooki modułu ([ADR-0011](../../docs/adr/0011-hooki-modulow.md)), a nie instrukcje dla modelu.
+przez człowieka ([ADR-0009](../../docs/adr/0009-shared-finish-module-gates.md), plan działania,
+Etap 2). Bramki to hooki modułu ([ADR-0011](../../docs/adr/0011-module-hooks.md)), a nie instrukcje dla modelu.
 
 ```bash
 ck module add github:dbqm45/ck-adlc/modules/module-gates@v0.6.0
@@ -143,7 +143,7 @@ Działa zawsze, bez ustawienia, które ją wyłącza.
 
 Krok 4 `/ck:review` zapisuje werdykt recenzenta w lokalnym dzienniku hooków
 (`python .ck-adlc/modules/module-gates/hooks/scope.py review --verdict ok|important --important N`);
-`ck info --stats` liczy z tego weta recenzenta ([docs/telemetria.md](../../docs/telemetria.md)).
+`ck info --stats` liczy z tego weta recenzenta ([docs/telemetry.md](../../docs/telemetry.md)).
 
 ## Merge robi człowiek
 

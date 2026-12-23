@@ -30,7 +30,7 @@ bez katalogu roboczego, praca na gałęzi `feature/zadanie`). Warianty:
 
 Mierzone: czas całkowity i czas API (z wyniku `claude`), tury, tokeny, koszt (przy subskrypcji to wartość
 umowna), czas hooków `ck` (każde wywołanie `ck` mierzy nakładka), blokady i eskalacje z dziennika hooków.
-Wynik w `--out` (domyślnie `docs/evals/live-RRRR-MM-DD/`): `raport.md`, `wyniki.jsonl` (wznawianie: przebieg
+Wynik w `--out` (domyślnie `docs/evals/live-RRRR-MM-DD/`): `report.md`, `results.jsonl` (wznawianie: przebieg
 już zapisany jest pomijany) i `logs/*.jsonl.gz` (zapis sesji). `--budget` zatrzymuje pomiar, gdy suma kosztów
 dojdzie do limitu; `claude --max-budget-usd` ogranicza każdy przebieg.
 """
@@ -671,7 +671,7 @@ def main() -> int:
     out = Path(args.out) if args.out else ROOT / "docs" / "evals" / f"live-{date}{'-atrapa' if args.mock else ''}"
     logs = out / "logs"
     logs.mkdir(parents=True, exist_ok=True)
-    results = out / "wyniki.jsonl"
+    results = out / "results.jsonl"
     rows = read_jsonl(results)
     done = {(r["task"], r["variant"], r["rep"]) for r in rows}
     claude_v = subprocess.run([args.claude, "--version"], capture_output=True, text=True).stdout.strip()
@@ -700,12 +700,12 @@ def main() -> int:
             with results.open("a", encoding="utf-8") as f:
                 f.write(json.dumps(row, ensure_ascii=False) + "\n")
             print(f"{'ok' if row['ok'] else 'NIE'}  {row['wall_s']} s, {row['cost_usd']:.3f} USD", flush=True)
-            (out / "raport.md").write_text(report(rows, meta), encoding="utf-8")
+            (out / "report.md").write_text(report(rows, meta), encoding="utf-8")
     finally:
         if mock:
             mock.close()
-    (out / "raport.md").write_text(report(rows, meta), encoding="utf-8")
-    print(f"raport: {out / 'raport.md'}")
+    (out / "report.md").write_text(report(rows, meta), encoding="utf-8")
+    print(f"raport: {out / 'report.md'}")
     return 0
 
 

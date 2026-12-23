@@ -171,7 +171,7 @@ class QuickTest(PathsBase):
 
     def test_small_change_passes_and_task_file_is_written(self):
         rel = self.start()
-        self.assertTrue(rel.startswith("docs/ck/zadania/") and rel.endswith("-opis-funkcji.md"))
+        self.assertTrue(rel.startswith("docs/ck/tasks/") and rel.endswith("-opis-funkcji.md"))
         self.assertIn("value() ma docstring.", (self.root / rel).read_text("utf-8"))
         self.write("calc.py", 'def value():\n    """Wartość."""\n    return 2\n')
         self.assertIsNone(self.stop())
@@ -249,7 +249,7 @@ class BugTest(PathsBase):
         self.assertEqual(code, 2)
         self.assertIn("przed testem repro", err)
         self.assertEqual(self.pre_write("tests/test_value.py", self.TEST)[0], 0)      # test wolno
-        self.assertEqual(self.pre_write("docs/ck/zadania/notatka.md")[0], 0)        # plik zadania wolno
+        self.assertEqual(self.pre_write("docs/ck/tasks/notatka.md")[0], 0)        # plik zadania wolno
 
     def test_fix_without_repro_blocks_stop(self):
         self.start()

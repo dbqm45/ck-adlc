@@ -1,6 +1,6 @@
 # Plan pomiarów przed projektem ścieżek zadań
 
-Stan: ścieżka A dla P0 i P1 działa (`scripts/evals.py`, wyniki: `docs/evals/2026-12-20-p0-p1-atrapa.md`), dla P2, P3 i P5 od 22 gru 2026 (`scripts/evals.py paths`, wyniki: `docs/evals/2026-12-22-p2-p3-p5-atrapa.md`); ścieżka B ma od 0.9.0 runner z bramką zgody i limitem kosztu (`--consent`, `--budget`), pilot P0 na Claude Sonnet 22 gru 2026 ([evals/2026-12-22-p0-sonnet.md](evals/2026-12-22-p0-sonnet.md)), pełne P0 czeka na oceny człowieka. Decyzja o płatnym pomiarze: później (20 gru 2026).
+Stan: ścieżka A dla P0 i P1 działa (`scripts/evals.py`, wyniki: `docs/evals/2026-12-20-p0-p1-mock.md`), dla P2, P3 i P5 od 22 gru 2026 (`scripts/evals.py paths`, wyniki: `docs/evals/2026-12-22-p2-p3-p5-mock.md`); ścieżka B ma od 0.9.0 runner z bramką zgody i limitem kosztu (`--consent`, `--budget`), pilot P0 na Claude Sonnet 22 gru 2026 ([evals/2026-12-22-p0-sonnet.md](evals/2026-12-22-p0-sonnet.md)), pełne P0 czeka na oceny człowieka. Decyzja o płatnym pomiarze: później (20 gru 2026).
 Podstawa: raport „Skille, persony i subagenci w harnessie” (20 gru 2026) i jego sekcja „Weryfikacja w źródłach
 pierwotnych”, uzupełnione raportem „Kontekst transformerów a ścieżki i tf” (20 gru 2026): P0, P5, liczba powtórzeń,
 zestaw potwierdzający. Wzór narzędzia: `tf` `tools/bench.py` i `tools/bench/persona_ab.py` (przeniesienie do rejestru
@@ -79,16 +79,16 @@ Stan ścieżki A (20 gru 2026):
 
 | Pomiar | Uruchomienie | Co sprawdza atrapa |
 | --- | --- | --- |
-| P0 | `python scripts/evals.py p0 [--k 3] [--human plik.json]` | odczyt oceny z sesji, zgodność, kappa ważona, rozrzut; atrapa oceniającego z `evals/p0/atrapa-oceniajacego.json` |
+| P0 | `python scripts/evals.py p0 [--k 3] [--human plik.json]` | odczyt oceny z sesji, zgodność, kappa ważona, rozrzut; atrapa oceniającego z `evals/p0/mock-judge.json` |
 | P1 | `python scripts/evals.py p1 [--sizes 20,60,180] [--quick]` | odczyt wywołania skilla z zapisu sesji = to, co zleciła atrapa; treść skilla wraca do modelu; precyzja i czułość |
 
 - Atrapa gra „idealny model” według tabeli, więc wynik ma znaną wartość oczekiwaną; narzędzie kończy się błędem
   przy każdej różnicy. W CI: workflow `conformance` (P0 i szybki P1), raport jako artefakt `evals-atrapa`.
 - Jedyny wynik ważny bez modelu: widoczność listy skilli w P1 (co CLI wysyła modelowi). Szczegóły i liczby
-  w `docs/evals/2026-12-20-p0-p1-atrapa.md`.
+  w `docs/evals/2026-12-20-p0-p1-mock.md`.
 - Wariant „przez hook z podpowiedzią” z P1 pominięty: moduły nie dostarczają dziś hooków. Wraca, gdy ścieżki
   zadań dostaną własne hooki.
-- P0 potrzebuje jeszcze prawdziwego zestawu: ok. 40 diffów z ocenami człowieka według `evals/p0/karta.md`
+- P0 potrzebuje jeszcze prawdziwego zestawu: ok. 40 diffów z ocenami człowieka według `evals/p0/rubric.md`
   (dziś 6 przykładowych diffów i przykładowe oceny tylko do sprawdzenia narzędzia).
 
 ## Ścieżka B: płatny pomiar na prawdziwych modelach
@@ -98,7 +98,7 @@ Warunek: ścieżka A zielona i zgoda człowieka na koszt (data i limit wpisane w
 Uruchomienie (od 0.9.0, na razie tylko Claude Code, bo tylko on podaje koszt przebiegu):
 
 ```bash
-python scripts/evals.py p0 --only claude --model claude-sonnet-5-6 --consent p0 --budget 5 --human evals/p0/oceny-czlowieka.json
+python scripts/evals.py p0 --only claude --model claude-sonnet-5-6 --consent p0 --budget 5 --human evals/p0/human-ratings.json
 ```
 
 - `--consent` musi nazywać dokładnie uruchamiany etap: `p0`, `p1` albo `paths:<pomiary>` (np. `paths:p2,p5`).

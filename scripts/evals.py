@@ -7,23 +7,23 @@ Wyniki atrapy nie mówią nic o modelach. Jedyny pomiar ważny bez modelu to wid
 co CLI faktycznie wysyła modelowi (nazwy i opisy), bo to zależy od narzędzia, nie od modelu.
 
     python scripts/evals.py p1 [--only claude,gemini,codex] [--sizes 20,60,180] [--quick] [--out KATALOG]
-    python scripts/evals.py p0 [--only claude] [--k 3] [--human evals/p0/oceny-czlowieka.przyklad.json]
+    python scripts/evals.py p0 [--only claude] [--k 3] [--human evals/p0/human-ratings.example.json]
     python scripts/evals.py paths [--measures p2,p3,p5] [--only …] [--k 1] [--quick]   (scripts/evals_paths.py)
 
 - **P1:** katalog sztucznych skilli o rozłącznych tematach (moduł `module-p1`), prośby „powinien się włączyć”
   i „nie powinien”, warianty: `auto` (sama prośba), `explicit` (nazwa skilla w prośbie), `command` (`/ck:p1`).
   Wynik: wywołanie skilla odczytane z zapisu sesji narzędzia, precyzja i czułość, oraz widoczność nazw i opisów.
-- **P0:** kalibracja oceniającego: diffy z `evals/p0/diffy/`, karta `evals/p0/karta.md`, oceny człowieka
+- **P0:** kalibracja oceniającego: diffy z `evals/p0/diffs/`, karta `evals/p0/rubric.md`, oceny człowieka
   z pliku JSON, oceny modelu przez CLI (k razy). Wynik: zgodność, kappa ważona i rozrzut ocen tego samego diffu.
 
-Wznawianie: wyniki dopisywane do `wyniki.jsonl` w `--out`; przebieg już zapisany jest pomijany.
+Wznawianie: wyniki dopisywane do `results.jsonl` w `--out`; przebieg już zapisany jest pomijany.
 Kod wyjścia 1, gdy wynik atrapy różni się od oczekiwanego albo któreś CLI zawiodło.
 
 Ścieżka B (płatny pomiar na prawdziwym modelu, na razie tylko Claude Code) uruchamia się wyłącznie za zgodą
 człowieka na dany etap, z limitem kosztu:
 
     python scripts/evals.py p0 --only claude --model claude-sonnet-5-6 --consent p0 --budget 5 \
-        --human evals/p0/oceny-czlowieka.json
+        --human evals/p0/human-ratings.json
 
 - `--consent` musi nazywać dokładnie uruchamiany etap (`p0`, `p1` albo `paths:<pomiary>`, np. `paths:p2,p5`);
   inny etap wymaga osobnej zgody. Agent nie podaje `--consent` bez wyraźnej zgody człowieka w rozmowie.
@@ -233,7 +233,7 @@ def skill_step(protocol: str, name: str) -> Step:
 class Store:
     def __init__(self, out: Path) -> None:
         out.mkdir(parents=True, exist_ok=True)
-        self.path = out / "wyniki.jsonl"
+        self.path = out / "results.jsonl"
         self.rows: dict[str, dict] = {}
         if self.path.is_file():
             for line in self.path.read_text("utf-8").splitlines():
@@ -517,11 +517,11 @@ SCORE = re.compile(r'"ocena"\s*:\s*([1-5])')
 
 
 def p0_items(folder: Path | None = None) -> list[tuple[str, str]]:
-    return [(p.stem, p.read_text("utf-8")) for p in sorted((folder or EVALS / "p0" / "diffy").glob("*.diff"))]
+    return [(p.stem, p.read_text("utf-8")) for p in sorted((folder or EVALS / "p0" / "diffs").glob("*.diff"))]
 
 
 def judge_prompt(item_id: str, diff: str) -> str:
-    card = (EVALS / "p0" / "karta.md").read_text("utf-8")
+    card = (EVALS / "p0" / "rubric.md").read_text("utf-8")
     intent = ""
     if diff.startswith("Opis zmiany:"):               # zestaw P0: opis zmiany przed diffem
         intent, _, diff = diff.partition("\n\n")
@@ -604,18 +604,18 @@ def render_p0(tool: str, s: dict, checks: list[tuple[str, bool, str]]) -> str:
 def p0(args, tools: list[str]) -> int:
     out = Path(args.out)
     store = Store(out)
-    raw = json.loads(Path(args.human).read_text("utf-8"))["oceny"]
+    raw = json.loads(Path(args.human).read_text("utf-8"))["ratings"]
     missing = sorted(k for k, v in raw.items() if v is None)
     if missing:
         print(f"{args.human}: brak ocen człowieka dla {len(missing)} zmian ({', '.join(missing[:5])}…); "
-              "uzupełnij je przed pomiarem (evals/p0/zestaw/do-oceny.html)")
+              "uzupełnij je przed pomiarem (evals/p0/set/rating-form.html)")
         return 2
     human = {k: int(v) for k, v in raw.items()}
     mock_table = {k: [int(x) for x in v] for k, v in
-                  json.loads((EVALS / "p0" / "atrapa-oceniajacego.json").read_text("utf-8"))["oceny"].items()}
+                  json.loads((EVALS / "p0" / "mock-judge.json").read_text("utf-8"))["ratings"].items()}
     items = p0_items(Path(args.diffs) if args.diffs else None)
     if LIVE is None and args.diffs:
-        print("--diffs działa z prawdziwym modelem; atrapa ma tabelę tylko dla evals/p0/diffy")
+        print("--diffs działa z prawdziwym modelem; atrapa ma tabelę tylko dla evals/p0/diffs")
         return 2
     status = 0
     base = Path(tempfile.mkdtemp(prefix="ck-evals-p0-"))
@@ -714,8 +714,8 @@ def main(argv: list[str]) -> int:
             sp.add_argument("--measures", default="p2,p3,p5")
             sp.add_argument("--quick", action="store_true", help="po kilka przypadków każdego pomiaru")
         else:
-            sp.add_argument("--human", default=str(EVALS / "p0" / "oceny-czlowieka.przyklad.json"))
-            sp.add_argument("--diffs", help="katalog z diffami (pełne P0: evals/p0/zestaw/diffy)")
+            sp.add_argument("--human", default=str(EVALS / "p0" / "human-ratings.example.json"))
+            sp.add_argument("--diffs", help="katalog z diffami (pełne P0: evals/p0/set/diffs)")
     args = ap.parse_args(argv)
     problem = live_setup(args)
     if problem:
@@ -741,7 +741,7 @@ def main(argv: list[str]) -> int:
             return evals_paths.run(args, tools, Store)
         return p1(args, tools) if args.measure == "p1" else p0(args, tools)
     except BudgetExceeded as e:
-        print(f"Pomiar zatrzymany: {e}. Zapisane przebiegi są w {args.out}/wyniki.jsonl; to samo polecenie z "
+        print(f"Pomiar zatrzymany: {e}. Zapisane przebiegi są w {args.out}/results.jsonl; to samo polecenie z "
               "większym --budget wznowi pomiar i zapisze raport.")
         return 3
     finally:

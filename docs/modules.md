@@ -2,7 +2,7 @@
 
 Moduł dokłada do harnessu skille, komendy i agentów (później ustawienia). Rdzeń go pobiera, sprawdza, przypina
 i generuje jego pliki we wszystkich narzędziach; niczego z modułu nie uruchamia. Decyzje:
-[ADR-0003](adr/0003-format-modulu.md) (format), [ADR-0008](adr/0008-wspolne-repo-modulow.md) (wspólne repo).
+[ADR-0003](adr/0003-module-format.md) (format), [ADR-0008](adr/0008-shared-module-repo.md) (wspólne repo).
 Moduły organizacji: [dbqm45/ck-adlc-modules](https://github.com/dbqm45/ck-adlc-modules) (docelowo `<org>/ck-adlc-modules`).
 
 ## Komendy
@@ -80,7 +80,7 @@ Flagi: `--project` (domyślnie: `adlc.config.json` i `adlc.lock.json`), `--me` (
 
 ## Katalog modułów
 
-`modules.catalog` wskazuje repo z modułami, zwykle wspólne repo organizacji ([ADR-0008](adr/0008-wspolne-repo-modulow.md)):
+`modules.catalog` wskazuje repo z modułami, zwykle wspólne repo organizacji ([ADR-0008](adr/0008-shared-module-repo.md)):
 
 ```json
 { "modules": { "catalog": ["github:<org>/ck-adlc-modules"] } }
@@ -97,7 +97,7 @@ Agent nie zmienia modułów bez człowieka: `ck module add|remove|update`, `ck c
 
 ## Hooki modułu
 
-Moduł może wymusić krok zamiast o nim przypominać ([ADR-0011](adr/0011-hooki-modulow.md)):
+Moduł może wymusić krok zamiast o nim przypominać ([ADR-0011](adr/0011-module-hooks.md)):
 
 ```json
 { "provides": { "hooks": [
@@ -129,7 +129,7 @@ Moduł może wymusić krok zamiast o nim przypominać ([ADR-0011](adr/0011-hooki
   zadania, recenzja, zatwierdzenie). Moduł dopisuje zdarzenie sam do pliku spod `git rev-parse --git-path
   ck-adlc/hooks/log.jsonl`.
 - `ck info --stats [--days N] [--json]`: metryki per ścieżka zadania z dziennika i z historii git
-  ([telemetria.md](telemetria.md)).
+  ([telemetry.md](telemetry.md)).
 
 ## Skille ścieżek
 
@@ -141,7 +141,7 @@ zmianą przez agenta (guard: `.ck-adlc/`). Agent nie może wymieniać skilla śc
 ## Budżet listy skilli
 
 Model widzi listę skilli z opisami przy każdej decyzji, a narzędzia przycinają ją po cichu. W pomiarze P1
-([evals](evals/2026-12-20-p0-p1-atrapa.md)) Claude Code przy 180 skillach pokazał 123 opisy i ukrył ostatnie
+([evals](evals/2026-12-20-p0-p1-mock.md)) Claude Code przy 180 skillach pokazał 123 opisy i ukrył ostatnie
 nazwy w kolejności alfabetycznej; Codex pokazuje same nazwy. `ck` liczy listę dla narzędzi z budżetem
 (`context.budget.skillChars`, domyślnie 8000 znaków dla Claude i Codex, czyli ok. 1% okna 200 tys. tokenów):
 

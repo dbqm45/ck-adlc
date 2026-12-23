@@ -106,7 +106,7 @@ Bez człowieka (`--headless`, zmienna `CK_GUARD_HEADLESS=1` albo `CI`) pytanie s
 `.claude/settings.local.json` (`Bash` → `ck guard bash`, `Read|Write|Edit|MultiEdit|NotebookEdit|Grep|Glob` → `ck guard paths`),
 Codex w `.codex/hooks.json` (`Bash`, `apply_patch|Edit|Write`), Gemini w `.gemini/settings.json` (`BeforeTool`:
 `^run_shell_command$`, `^(write_file|replace|read_file|read_many_files|grep_search|search_file_content|glob)$`), Copilot w `.github/hooks/ck.json` (także `grep` i `glob`).
-Wpisy człowieka zostają; `ck uninstall` usuwa tylko nasze. Szczegóły formatów: [research/adaptery](research/adaptery/README.md).
+Wpisy człowieka zostają; `ck uninstall` usuwa tylko nasze. Szczegóły formatów: [research/adapters](research/adapters/README.md).
 
 Hooki działają dopiero w zaufanym folderze narzędzia (`ck info` pokazuje stan); Codex wymaga też zgody na każdy hook (`/hooks`).
 

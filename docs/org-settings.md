@@ -1,6 +1,6 @@
 # Ustawienia ck-adlc: warstwy, polityka organizacji i klucze
 
-Ten dokument opisuje, jak ustawić ck-adlc na poziomie organizacji, projektu i osoby, jak działa polityka organizacji (`extends`) i jakie klucze ustawień istnieją. Decyzje projektowe są w [ADR-0004](adr/0004-warstwy-ustawien.md) i [ADR-0006](adr/0006-warstwa-organizacji.md).
+Ten dokument opisuje, jak ustawić ck-adlc na poziomie organizacji, projektu i osoby, jak działa polityka organizacji (`extends`) i jakie klucze ustawień istnieją. Decyzje projektowe są w [ADR-0004](adr/0004-settings-layers.md) i [ADR-0006](adr/0006-organization-layer.md).
 
 ## W skrócie
 
@@ -241,7 +241,7 @@ Poświadczenia gita w CI muszą mieć dostęp do repo polityki, jeśli jest pryw
 | `modules.enabled` | lista nazw modułów | `[]` | | wszyscy | włączone moduły (`ck module add` dopisuje) | działa ([modules.md](modules.md)) |
 | `modules.required` | lista nazw modułów | `[]` | `projectOnly`, `grow` | organizacja, projekt | moduły, których osoba nie wyłączy; `ck info` zgłasza brakujące | działa |
 | `modules.catalog` | lista `github:<właściciel>/<repo>` | `[]` | `grow` | wszyscy | repo z modułami, które `ck module available` i `/ck:module` pokazują do włączenia (zwykle wspólne repo modułów organizacji); nie daje prawa instalacji, to robi `modules.sources` | działa ([modules.md](modules.md#katalog-modułów)) |
-| `modules.sources` | lista wzorców źródeł | `["git:github.com/circlek-global/*"]` | `narrow` | wszyscy | skąd wolno instalować moduły; wzorzec obejmuje też ścieżkę w repo, np. `git:github.com/<org>/ck-adlc-modules/*` tylko dla wspólnego repo modułów ([ADR-0008](adr/0008-wspolne-repo-modulow.md)); ścieżka lokalna to `path:…` | działa |
+| `modules.sources` | lista wzorców źródeł | `["git:github.com/circlek-global/*"]` | `narrow` | wszyscy | skąd wolno instalować moduły; wzorzec obejmuje też ścieżkę w repo, np. `git:github.com/<org>/ck-adlc-modules/*` tylko dla wspólnego repo modułów ([ADR-0008](adr/0008-shared-module-repo.md)); ścieżka lokalna to `path:…` | działa |
 | `skills.nameOnlyPrefixes` | lista prefiksów | `[]` | | wszyscy | skille widoczne dla modelu tylko z nazwy (krótki stały opis w katalogu; [modules.md](modules.md#skille-widoczne-tylko-z-nazwy)) | Faza 2 |
 | `models.tiers` | obiekt `{adapter: {fast, std, deep}}` | `{}` | części można zablokować | wszyscy | które modele odpowiadają poziomom `fast`, `std`, `deep` w każdym narzędziu; adapter wpisuje je agentom modułów (`tier`) | działa (agenci) |
 | `models.allowed` | lista wzorców nazw modeli | `["*"]` | `narrow` | wszyscy | dozwolone modele (np. tylko zatwierdzeni dostawcy); model agenta spoza listy jest pomijany z uwagą | działa (agenci) |

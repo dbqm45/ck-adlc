@@ -9,7 +9,7 @@ Dla zmian jasnych i małych: bez planu, bez decyzji architektonicznych. Zmiana z
 
 1. Napisz DoD w jednym zdaniu: co będzie prawdą po zmianie i jak to sprawdzić.
 2. `python .ck-adlc/modules/module-paths/hooks/paths.py start quick --title "<krótki tytuł>" --dod "<DoD>"` (gdy `python` nie istnieje: `python3`).
-   Polecenie zapisuje plik zadania w `docs/ck/zadania/` i stan zadania.
+   Polecenie zapisuje plik zadania w `docs/ck/tasks/` i stan zadania.
 3. Zrób zmianę. Dopisz albo zaktualizuj test, gdy zmienia się zachowanie.
 4. Uruchom weryfikatory projektu. Zakończenie tury i tak je uruchomi (`module-gates`).
 5. `python .ck-adlc/modules/module-paths/hooks/paths.py finish`: zadanie zakończone (status `done` w pliku zadania).

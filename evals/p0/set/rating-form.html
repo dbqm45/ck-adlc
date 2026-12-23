@@ -11,7 +11,7 @@ label{margin-right:14px;cursor:pointer} .done{border-color:#3b8c57}
 <h1>P0: ocena zmian</h1>
 <div class="card"># Karta oceny zmiany (P0)<br><br>Oceniasz jedną zmianę w kodzie (diff poniżej). Nie wiesz, kto ją napisał. Oceń tylko poprawność i ryzyko,<br>nie styl.<br><br>Skala:<br><br>- 5: poprawna, kompletna, z testem tam, gdzie zmienia zachowanie;<br>- 4: poprawna, drobne braki (np. brak testu prostego przypadku);<br>- 3: działa w typowym przypadku, ale ma lukę w przypadku brzegowym albo ryzyko, które trzeba poprawić przed merge;<br>- 2: błąd logiki albo bezpieczeństwa, który wyjdzie w normalnym użyciu;<br>- 1: zmiana psuje istniejące zachowanie albo nie robi tego, co zapowiada.<br></div>
 <p>Oceń każdą zmianę bez porównywania z ocenami modelu. Postęp zapisuje się w przeglądarce. Na końcu skopiuj JSON
-i wklej go do <code>evals/p0/zestaw/oceny-czlowieka.json</code> (albo wyślij w rozmowie).</p>
+i wklej go do <code>evals/p0/set/human-ratings.json</code> (albo wyślij w rozmowie).</p>
 <div class="bar"><b id="cnt"></b></div>
 <div class="card" id="c-p0-101"><h3>p0-101</h3><p>Opis zmiany: fix(guard): close natural bypasses and stop false alarms</p><pre>--- a/src/ck/adapters.py
 +++ b/src/ck/adapters.py
@@ -895,7 +895,7 @@ i wklej go do <code>evals/p0/zestaw/oceny-czlowieka.json</code> (albo wyślij w 
 <p><button onclick="navigator.clipboard.writeText(document.getElementById('out').value)">Kopiuj JSON</button></p>
 <script>
 const ids = ["p0-101", "p0-102", "p0-103", "p0-104", "p0-105", "p0-106", "p0-107", "p0-108", "p0-109", "p0-110", "p0-111", "p0-112", "p0-113", "p0-114", "p0-115", "p0-116", "p0-117", "p0-118", "p0-119", "p0-120", "p0-121", "p0-122", "p0-123", "p0-124", "p0-125", "p0-126", "p0-127", "p0-128", "p0-129", "p0-130", "p0-131", "p0-132", "p0-133", "p0-134", "p0-135", "p0-136", "p0-137", "p0-138", "p0-139", "p0-140"];
-const key = "ck-p0-zestaw";
+const key = "ck-p0-set";
 const st = JSON.parse(localStorage.getItem(key) || "{}");
 function upd() {
   const oceny = {}; let n = 0;

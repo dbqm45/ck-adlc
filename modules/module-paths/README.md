@@ -1,7 +1,7 @@
 # module-paths
 
-Router `/ck:work` i trzy ścieżki zadań: szybka zmiana, bug i feature ([ADR-0010](../../docs/adr/0010-sciezki-module-paths.md),
-[ADR-0012](../../docs/adr/0012-progi-szybkiej-zmiany.md), [ADR-0015](../../docs/adr/0015-sciezka-feature.md), plan działania, Etapy 3 i 4). Wymaga `module-gates`: każda
+Router `/ck:work` i trzy ścieżki zadań: szybka zmiana, bug i feature ([ADR-0010](../../docs/adr/0010-task-paths-module-paths.md),
+[ADR-0012](../../docs/adr/0012-quick-change-limits.md), [ADR-0015](../../docs/adr/0015-feature-path.md), plan działania, Etapy 3 i 4). Wymaga `module-gates`: każda
 ścieżka kończy się tymi samymi bramkami (weryfikatory, zakres, testy, recenzja, merge przez człowieka).
 
 ```
@@ -98,7 +98,7 @@ zmianami jest blokowany. Commit z implementacją musi zawierać plik specyfikacj
 
 | Co | Gdzie |
 | --- | --- |
-| plik zadania: DoD, Current/Expected/Unchanged z repro albo specyfikacja feature z recenzją i zatwierdzeniem | `paths.dir` (domyślnie `docs/ck/zadania/`), do commita |
+| plik zadania: DoD, Current/Expected/Unchanged z repro albo specyfikacja feature z recenzją i zatwierdzeniem | `paths.dir` (domyślnie `docs/ck/tasks/`), do commita |
 | plik przekazania fazy | obok pliku zadania: `<zadanie>.handoff.md` |
 | stan aktywnego zadania (ścieżka, baza, status, repro) | `.git/ck-adlc/paths/task.json`, lokalnie |
 
@@ -110,13 +110,13 @@ odmawia, dopóki poprzednie zadanie nie jest `verified`, `done` albo przekazane 
 Odpowiedź hooka niesie etykietę ścieżki i zadania (`labels`) i rodzaj blokady (`kind`), a polecenia skryptu
 (`route`, `start`, `repro`, `verify`, `spec-review`, `approve`, `handoff`, `finish`) dopisują zdarzenie do
 lokalnego dziennika hooków rdzenia. `ck info --stats` liczy z nich metryki per ścieżka i parę główną (czas do
-merge'a pliku zadania, reverty i poprawki): [docs/telemetria.md](../../docs/telemetria.md).
+merge'a pliku zadania, reverty i poprawki): [docs/telemetry.md](../../docs/telemetry.md).
 
 ## Ustawienia
 
 | Klucz | Domyślnie | Znaczenie |
 | --- | --- | --- |
-| `paths.dir` | `docs/ck/zadania` | katalog plików zadań |
+| `paths.dir` | `docs/ck/tasks` | katalog plików zadań |
 | `paths.quick.limits` | `{"lines": 100, "files": 5}` | progi szybkiej zmiany (ADR-0012) |
 | `paths.quick.ignore` | `[]` | pliki pomijane w progach (np. generowane) |
 | `paths.domainDocs` | `[]` (wzorce domyślne: DOMAIN.md, CONTEXT.md, GLOSSARY.md, `docs/domena*.md`, `docs/domain*.md` …) | dokumenty domeny, do których musi się odwołać specyfikacja; lista `grow` |

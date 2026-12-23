@@ -16,7 +16,7 @@ zalecał jedną bramkę spec+plan: każda kolejna bramka to koszt człowieka, a 
 
 ## Decyzja
 
-1. **Jeden plik specyfikacji na zadanie** w `paths.dir` (domyślnie `docs/ck/zadania/`, do commita): Intent
+1. **Jeden plik specyfikacji na zadanie** w `paths.dir` (domyślnie `docs/ck/tasks/`, do commita): Intent
    (Problem, Outcome, Affected, Constraints, Open questions), Wymagania z kryteriami akceptacji, Unchanged, Plan.
    Ten plik jest „SPEC.md” z planu działania: nazwa zawiera datę i tytuł, żeby zadania się nie nadpisywały.
 2. **Unchanged z odwołaniami.** Każda reguła Unchanged ma odwołanie do pliku w repo (kod albo dokument domeny);

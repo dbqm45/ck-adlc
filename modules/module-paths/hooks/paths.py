@@ -7,7 +7,7 @@ Jeden skrypt w dwóch rolach:
   `repro`, `verify`, `spec-check`, `spec-review`, `approve` (tylko człowiek), `finish`, `handoff`, `status`, `clear`.
 
 Stan aktywnego zadania leży w `.git/ck-adlc/paths/task.json` (poza drzewem gita), a plik zadania z dowodem
-w `paths.dir` (domyślnie `docs/ck/zadania/`, trafia do commita).
+w `paths.dir` (domyślnie `docs/ck/tasks/`, trafia do commita).
 
 Szybka zmiana: DoD w jednym zdaniu, bez planu. Zmiana ponad `paths.quick.limits` (linie, pliki), w ścieżkach
 ryzyka (`paths.riskPaths`, `gates.scope.protectedPaths`) albo w zależnościach idzie raz do człowieka: zadanie
@@ -35,7 +35,7 @@ import unicodedata
 from pathlib import Path
 
 DEFAULTS = {
-    "dir": "docs/ck/zadania",
+    "dir": "docs/ck/tasks",
     "quick.limits": {"lines": 100, "files": 5},
     "quick.ignore": [],
     "riskPaths": ["**/auth/**", "**/security/**", "**/migrations/**", "**/*.sql", "infra/**", "terraform/**",

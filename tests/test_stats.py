@@ -49,22 +49,22 @@ class StatsTest(unittest.TestCase):
         t = 1_000_100
         self.write(
             {"t": t, "event": "module", "action": "route", "labels": {"path": "feature"}},
-            {"t": t + 1, "event": "module", "action": "start", "labels": {"path": "bug", "task": "docs/ck/zadania/a.md"},
+            {"t": t + 1, "event": "module", "action": "start", "labels": {"path": "bug", "task": "docs/ck/tasks/a.md"},
              "routed": "feature"},
-            {"t": t + 2, "event": "module", "action": "repro", "labels": {"path": "bug", "task": "docs/ck/zadania/a.md"}},
+            {"t": t + 2, "event": "module", "action": "repro", "labels": {"path": "bug", "task": "docs/ck/tasks/a.md"}},
             {"t": t + 3, "event": "stop", "result": "block", "kind": "verify", "ms": 400, "labels": {"path": "bug"}},
             {"t": t + 4, "event": "stop", "result": "block", "kind": "verify", "ms": 600, "labels": {"path": "bug"}},
             {"t": t + 5, "event": "pre-tool", "result": "block", "kind": "scope", "labels": {"path": "bug"}},
-            {"t": t + 122, "event": "module", "action": "verify", "labels": {"path": "bug", "task": "docs/ck/zadania/a.md"}},
+            {"t": t + 122, "event": "module", "action": "verify", "labels": {"path": "bug", "task": "docs/ck/tasks/a.md"}},
             {"t": t + 130, "event": "stop", "result": "pass", "ms": 500, "labels": {"path": "bug"}},
             {"t": t + 140, "event": "module", "module": "module-gates", "action": "review", "verdict": "important"},
-            {"t": t + 200, "event": "module", "action": "start", "labels": {"path": "quick", "task": "docs/ck/zadania/b.md"}},
+            {"t": t + 200, "event": "module", "action": "start", "labels": {"path": "quick", "task": "docs/ck/tasks/b.md"}},
             {"t": t + 201, "event": "stop", "result": "escalate", "kind": "quick-limit", "ms": 50,
              "labels": {"path": "quick"}},
             {"t": t + 300, "event": "stop", "result": "pass", "ms": 10},
-            {"t": t + 400, "event": "module", "action": "start", "labels": {"path": "quick", "task": "docs/ck/zadania/c.md"}},
+            {"t": t + 400, "event": "module", "action": "start", "labels": {"path": "quick", "task": "docs/ck/tasks/c.md"}},
             {"t": t + 401, "event": "module", "action": "abandon", "how": "clear",
-             "labels": {"path": "quick", "task": "docs/ck/zadania/c.md"}},
+             "labels": {"path": "quick", "task": "docs/ck/tasks/c.md"}},
         )
         data = stats.collect(self.root)
         bug, quick = data["paths"]["bug"], data["paths"]["quick"]
@@ -90,13 +90,13 @@ class StatsTest(unittest.TestCase):
         day = 86400
         start = 2_000_000
         self.write({"t": start, "event": "module", "action": "start",
-                    "labels": {"path": "bug", "task": "docs/ck/zadania/a.md"}},
+                    "labels": {"path": "bug", "task": "docs/ck/tasks/a.md"}},
                    {"t": start + 10, "event": "module", "action": "start",
-                    "labels": {"path": "bug", "task": "docs/ck/zadania/b.md"}})
+                    "labels": {"path": "bug", "task": "docs/ck/tasks/b.md"}})
         # zadanie a: gałąź, merge po 3 h, potem fix w tym samym pliku po 2 dniach
         git(self.root, "checkout", "-qb", "fa")
-        (self.root / "docs/ck/zadania").mkdir(parents=True)
-        (self.root / "docs/ck/zadania/a.md").write_text("a\n")
+        (self.root / "docs/ck/tasks").mkdir(parents=True)
+        (self.root / "docs/ck/tasks/a.md").write_text("a\n")
         (self.root / "app.py").write_text("x = 2\n")
         self.commit("fix: a", at=start + 3600)
         git(self.root, "checkout", "-q", "main")
@@ -106,7 +106,7 @@ class StatsTest(unittest.TestCase):
         (self.root / "app.py").write_text("x = 3\n")
         self.commit("fix(app): popraw a", at=start + 2 * day)
         # zadanie b: merge po 1 h, później tylko feat w innym pliku
-        (self.root / "docs/ck/zadania/b.md").write_text("b\n")
+        (self.root / "docs/ck/tasks/b.md").write_text("b\n")
         (self.root / "b.py").write_text("y = 1\n")
         self.commit("feat: b", at=start + 2 * day + 3600)
         (self.root / "c.py").write_text("z = 1\n")

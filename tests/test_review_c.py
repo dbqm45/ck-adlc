@@ -1,4 +1,4 @@
-"""Regresje z punktów C przeglądu przed pilotażem (docs/przeglad-przed-pilotazem.md)."""
+"""Regresje z punktów C przeglądu przed pilotażem (docs/pre-pilot-review.md)."""
 
 import json
 import subprocess

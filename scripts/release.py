@@ -25,7 +25,7 @@ import conventional as cc  # noqa: E402
 
 VERSION_FILE = Path("src/ck/__init__.py")
 CHANGELOG = Path("CHANGELOG.md")
-TASKS_DIR = "docs/ck/zadania"
+TASKS_DIR = "docs/ck/tasks"
 VERSION_RE = re.compile(r'^__version__ = "([^"]+)"$', re.M)
 CHANGELOG_HEADER = "# Changelog\n\nAll notable changes to ck-adlc. Format: Keep a Changelog; versions: SemVer.\n"
 

@@ -1,7 +1,7 @@
 # ck-adlc: plan rdzenia
 
 Stan: wersja 5 (tylko rdzeń), 17 gru 2026; Faza 1 zrealizowana 18 gru 2026.
-Zakres: wyłącznie rdzeń harnessu. Moduły (praca nad zadaniami, review, integracje) są odłożone; ich szkic jest w [moduly-szkic.md](moduly-szkic.md), a raport o trybach pracy w [research/](research/tryby-pracy-agentow.md). Rdzeń ma być gotowy na moduły, ale żadnego nie zakłada.
+Zakres: wyłącznie rdzeń harnessu. Moduły (praca nad zadaniami, review, integracje) są odłożone; ich szkic jest w [moduly-szkic.md](moduly-szkic.md), a raport o trybach pracy w [research/](research/agent-working-modes.md). Rdzeń ma być gotowy na moduły, ale żadnego nie zakłada.
 Kolejny krok (moduły, ścieżki zadań, wspólny koniec): [plan-dzialania.md](plan-dzialania.md).
 
 ## 1. Cel
@@ -34,7 +34,7 @@ Czego rdzeń nie robi: nie prowadzi zadań, nie ma faz, bramek, specyfikacji, re
 | 6 | Minimum bezpieczeństwa | `ck guard` (wołane przez hooki) |
 | 7 | Komendy w narzędziu agentowym | `/ck`, `/ck:init`, `/ck:module`, `/ck:help` |
 
-Diagram: [3-Wnetrze-rdzenia](architecture/img/3-Wnetrze-rdzenia.png).
+Diagram: [3-Wnetrze-rdzenia](architecture/img/3-Core-internals.png).
 
 ## 4. Komendy terminala (`ck`)
 
@@ -160,7 +160,7 @@ ck module update [<nazwa>]
 - `add`: pobiera moduł, sprawdza manifest i zgodność z rdzeniem, pokazuje uprawnienia (sieć, zmienne środowiskowe) i prosi o zgodę, robi audyt skilli, kopiuje do `.ck-adlc/modules/<nazwa>/`, rejestruje skille i komendy, przegenerowuje adaptery, zapisuje w warstwie (`--project` → `adlc.config.json` i `adlc.lock.json`, `--me` → `.ck-adlc/me.json`).
 - `remove` modułu wymaganego przez projekt (`modules.required`) z poziomu osoby: błąd.
 - Źródła: wbudowane w pakiet (na razie żadne), ścieżka lokalna, repo git z tagiem. Lista dozwolonych źródeł w ustawieniach (`modules.sources`).
-- Moduły organizacji są we wspólnym repo `<org>/ck-adlc-modules` (katalogi `module-*`, tagi `module-<nazwa>/vX.Y.Z`): `ck module add github:<org>/ck-adlc-modules/module-sdd@module-sdd/v1.2.0`. Osobne repo modułu też działa ([ADR-0008](adr/0008-wspolne-repo-modulow.md)).
+- Moduły organizacji są we wspólnym repo `<org>/ck-adlc-modules` (katalogi `module-*`, tagi `module-<nazwa>/vX.Y.Z`): `ck module add github:<org>/ck-adlc-modules/module-sdd@module-sdd/v1.2.0`. Osobne repo modułu też działa ([ADR-0008](adr/0008-shared-module-repo.md)).
 
 ### 4.6a `ck init`
 
@@ -240,7 +240,7 @@ Hook `pre-commit`: jeśli w repo jest już menedżer hooków (husky, lefthook, p
 | 3 | projekt | `adlc.config.json` | zespół projektu |
 | 4 | osoba | `~/.ck-adlc/config.json`, potem `.ck-adlc/me.json` | programista |
 
-Warstwa organizacji ([ADR-0006](adr/0006-warstwa-organizacji.md), opis: [org-settings.md](org-settings.md)): `"extends": "./adlc.org.json"` (plik w repo) albo `"extends": "github:<org>/<repo>/<plik>@<wersja>"` (pobieranie tylko w `install`/`update`, kopia lokalna, przypięcie w `adlc.lock.json`, różnice w `update`). `defaults` to zalecenia, `enforced` to granice dla projektu i osoby. Wymuszanie: CODEOWNERS na `adlc.config.json` i `ck info` jako wymagany check w CI. Wzór: [examples/adlc.org.json](examples/adlc.org.json).
+Warstwa organizacji ([ADR-0006](adr/0006-organization-layer.md), opis: [org-settings.md](org-settings.md)): `"extends": "./adlc.org.json"` (plik w repo) albo `"extends": "github:<org>/<repo>/<plik>@<wersja>"` (pobieranie tylko w `install`/`update`, kopia lokalna, przypięcie w `adlc.lock.json`, różnice w `update`). `defaults` to zalecenia, `enforced` to granice dla projektu i osoby. Wymuszanie: CODEOWNERS na `adlc.config.json` i `ck info` jako wymagany check w CI. Wzór: [examples/adlc.org.json](examples/adlc.org.json).
 
 Reguły scalania (z `tf` `packs.py`):
 
@@ -335,7 +335,7 @@ Zasady:
 
 ## 10. Adaptery
 
-Stan: sprawdzone na żywych CLI 17 gru 2026 (Claude Code 2.1.352, Codex CLI 0.178.0, Gemini CLI 0.74.1, Copilot CLI 1.0.128). Szczegóły i dowody: [research/adaptery/](research/adaptery/README.md).
+Stan: sprawdzone na żywych CLI 17 gru 2026 (Claude Code 2.1.352, Codex CLI 0.178.0, Gemini CLI 0.74.1, Copilot CLI 1.0.128). Szczegóły i dowody: [research/adapters/](research/adapters/README.md).
 
 | Co | Neutralne źródło | Claude Code | Codex | Gemini | Copilot (CLI, VS Code, cloud) |
 | --- | --- | --- | --- | --- | --- |
@@ -421,7 +421,7 @@ Kryterium: `ck module add ./module-hello` daje `/ck:hello` w narzędziu, `remove
 - [x] Blok w `AGENTS.md` z zasadami bezpieczeństwa, `pre-commit` ze skanem sekretów (`ck guard secrets`, wyjątki `safety.secretAllow`, `--since` dla CI), `ck guard bash|paths` dla czterech formatów hooków ([security.md](security.md)).
 - [x] Podpięcie `ck guard` w plikach narzędzi (z adapterami) i sprawdzenie zaufania folderu w `ck info`.
 - [x] Testy na Linuksie, macOS i Windows w CI (w tym hook `pre-commit` przez `sh` z Git for Windows).
-- [x] Przebieg ręczny kryterium w Claude Code, Codex i Gemini (scenariusz: [faza3-przebieg-reczny.md](faza3-przebieg-reczny.md)); zaliczony 2026-12-18.
+- [x] Przebieg ręczny kryterium w Claude Code, Codex i Gemini (scenariusz: [phase3-manual-run.md](phase3-manual-run.md)); zaliczony 2026-12-18.
 - [x] Nocny test zgodności z prawdziwymi CLI bez kluczy API (`scripts/conformance.py`, workflow `conformance`): Claude Code, Codex i Gemini wczytują skille, komendy i agentów modułu; Copilot ręcznie ([adapters.md](adapters.md#test-zgodności-z-narzędziami)).
 - [x] Testy zachowania z atrapą modelu (`scripts/behavior.py`): guard zatrzymuje polecenia, zapisy i commit z sekretem wydane przez model i przez agenta modułu w Claude Code, Gemini i Codex ([adapters.md](adapters.md#testy-zachowania-z-atrapą-modelu)).
 
@@ -431,9 +431,9 @@ Kryterium: ten sam skill i ta sama komenda działają w trzech narzędziach (prz
 
 - [x] `/ck`, `/ck:init` (z `ck init --facts` i `ck init --section`), `/ck:help`; scenariusz `init-section` w testach zachowania.
 - [x] `/ck:module` z katalogiem (`modules.catalog`, `ck module available`); `ck` zmieniające harness wymaga zgody człowieka także z poziomu agenta (scenariusz `ck-config`).
-- [x] Instrukcja "instalacja w 5 minut" ([instalacja.md](instalacja.md)); czas do sprawdzenia w pilotażu.
-- [x] Przegląd przed pilotażem: cztery niezależne przeglądy, 20 poprawek z testami ([przeglad-przed-pilotazem.md](przeglad-przed-pilotazem.md)).
-- [x] Pilotaż zastępczy (bez ludzi): przypadki brzegowe z `tf` i droga uczestnika na dziesięciu publicznych repo, na trzech systemach ([pilotaz-zastepczy.md](pilotaz-zastepczy.md)); pięć poprawek z testami.
+- [x] Instrukcja "instalacja w 5 minut" ([installation.md](installation.md)); czas do sprawdzenia w pilotażu.
+- [x] Przegląd przed pilotażem: cztery niezależne przeglądy, 20 poprawek z testami ([pre-pilot-review.md](pre-pilot-review.md)).
+- [x] Pilotaż zastępczy (bez ludzi): przypadki brzegowe z `tf` i droga uczestnika na dziesięciu publicznych repo, na trzech systemach ([substitute-pilot.md](substitute-pilot.md)); pięć poprawek z testami.
 - [ ] Pilotaż samego rdzenia z ludźmi: 3–5 osób, różne stosy i narzędzia, tydzień zwykłej pracy przez `/ck` (gdy znajdą się uczestnicy; sprawdzi to, czego zastępczy nie sprawdza).
 
 Kryterium: każdy uczestnik instaluje rdzeń sam w mniej niż 5 minut; `/ck:init` daje `AGENTS.md`, który zespół akceptuje z drobnymi poprawkami; zero kolizji ze skillami użytkowników.

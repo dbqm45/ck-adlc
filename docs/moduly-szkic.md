@@ -12,7 +12,7 @@ Stan: odłożone. Bieżący plan dotyczy tylko rdzenia: [plan.md](plan.md). Ten 
 | `uv tool install` albo `pipx` | skrypt startowy `install.sh` / `install.ps1` (instaluje przez `uv`, także Pythona) |
 | ADR-004 `module-workflow` i typy | ADR-0004 to warstwy ustawień; ADR o pracy nad zadaniami jeszcze nie powstał |
 | moduły w osobnych repo | wspólne repo modułów `ck-adlc-modules` (ADR-0008) |
-Wejście: archiwum `ck-adlc` (kit `tools/ck-adlc` w TS, skille `adlc-*`, notatki `TODO.md`), fabryka `tf` 25.48.0, raport [Tryby pracy agentów nad zadaniami](research/tryby-pracy-agentow.md).
+Wejście: archiwum `ck-adlc` (kit `tools/ck-adlc` w TS, skille `adlc-*`, notatki `TODO.md`), fabryka `tf` 25.48.0, raport [Tryby pracy agentów nad zadaniami](research/agent-working-modes.md).
 Diagramy C4: [`architecture/`](architecture/README.md).
 
 Zmiany względem wersji 3:
@@ -62,7 +62,7 @@ Harness to mały rdzeń, który każdy w organizacji instaluje jedną komendą. 
 └──────────────────────────────────────────────────────────────────────┘
 ```
 
-Widoki: [rdzeń i moduły](architecture/img/2-Rdzen-i-moduly.png), [wnętrze rdzenia](architecture/img/3-Wnetrze-rdzenia.png), [module-workflow](architecture/img/4-Module-workflow.png), [przebieg `/ck:work`](architecture/img/5-Przebieg-ck-work.png).
+Widoki: [rdzeń i moduły](architecture/img/2-Core-and-modules.png), [wnętrze rdzenia](architecture/img/3-Core-internals.png), [module-workflow](architecture/img/4-Module-workflow.png), [przebieg `/ck:work`](architecture/img/5-ck-work-flow.png).
 
 ### 2.1 Rdzeń
 
@@ -240,7 +240,7 @@ Warstwa organizacji: w rdzeniu, wskazywana przez `extends` w `adlc.config.json` 
 
 - **Python 3.10+, tylko biblioteka standardowa** (jak `tf`). Uzasadnienie: przenoszenie z `tf` jest kopiowaniem z testami, a nie przepisywaniem; skrypty robią mało I/O; więcej osób w organizacji może dopisać moduł.
 - **Rust punktowo**: tylko tam, gdzie pomiar pokaże problem (kandydaci: hooki wołane przy każdym wywołaniu narzędzia). Wtedy mały plik binarny wołany przez Pythona, z wersją w czystym Pythonie jako zapasową.
-- **Dystrybucja**: paczka `ck-adlc` z komendą `ck`, instalowana skryptem startowym (`install.sh`, `install.ps1`), który używa `uv` i sam dostarcza Pythona 3.10+, także na Windows ([instalacja.md](instalacja.md)).
+- **Dystrybucja**: paczka `ck-adlc` z komendą `ck`, instalowana skryptem startowym (`install.sh`, `install.ps1`), który używa `uv` i sam dostarcza Pythona 3.10+, także na Windows ([installation.md](installation.md)).
 - **Kit TS** (ok. 5,6 tys. linii) nie jest przenoszony jako kod. Zostaje źródłem wymagań, kontraktów, testów akceptacyjnych i eval (25 zasianych błędów) oraz wiedzy z pilota EBO-17558.
 
 ## 5. Układ repozytoriów
