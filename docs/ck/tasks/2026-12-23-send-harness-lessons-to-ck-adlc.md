@@ -48,29 +48,69 @@ harness is then made in ck-adlc, where its tests are, and a human merges that to
 
 1. **What leaves the project.** `lessons.py send <slug> --what "…" --change "…"` works for a proposed lesson of kind
    `harness` outside ck-adlc and prints, without writing or sending: the target repo, the branch, the path and content
-   of one file, the commit message, and the title and body of the pull request. The file has only: Gate (`module:kind`),
+   of one file, the commit message, and the title and body of the pull request; before them, marked as not sent, the listed
+   words from requirement 3. The file has only: Gate (`module:kind`),
    Source (gate or review), Tasks (the count), Versions (ck and the module), What, Change, `Status: open`. The two texts
-   are written for this purpose; nothing is copied from the local lesson. Criterion: the output has neither the subject
+   are written for this purpose; nothing is copied from the local lesson. Criterion: the file, the branch, the commit message, the title and the body have neither the subject
    of the key (except the fixed list from requirement 3), nor the dates, the slug or the texts of the local lesson when
-   `--what` and `--change` are different; the repo has no new or changed file.
+   `--what` and `--change` are different; the listed words are in none of them unless the text has them; the repo has no new or changed
+   file.
 2. **Name of the file and the branch.** `docs/ck/lessons/received/<module>-<kind>-<hash>.md` and the branch
    `lesson/<same name>`, where the hash is made only from the content that is sent (Gate, What, Change), so nobody can
    guess a path from it. When the branch or the file already exists in the target repo, the agent stops and tells the
    human; it never changes someone else's branch. Criterion: two projects with different subjects and the same texts
    give the same name.
-3. **Check for project details.** `send` refuses, naming the words, when a text contains, as a whole word without letter
-   case: the subject of the key, a path that git tracks here, one part of such a path or a file name without its
-   extension; the name of the repo folder, the owner, repo or host of a remote, the name of the organization's policy,
-   the git user name or the current branch; also an absolute path, a URL or an e-mail address. Parts of paths and the
-   branch count from 4 characters, the other names from 2. The subject `.` (the repo root) is skipped. A fixed list, one
-   constant in the code, is never refused: the subjects of the harness itself (`secret`, `main-branch`, the verifier
-   kinds), files every harness project has (`AGENTS.md`, `CLAUDE.md`, `README.md`, `CHANGELOG.md`, `adlc.config.json`,
-   `adlc.lock.json`, `.ck-adlc`, `docs/ck`) and ordinary words of a repo (`src`, `test`, `tests`, `docs`, `main`,
-   `build`, `lib`, `module`, `modules`, `hooks`, `scripts`, `config`, `commands`, `agents`). The texts are ASCII (the
-   ck-adlc repo is in English), up to 500 characters, and pass the existing check for secrets, line breaks and markers.
-   A value that is not set (no remote, no git user) is skipped; a git command that fails refuses. The check only helps:
-   the reading by the human decides, and the output says so. Criterion: a test for each item, for a lesson about the
-   `secret` gate on the branch `main`, and for a repo without a remote and a git user.
+3. **Check for project details.** The words of the two texts (`--what`, `--change`) are compared, as whole words without letter case, with what the
+   repo says about itself. `send` **refuses**, naming the words, or only **lists** them for the human.
+
+   Refused:
+   - the whole subject of the key, from 2 characters, also when it is a plain word (the subject `.`, the repo root, is
+     skipped); a whole path of this repo (tracked, or new and not ignored) with at least two parts; a part of a path and a file
+     name without its extension, from 4;
+   - whole names, from 2 characters: the repo folder, the owner, repo and host of a remote, the organization's policy (of a
+     `github:` source its owner and repo; a local file is a path), the git user name; the whole branch, from 4;
+   - pieces, from 3 characters: the labels of the host, the words of the user name, the user part of the git e-mail and its
+     parts between `.`, `+`, `-` and `_`, the labels of its domain; a ticket number in the branch such as `ABC-123`, and the parts of the
+     branch between `/`, `-`, `_` and `.`, from 4 characters and not only digits. A branch `ck/lesson-…` is skipped: the harness named
+     it, and the subject is checked on its own. A name with `-`, `_` or `.` also counts when written with spaces;
+   - an absolute path, a URL, an e-mail address or an IPv4 address.
+
+   Listed, not refused, when this is the only reason:
+   - a **plain word** from a path: one word of the letters a-z in lower case or with the first letter upper (`scope`, `user`; not
+     `ledgerSync`, `shop-api`, `v2`). When the text writes it with an upper-case first letter elsewhere than at the start of a
+     sentence, it is used as a name and is refused;
+   - a word of the user name or a part of the user part of the git e-mail that the text writes in lower case (`will`, `mark`) or
+     at the start of a sentence, also when it is the whole user name; a user name of two or more words is refused in any case;
+   - parts of the names of the owner, repo, folder and policy, and of the labels of the host and the e-mail domain, between
+     `-`, `_` and `.`; the rule about an upper-case first letter holds for them too;
+   - a name or piece that is one of: `app`, `api`, `web`, `code`, `dev`, `project`, `service`, `server`, `client`, `backend`, `frontend`, `platform`,
+     `tool`, `tools`, `team`, `user`, `admin`, `info`, `mail`, `corp`, `work`, `workspace`, `repo`.
+
+   Neither refused nor listed, whatever the rules above say, one constant in the code: the subjects of the harness itself (`secret`, `main-branch`, the
+   verifier kinds); the gate kinds and review categories of the two modules, whole and in parts; the files and folders of
+   tools and harness (`AGENTS.md`, `CLAUDE.md`, `README.md`, `CHANGELOG.md`, `adlc.config.json`, `adlc.lock.json`, `.ck-adlc`, `docs/ck`, `tasks`,
+   `lessons`, `lesson`, `received`, `.github`, `.github/workflows`, `.claude`, `.codex`, `.gemini`, `settings.json`, `package.json`,
+   `package-lock.json`, `pyproject.toml`, `requirements.txt`, `Makefile`, `Dockerfile`, `LICENSE`, `SKILL.md`); ordinary words of a repo
+   (common names of technologies such as `docker`, `python`, `json`, and `src`, `test`, `tests`, `docs`, `main`, `build`, `lib`, `module`, `modules`, `hooks`, `scripts`, `config`, `commands`, `agents`); as pieces, and as the whole user name, also
+   `github`, `gitlab`, `bitbucket`, `gmail`, `outlook`, `users`, `noreply`, `git`, `scm`, `www`, the last labels `com`, `org`, `net`, `io`, `dev`, `app`, `co`,
+   `example` and those of two letters, and the branch prefixes `feature`, `feat`, `fix`, `bugfix`, `hotfix`, `chore`, `release`, `develop`,
+   `master`, `claude`.
+
+   The texts are ASCII (the ck-adlc repo is in English), up to 500 characters, and pass the existing check for secrets,
+   line breaks and markers. A value that is not set (no remote, no git user, no e-mail) is skipped; a git command that fails
+   refuses. An e-mail from the git settings is never printed: the refusal says "an e-mail address" without it. The check only
+   helps: the reading by the human decides, and the output says so.
+
+   Criterion: a test for each item; the lists and texts are constants in the test.
+   - With the remote `git@git.acme.example:umbrella/shop-api.git`, the user `Jan Kowalski`, `jan@acme-corp.example` and the branch
+     `feature/ACME-123-wallet` refused are: `acme`, `Kowalski`, `acme-corp`, `ACME-123`, `shop api`, `wallet`.
+   - `wallet` only as a folder is listed, `Wallet` inside a sentence is refused, and on the branch `feature/wallet` both are refused.
+   - The user `Will Smith` with `will.smith@acme-corp.example`, and the user `Will`, do not refuse "the gate will stop"; the user
+     `Claude` does not refuse "Claude Code"; with that e-mail and no remote `acme` is listed and `Acme` inside a sentence refused; a word in two
+     groups follows the order: skipped, refused, listed; the subject `hr` is refused; `ledgerSync` of a new file is refused.
+   - A project with nine ordinary web files, a committed local lesson and a committed spec, on `main` and on `ck/lesson-<slug>`:
+     none of 12 realistic texts is refused, and their plain words are listed.
+   - A lesson about the `secret` gate on the branch `main`; a repo without a remote and a git user.
 4. **Only the harness's own modules.** The module of the key must be `module-gates` or `module-paths`: the name of a
    private module is a project detail too. Criterion: `module-acme:scope:x` is refused.
 5. **Setting.** `gates.lessons.send`: `ask` (default) or `deny`, may only be tightened. `send` refuses before printing
@@ -84,14 +124,15 @@ harness is then made in ck-adlc, where its tests are, and a human merges that to
    with a token (the token is not printed), `git@host:owner/repo` and a local path.
 7. **Consent and sending.** `/ck:lessons` leads the agent: show the human the unchanged output of `send`, say that the
    text, their account name and the author name and e-mail of the commit become visible to everyone who can see the
-   target repo, and wait for a clear yes to this text and this repo. A changed text goes through `send` and the question
+   target repo, and wait for a clear yes to this text and this repo. When words are listed, the
+   agent shows them first, asks whether any of them names a product, a customer or the project, and the yes covers them too. A changed text goes through `send` and the question
    again. Then check for write access; with it create the branch, the one file and the pull request with the tool of the
    session, without cloning ck-adlc into the project, with exactly the printed commit message, title and body: no added
    signature, session link or other line. Without write access or a tool: give the text and the address of the target
    repo; the person sends it themselves (as an issue or a pull request). Besides the instruction, `ck guard` always asks
    before a `gh` command that names `docs/ck/lessons/received/`, also with `safety.guards.bash = "allow"`, and refuses
    where nobody can answer. Criterion: guard tests, also with `allow`; a test checks that the command file has the
-   consent before the first sending step, the ban on additions, forks and issues, and the way out without access.
+   consent and the question about the listed words before the first sending step, the ban on additions, forks and issues, and the way out without access.
 8. **After sending.** `lessons.py sent <slug> [--url <address>]` adds `Sent` (the time, the module version and the https
    address or `by hand`) to the local lesson file and to the decision in the git directory. `Sent` in any copy of the
    lesson counts when it is not older than the `Date` of the newest proposal. `send` then refuses and `list --all` shows
@@ -148,7 +189,8 @@ harness is then made in ck-adlc, where its tests are, and a human merges that to
    `tests/test_security.py`. (7, 9, 10, 11)
 5. `commands/lessons.md`: sending in a project, received lessons in ck-adlc. Tests: `tests/test_lessons.py`. (7, 10)
 6. `docs/adr/0019-harness-lessons-from-projects.md` (what may leave a project, why no fork, trust in received text, the
-   refined point 5 of ADR-0017, the limits: MCP writes and `gh` commands without the path in the text are not seen, a
+   refined point 5 of ADR-0017, what is refused and what is only listed for the human, the limits: a product or customer
+   name that is an ordinary lower-case word in a path is only listed, MCP writes and `gh` commands without the path in the text are not seen, a
    fix only in the core waits for the next module version), `docs/telemetry.md`, `modules/module-gates/README.md`,
    `CHANGELOG.md`, stage 2 of item 6.3 in `docs/plan-dzialania.md`, module version 0.7.0 in
    `modules/module-gates/ck-module.json`. Tests: `tests/test_docs.py`, `tests/test_language.py`.
