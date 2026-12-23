@@ -24,7 +24,6 @@ FILES = {
     "evals/p0/set/diffs/*.diff": "slices of historic code",
     "evals/p0/set/rating-form.html": "embeds slices of historic code",
     "tests/*": "tests use Polish letters as data (encodings, paths, patterns)",
-    ".github/workflows/*": "protected files (gates.scope.protectedPaths): changed only by the human",
 }
 # single lines: file -> fragments that may be there
 LINES: dict[str, tuple[str, ...]] = {

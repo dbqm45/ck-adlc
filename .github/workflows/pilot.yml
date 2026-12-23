@@ -1,7 +1,7 @@
 name: pilot
 
-# Pilotaż zastępczy (scripts/pilot.py): droga uczestnika pilotażu na dziesięciu publicznych repo różnych stosów,
-# na trzech systemach. Instalacja skryptem startowym jak u człowieka, potem ck z tego commita.
+# Substitute pilot (scripts/pilot.py): the path of a pilot participant on ten public repos with different stacks,
+# on three systems. Installation with the install script as a human does it, then ck from this commit.
 
 on:
   workflow_dispatch:
@@ -31,31 +31,31 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.13"
-      - name: instalacja skryptem startowym, z pomiarem czasu (Linux, macOS)
+      - name: installation with the install script, timed (Linux, macOS)
         if: runner.os != 'Windows'
         run: |
           start=$(date +%s)
           sh install.sh "$PWD"
           took=$(( $(date +%s) - start ))
           echo "$HOME/.local/bin" >> "$GITHUB_PATH"
-          echo "Instalacja skryptem startowym: ${took} s (limit 300 s)" | tee -a "$GITHUB_STEP_SUMMARY"
+          echo "Installation with the install script: ${took} s (limit 300 s)" | tee -a "$GITHUB_STEP_SUMMARY"
           test "$took" -lt 300
-      - name: instalacja skryptem startowym, z pomiarem czasu (Windows)
+      - name: installation with the install script, timed (Windows)
         if: runner.os == 'Windows'
         shell: pwsh
         run: |
           $took = (Measure-Command { ./install.ps1 -Source "$PWD" }).TotalSeconds
           "$env:USERPROFILE\.local\bin" | Out-File -FilePath $env:GITHUB_PATH -Append -Encoding utf8
-          "Instalacja skryptem startowym: $([math]::Round($took)) s (limit 300 s)" | Tee-Object -FilePath $env:GITHUB_STEP_SUMMARY -Append
+          "Installation with the install script: $([math]::Round($took)) s (limit 300 s)" | Tee-Object -FilePath $env:GITHUB_STEP_SUMMARY -Append
           if ($took -ge 300) { exit 1 }
-      - name: pilotaż na prawdziwych repo
+      - name: pilot on real repos
         env:
           PYTHONIOENCODING: utf-8
         shell: bash
         run: |
           ck --version
           python scripts/pilot.py --ck ck --report pilot.md --json pilot.json
-      - name: karta zbiorcza w podsumowaniu
+      - name: report card in the job summary
         if: always()
         shell: bash
         run: test -f pilot.md && cat pilot.md >> "$GITHUB_STEP_SUMMARY" || true

@@ -21,14 +21,14 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: ${{ matrix.python }}
-      - name: Testy jednostkowe (tylko biblioteka standardowa)
+      - name: Unit tests (standard library only)
         env:
           PYTHONPATH: src
           PYTHONIOENCODING: utf-8
         run: python -m unittest discover -s tests -v
 
   install-script:
-    name: skrypt startowy (${{ matrix.os }})
+    name: install script (${{ matrix.os }})
     strategy:
       fail-fast: false
       matrix:
@@ -36,13 +36,13 @@ jobs:
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
-      - name: domyślne źródło, czyli najnowsze wydanie (Linux, macOS)
+      - name: default source, the latest release (Linux, macOS)
         if: runner.os != 'Windows'
         run: |
           src=$(CK_INSTALL_PRINT_SOURCE=1 sh install.sh)
           echo "$src"
           echo "$src" | grep -Eq '^git\+https://github\.com/dbqm45/ck-adlc(@v[0-9]+\.[0-9]+\.[0-9]+)?$'
-      - name: domyślne źródło, czyli najnowsze wydanie (Windows PowerShell 5.1)
+      - name: default source, the latest release (Windows PowerShell 5.1)
         if: runner.os == 'Windows'
         shell: powershell
         run: |

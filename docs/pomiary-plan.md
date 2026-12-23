@@ -83,7 +83,7 @@ Stan ścieżki A (20 gru 2026):
 | P1 | `python scripts/evals.py p1 [--sizes 20,60,180] [--quick]` | odczyt wywołania skilla z zapisu sesji = to, co zleciła atrapa; treść skilla wraca do modelu; precyzja i czułość |
 
 - Atrapa gra „idealny model” według tabeli, więc wynik ma znaną wartość oczekiwaną; narzędzie kończy się błędem
-  przy każdej różnicy. W CI: workflow `conformance` (P0 i szybki P1), raport jako artefakt `evals-atrapa`.
+  przy każdej różnicy. W CI: workflow `conformance` (P0 i szybki P1), raport jako artefakt `evals-mock`.
 - Jedyny wynik ważny bez modelu: widoczność listy skilli w P1 (co CLI wysyła modelowi). Szczegóły i liczby
   w `docs/evals/2026-12-20-p0-p1-mock.md`.
 - Wariant „przez hook z podpowiedzią” z P1 pominięty: moduły nie dostarczają dziś hooków. Wraca, gdy ścieżki

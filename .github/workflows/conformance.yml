@@ -1,12 +1,12 @@
 name: conformance
 
-# Co noc i na żądanie: prawdziwe Claude Code, Codex i Gemini CLI (najnowsze wersje) wczytują harness
-# z modułem (skill, komenda, agent). Bez kluczy API: żądania do modelu trafiają do lokalnego serwera.
-# Potem testy zachowania: atrapa modelu zleca polecenia i agentów, guard musi je zatrzymać, a hooki
-# modułu (stop, pre-tool) blokować zakończenie tury i zapis poza zakresem.
-# Na końcu pomiary P0, P1, P2, P3 i P5 na atrapie (`scripts/evals.py`): sprawdzają narzędzie pomiarowe i mierzą,
-# ile nazw i opisów skilli każde CLI wysyła modelowi.
-# Czerwony wynik bez zmian w ck to zwykle zmiana formatu po stronie narzędzia.
+# Every night and on demand: the real Claude Code, Codex and Gemini CLI (latest versions) load the harness
+# with a module (skill, command, agent). No API keys: model requests go to a local server.
+# Then behavior tests: a mock model asks for commands and agents, the guard must stop them, and the module
+# hooks (stop, pre-tool) must block the end of the turn and a write out of scope.
+# At the end the measurements P0, P1, P2, P3 and P5 on the mock (`scripts/evals.py`): they check the measuring tool
+# and count how many skill names and descriptions each CLI sends to the model.
+# A red result without changes in ck usually means a format change on the tool's side.
 on:
   schedule:
     - cron: "17 3 * * *"
@@ -44,23 +44,23 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: "22"
-      - name: Narzędzia agentowe
+      - name: Agent tools
         run: |
           npm install -g @anthropic-ai/claude-code @openai/codex @google/gemini-cli
           claude --version; codex --version; gemini --version
-      - name: Test zgodności
+      - name: Conformance test
         run: python scripts/conformance.py --require
-      - name: Testy zachowania z atrapą modelu
+      - name: Behavior tests with a mock model
         run: python scripts/behavior.py --only claude,gemini,codex --require
-      - name: Pomiary na atrapie modelu (P0, P1, P2, P3, P5)
+      - name: Measurements on a mock model (P0, P1, P2, P3, P5)
         run: |
           python scripts/evals.py p0 --only claude,gemini,codex --require --out evals-out
           python scripts/evals.py p1 --only claude,gemini,codex --require --quick --out evals-out
           python scripts/evals.py paths --only claude,gemini,codex --require --quick --out evals-out
-      - name: Raport pomiarów
+      - name: Measurement report
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: evals-atrapa
+          name: evals-mock
           path: evals-out/
           if-no-files-found: ignore

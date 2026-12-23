@@ -1,7 +1,7 @@
 name: release
 
-# Po wejściu commita "chore(release): X.Y.Z" na main: tag vX.Y.Z i GitHub Release z wpisu w CHANGELOG.md
-# (docs/RELEASING.md). Wersję i wpis przygotowuje człowiek skryptem scripts/release.py.
+# When a commit "chore(release): X.Y.Z" lands on main: tag vX.Y.Z and a GitHub Release from the CHANGELOG.md entry
+# (docs/RELEASING.md). The version and the entry are prepared by a human with scripts/release.py.
 on:
   push:
     branches: [main]
@@ -20,26 +20,26 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.13"
-      - name: Wersja z src/ck/__init__.py
+      - name: Version from src/ck/__init__.py
         id: v
         run: |
           version=$(python -c "import re,pathlib;print(re.search(r'__version__ = \"([^\"]+)\"', pathlib.Path('src/ck/__init__.py').read_text(encoding='utf-8')).group(1))")
           echo "version=$version" >> "$GITHUB_OUTPUT"
           if git rev-parse -q --verify "refs/tags/v$version" >/dev/null; then echo "exists=true" >> "$GITHUB_OUTPUT"; else echo "exists=false" >> "$GITHUB_OUTPUT"; fi
-      - name: Tag i release
+      - name: Tag and release
         if: steps.v.outputs.exists == 'false'
         env:
           GH_TOKEN: ${{ github.token }}
           VERSION: ${{ steps.v.outputs.version }}
         run: |
           if ! python scripts/release_notes.py "$VERSION" > notes.md; then
-            echo "Brak wpisu ## [$VERSION] w CHANGELOG.md; to nie jest commit wydania, pomijam."
+            echo "No entry ## [$VERSION] in CHANGELOG.md; this is not a release commit, skipping."
             exit 0
           fi
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          # tag na bieżącym commicie: token workflow nie może wypchnąć referencji, w której pliki
-          # .github/workflows różnią się od obecnych (wymaga uprawnienia workflows)
+          # tag on the current commit: the workflow token cannot push a ref whose .github/workflows files
+          # differ from the current ones (this needs the workflows permission)
           git tag -a "v$VERSION" -m "Release $VERSION"
           git push origin "v$VERSION"
           gh release create "v$VERSION" --title "ck-adlc $VERSION" --notes-file notes.md
