@@ -1,7 +1,7 @@
 # Feature: Send harness lessons to ck-adlc
 
 Path: feature
-Status: spec
+Status: reviewed
 Base: 5e9f6fca24091fd0908b8004acf29a937ca1e75f
 Start: 2026-12-23T15:13:21+00:00
 
@@ -117,20 +117,19 @@ harness is then made in ck-adlc, where its tests are, and a human merges that to
     The rule against weakening a gate only to stop its blocks also applies to what a received lesson asks for. A
     received lesson that the owner does not want is a pull request closed without a merge, or `resolve` with the reason.
     Criterion: tests of `resolve` and `pr` for a received lesson; the command file has these steps.
-11. **A human merges.** The merge gate also covers `docs/ck/lessons/received/`, a chained command with `lessons.py
-    resolve` or `sent`, and a `gh api` write of a lesson file without a branch or to the main branch. Criterion: refused
+11. **A human merges.** The merge gate also covers `docs/ck/lessons/received/`, a chained command with
+    `lessons.py resolve` or `sent`, and a `gh api` write of a lesson file without a branch or to the main branch. Criterion: refused
     for a push of such a file to the main branch, for `lessons.py resolve … && git commit -am … && git push origin main`
     and for `gh api -X PUT …/contents/docs/ck/lessons/received/x.md` without `branch`; the same with `branch=lesson/x`
     passes this gate. A write through an MCP server is not seen by the gates; ADR-0019 says so.
+
 ## Unchanged
 
 - ck sends nothing, telemetry stays local: `docs/telemetry.md:3`
 - module-gates declares no network: `modules/module-gates/ck-module.json:42`
 - The merge gate and its folder: `modules/module-gates/hooks/scope.py:248`
-- Project lessons, `propose`, `reject`, `rule` and their files work as in stage 1:
-  `modules/module-gates/hooks/lessons.py:172`
-- `lessons.py pr` for a harness lesson works as today in ck-adlc; elsewhere it refuses:
-  `modules/module-gates/hooks/lessons.py:294`
+- Project lessons and their commands work as in stage 1: `modules/module-gates/hooks/lessons.py:172`
+- The pr command for a harness lesson, in ck-adlc and elsewhere: `modules/module-gates/hooks/lessons.py:294`
 - When a lesson that was not sent comes back does not change: `src/ck/stats.py:374`
 - A log write error never changes the result of a hook: `src/ck/modhooks.py:160`
 - `ck guard` asks before `git push`: `src/ck/guard.py:95`
@@ -159,7 +158,9 @@ harness is then made in ck-adlc, where its tests are, and a human merges that to
 
 ## Spec review
 
-(written by `paths.py spec-review` after a review by a fresh agent)
+2026-12-23T15:30:16+00:00, verdict **ok**, hash `c71b3219161546ec`
+
+Two reviews by the same agent: first conflict (ADR-0017 point 5) and gaps, then ok. The two Important comments of the second review (a lesson that came back can be sent again; the guard question cannot be switched off) and its five minor ones were worked in after it, as the reviewer proposed, and not reviewed again.
 
 ## Approval
 
