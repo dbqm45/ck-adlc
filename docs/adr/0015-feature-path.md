@@ -27,7 +27,9 @@ recommended one spec+plan gate: every further gate costs human time, and the evi
    decides. `conflict` refers the matter to the human and blocks approval without `--despite-conflict`.
 4. **Approved by the human, outside the agent session**: `paths.py approve` in their own terminal. The `pre-tool` hook rejects
    an `approve` call made by the agent. The approval covers the hash of the specification content; a change after the approval
-   invalidates it. Until the approval the hook rejects writes outside the specification file, and an end of turn with such changes is
+   invalidates it. (Changed by [ADR-0018](0018-approval-in-chat-and-resume.md): in Claude Code the human can also
+   approve with a message in the conversation.)
+   Until the approval the hook rejects writes outside the specification file, and an end of turn with such changes is
    blocked.
 5. **A new session at the phase boundary** (R8): `paths.py handoff` writes a handoff file next to the specification (phase,
    state, changed files, note, command that starts the next session). When the tool provides the session transcript

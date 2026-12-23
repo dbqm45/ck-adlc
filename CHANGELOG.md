@@ -7,7 +7,11 @@ All notable changes to ck-adlc. Format: Keep a Changelog; versions: SemVer.
 - **gates:** (`module-gates` 0.6.0) lesson loop, stage 1 (ADR-0017): `/ck:lessons` turns a mistake repeated in two tasks into a pull request with a rule in `AGENTS.md` or a fix of the harness, after the human's confirmation. `lessons.py list|propose|reject|rule|pr` writes the lesson files in `docs/ck/lessons/`; the setting `gates.lessons.protections` adds paths whose change gets a warning in the pull request.
 - **gates:** `/ck:review` saves the reviewer's "Important" comments with a category (`scope.py review --comment "category|file|short note"`).
 - **core:** a module's hook reply may carry `subjects` (what a block was about), saved in the hook log. `ck info` shows the number of repeated mistakes without a decision, and `ck info --json` the location of the `ck` package.
+- **paths:** (`module-paths` 0.5.0) in Claude Code the human can approve a feature spec with the message `approve <hash>` in the conversation, also in a cloud session without a terminal (ADR-0018). The setting `paths.approve.inChat = "deny"` keeps the approval in the terminal; Codex, Gemini CLI and Copilot always do.
+- **paths:** `paths.py resume <spec file>` continues a feature on another machine from its committed spec file, which now has `Base:` in the header. The human approves again after seeing what could not be checked. `status` without a task lists the unfinished features, and the handoff file has the messages for the new session.
 ### Changed
+- **paths:** `spec-review --verdict ok` no longer replaces a `conflict` for the same content, and `approve` refuses in the shell of an agent tool (`CLAUDECODE`) without the human's message.
+- **core:** `ck guard` asks before a write to the session records of the tools (`~/.claude/projects/**/*.jsonl`, `~/.codex/sessions/**`); the agent's memory there stays writable.
 - **gates:** the merge gate refuses the agent a merge into the main branch or a push to it that brings lesson files, also with `gates.merge.agent = "ff-only"`; `git push --branches` is refused like `--all`.
 
 ## [0.11.0] — 2026-12-23

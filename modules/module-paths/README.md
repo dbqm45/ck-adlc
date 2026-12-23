@@ -1,7 +1,8 @@
 # module-paths
 
 The `/ck:work` router and three task paths: quick change, bug and feature ([ADR-0010](../../docs/adr/0010-task-paths-module-paths.md),
-[ADR-0012](../../docs/adr/0012-quick-change-limits.md), [ADR-0015](../../docs/adr/0015-feature-path.md), action plan, Stages 3 and 4). Requires `module-gates`: every
+[ADR-0012](../../docs/adr/0012-quick-change-limits.md), [ADR-0015](../../docs/adr/0015-feature-path.md),
+[ADR-0018](../../docs/adr/0018-approval-in-chat-and-resume.md), action plan, Stages 3 and 4). Requires `module-gates`: every
 path ends with the same gates (verifiers, scope, tests, review, merge by the human).
 
 ```
@@ -75,15 +76,39 @@ Specification before code and one spec+plan gate, approved by the human.
    has domain documents (`paths.domainDocs`, `ck init --facts` → `domain`), the spec must refer to them.
 4. Review by the `ck-paths-spec-reviewer` agent (fresh context, read only): a contradiction with the domain or
    with Unchanged gives `conflict`. `paths.py spec-review --verdict ok|conflict --notes …` saves the result.
-5. The end of the turn refers the matter to the human: `paths.py approve` in their terminal (a hook rejects it for the agent).
-   The approval applies to the content hash; changing the spec afterwards invalidates it. `--despite-conflict` approves
-   despite the conflict, with an entry in the file.
+5. The end of the turn refers the matter to the human, who approves in one of two ways (next section). The approval applies
+   to the content hash; changing the spec afterwards invalidates it. A `conflict` needs an approval despite the conflict,
+   with an entry in the file; `ok` for the same content does not take a `conflict` back.
 6. `paths.py handoff --note …` (or `/ck:handoff`): the handoff file `<task>.handoff.md` with the start command for
    a new session and the phase effort. Implementation in a new session.
 7. Implementation according to the plan, `paths.py finish`, a commit with the spec, `/ck:review`.
 
 Until approval the `pre-tool` hook rejects writes outside the spec file (tests included), and the end of the turn with such
 changes is blocked. The commit with the implementation must contain the spec file.
+
+### Approval by the human
+
+- **In the conversation (Claude Code):** the human sends a message that is only `approve <hash>` (with a conflict:
+  `approve <hash> despite conflict`), and the agent then runs `paths.py approve`. The `pre-tool` hook lets this one command
+  through when the latest message of the human in the session record is exactly that, with the hash of the current spec,
+  newer than the review and not used before. Only messages that Claude Code marks as typed by the human count: not tool
+  results, other agents, notifications, scheduled messages or `claude -p`. When a newer message has no known author (also an
+  interruption or a message waiting in the queue), the hook refuses; the human sends the approval again.
+- **In the terminal:** `paths.py approve [--despite-conflict]`. The only way in Codex, Gemini CLI and Copilot, which do not
+  mark who wrote a message, and with `paths.approve.inChat = "deny"`. The script refuses in the shell of an agent tool
+  (`CLAUDECODE`) without the permission from the hook.
+
+The file and the state say which way it was: the git name, or "by the human in the conversation" with the session id.
+
+### Resume on another machine
+
+`paths.py resume <spec file> [--base <commit>] [--replace]` restores a feature from its committed spec file: title, base
+(`Base:` in the header, `--base` only for a file without it) and the review when it covers the current text. The approval
+does not move: the human sends the message again. `resume` prints what it could not check (the verdict, the base, the files
+changed since the base), because the file can be edited. Until the approval the gate compares with the commit at `resume`, so
+work already committed stays. In a shallow clone: `git fetch --unshallow` first. `paths.py status` without a task lists the
+unfinished feature specs. Quick changes and bugs cannot be resumed: they have no phase boundary, and the proof of a repro
+test belongs to the machine where it ran.
 
 ## Phase boundary and effort
 
@@ -101,6 +126,7 @@ changes is blocked. The commit with the implementation must contain the spec fil
 | task file: DoD, Current/Expected/Unchanged with repro, or the feature spec with the review and the approval | `paths.dir` (default `docs/ck/tasks/`), to be committed |
 | phase handoff file | next to the task file: `<task>.handoff.md` |
 | state of the active task (path, base, status, repro) | `.git/ck-adlc/paths/task.json`, local |
+| permission for one `approve` (two minutes) and ids of used messages | `.git/ck-adlc/paths/approval.json`, local |
 
 `paths.py status` shows the active task, `paths.py clear` clears it (the task file stays; an unfinished task goes to telemetry as abandoned, same as with `start --replace`). A new `start`
 refuses until the previous task is `verified`, `done` or referred to the human (`--replace` replaces it).
@@ -108,7 +134,7 @@ refuses until the previous task is `verified`, `done` or referred to the human (
 ## Telemetry
 
 The hook response carries the path and task labels (`labels`) and the kind of block (`kind`), and the script commands
-(`route`, `start`, `repro`, `verify`, `spec-review`, `approve`, `handoff`, `finish`) append an event to
+(`route`, `start`, `repro`, `verify`, `spec-review`, `approve`, `resume`, `handoff`, `finish`) append an event to
 the core's local hook log. From these `ck info --stats` counts metrics per path and the main pair (time to
 merge of the task file, reverts and fixes): [docs/telemetry.md](../../docs/telemetry.md).
 
@@ -122,13 +148,15 @@ merge of the task file, reverts and fixes): [docs/telemetry.md](../../docs/telem
 | `paths.domainDocs` | `[]` (default patterns: DOMAIN.md, CONTEXT.md, GLOSSARY.md, `docs/domena*.md`, `docs/domain*.md` …) | domain documents the spec must refer to; a `grow` list |
 | `paths.effort` | `{}` (quick low, bug medium, feature.spec high, feature.impl medium, review medium) | effort per path and phase |
 | `paths.phase.warn` | `{"tokens": 80000}` | context threshold after which the end of the turn suggests a new session; 0 turns it off |
+| `paths.approve.inChat` | `allow` | `allow`: approval in the conversation or in the terminal; `deny`: only in the terminal. A person can only tighten it, the organization can enforce `deny` |
 | `paths.riskPaths` | auth, security, migrations, `*.sql`, infra, terraform, deploy, k8s, helm, `.github`, `.env*`, secrets | always need a plan; a `grow` list: the project and the person can add, not remove |
 
 ## Limitations
 
 - The refactor, spike and epic paths do not exist yet: the router sends them to feature or to the human.
-- The `approve` block is a pattern on the shell command: it protects against a shortcut, not a deliberate workaround; the
-  approval entry with the person's name and the hash is in the spec file.
+- The approval gate protects against a mistake and a shortcut, not a deliberate workaround (a hidden write to the state or
+  to the session record); the approval entry with its author and the hash is in the spec file.
+- After `resume` the review and the base come from a file the agent can edit: look at what `resume` printed.
 - `spec-check` does not understand the content; a contradiction in meaning with the domain is pointed out by the reviewer.
 - The limits are counted at the end of the turn, so the agent can exceed them within one turn; it then finishes
   with a report instead of developing the change.

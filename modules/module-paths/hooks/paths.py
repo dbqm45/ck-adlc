@@ -1,10 +1,12 @@
-"""module-paths: the task paths quick change, bug and feature, and the router rules (ADR-0010, ADR-0012, ADR-0015).
+"""module-paths: the task paths quick change, bug and feature, and the router rules (ADR-0010, ADR-0012, ADR-0015,
+ADR-0018).
 
 One script in two roles:
 
 - **hook** (`ck hook stop|pre-tool` calls it without arguments, JSON on stdin): guards the path of the active task;
 - **command for the agent** (`python .ck-adlc/modules/module-paths/hooks/paths.py <command>`): `route`, `start`,
-  `repro`, `verify`, `spec-check`, `spec-review`, `approve` (human only), `finish`, `handoff`, `status`, `clear`.
+  `repro`, `verify`, `spec-check`, `spec-review`, `approve` (only with the human's consent), `resume`, `finish`,
+  `handoff`, `status`, `clear`.
 
 The state of the active task is in `.git/ck-adlc/paths/task.json` (outside the git tree), and the task file with
 the evidence is in `paths.dir` (default `docs/ck/tasks/`, goes into the commit).
@@ -17,7 +19,8 @@ Bug: Current / Expected / Unchanged, then a repro test that fails for the given 
 (`repro` refuses when the code has already changed; the `pre-tool` hook rejects code writes before repro), the fix
 and `verify` (the same test passes). The pair of runs goes into the task file. Only status `verified` ends the path.
 
-Feature: intent, specification, review, approval by the human, handoff, implementation (`feature.py`).
+Feature: intent, specification, review, approval by the human, handoff, implementation (`feature.py`). `resume` restores
+a feature from its committed spec file on another machine.
 """
 
 from __future__ import annotations
@@ -43,6 +46,7 @@ DEFAULTS = {
     "domainDocs": [],                       # empty list: default patterns from feature.DOMAIN_DEFAULT
     "effort": {},                           # empty: feature.EFFORT_DEFAULT
     "phase.warn": {"tokens": 80000},
+    "approve.inChat": "allow",
 }
 PATHS = ("quick", "bug", "feature")
 DONE = ("verified", "escalated", "done")
@@ -468,7 +472,7 @@ def cmd_verify(args, root: Path) -> int:
 def cmd_feature(args, root: Path) -> int:
     import feature
     return {"spec-check": feature.cmd_check, "spec-review": feature.cmd_review, "approve": feature.cmd_approve,
-            "finish": feature.cmd_finish}[args.command](args, root)
+            "finish": feature.cmd_finish, "resume": feature.cmd_resume}[args.command](args, root)
 
 
 def cmd_handoff(args, root: Path) -> int:
@@ -490,7 +494,12 @@ def cmd_handoff(args, root: Path) -> int:
 
 
 def cmd_status(args, root: Path) -> int:
-    print(json.dumps(load_state(root) or {"path": None}, ensure_ascii=False, indent=2))
+    import feature
+    state = load_state(root)
+    if not state or state.get("status") in DONE:
+        features = feature.unfinished(root, settings_from_ck(root))
+        state = {**(state or {"path": None}), **({"unfinished_features": features} if features else {})}
+    print(json.dumps(state, ensure_ascii=False, indent=2))
     return 0
 
 
@@ -571,11 +580,13 @@ def hook_pre(data: dict, root: Path, state: dict, settings: dict) -> dict:
 
 def hook_stop(data: dict, root: Path, state: dict, settings: dict) -> dict:
     base = state.get("base") or ""
+    if state["path"] == "feature":
+        import feature
+        base = feature.gate_base(root, state)
     if not base or git(root, "cat-file", "-e", f"{base}^{{commit}}") is None:
         return {}                    # the base is gone (e.g. rewritten history): no path checks
     counts, _ = changes(root, base)
     if state["path"] == "feature":
-        import feature
         return feature.hook_stop(data, root, state, settings, counts) or context_warning(data, root, state, settings)
     if state["path"] == "quick":
         if state.get("status") == "escalated":
@@ -652,7 +663,7 @@ def hook(raw: str) -> int:
     root = Path(data.get("root") or data.get("cwd") or ".")
     if data.get("event") != "stop":
         import feature
-        res = feature.approve_blocked(data)
+        res = feature.approve_blocked(data, root)
         if res:
             print(json.dumps(res, ensure_ascii=False))
             return 0
@@ -705,8 +716,12 @@ def main(argv: list[str]) -> int:
     v = sub.add_parser("spec-review", help="feature: save the spec review result")
     v.add_argument("--verdict", choices=["ok", "conflict"], required=True)
     v.add_argument("--notes", default="")
-    a = sub.add_parser("approve", help="feature: approve the spec and the plan (human only)")
+    a = sub.add_parser("approve", help="feature: approve the spec and the plan (the human's decision)")
     a.add_argument("--despite-conflict", action="store_true", help="approve despite the conflict with the domain")
+    m = sub.add_parser("resume", help="feature: restore the task from its committed spec file (another machine)")
+    m.add_argument("file", help="spec file")
+    m.add_argument("--base", default="", help="commit the task started from; only for a file without `Base:`")
+    m.add_argument("--replace", action="store_true", help="replace the active, unfinished task")
     sub.add_parser("finish", help="quick or feature: task finished")
     h = sub.add_parser("handoff", help="close the phase: handoff file for a new session")
     h.add_argument("--note", default="", help="what was settled and what is left")
@@ -720,6 +735,7 @@ def main(argv: list[str]) -> int:
         return 1
     return {"route": cmd_route, "start": cmd_start, "repro": cmd_repro, "verify": cmd_verify,
             "spec-check": cmd_feature, "spec-review": cmd_feature, "approve": cmd_feature, "finish": cmd_finish,
+            "resume": cmd_feature,
             "handoff": cmd_handoff, "status": cmd_status, "clear": cmd_clear}[args.command](args, root)
 
 

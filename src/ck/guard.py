@@ -421,6 +421,10 @@ GUARDRAILS = re.compile(
 # Tool settings files in the home directory (hooks, permissions).
 HOME_GUARDRAILS = (".claude/settings.json", ".claude/settings.local.json", ".codex/config.toml", ".codex/hooks.json",
                    ".gemini/settings.json", ".copilot/config.json", ".gitconfig", ".ck-adlc/")
+# Session records of the tools: the approval of a spec in the conversation (module-paths, ADR-0018) relies on them. Also
+# their folders, which a copy, a move or a delete changes as a whole; other files there (agent memory) stay writable.
+SESSION_RECORDS = re.compile(r"\.claude/projects(/[^/]+)?|\.claude/projects/.+\.jsonl|"
+                             r"\.claude/projects/[^/]+/[^/]*[*?\[{][^/]*|\.codex/sessions(/.*)?")
 # Tool directories in the home (agent memory, notes): writing outside the repo is allowed, except settings files.
 TOOL_HOMES = (".claude", ".codex", ".gemini", ".copilot")
 
@@ -469,6 +473,11 @@ def check_path(raw: str, ctx: Context, write: bool) -> tuple[str, str] | None:
     if not write:
         return None
     path = _norm(_abs(raw, ctx))
+    home = _norm(Path.home())
+    hrel = _within(path, home)
+    low = hrel.lower() if hrel is not None else None    # macOS and Windows: letter case does not distinguish files
+    if low is not None and SESSION_RECORDS.fullmatch(low):
+        return ASK, f"changing the session records of the tools (~/{hrel}) requires the human's consent"
     rel = _within(path, _norm(ctx.root)) if ctx.root else None
     if rel is not None:
         if rel == "" or rel == ".":
@@ -476,9 +485,6 @@ def check_path(raw: str, ctx: Context, write: bool) -> tuple[str, str] | None:
         if GUARDRAILS.search(rel) or (ctx.extends_file and rel.lower() == ctx.extends_file.lower()):
             return ASK, f"changing the security or harness configuration ({rel}) requires the human's consent"
         return None
-    home = _norm(Path.home())
-    hrel = _within(path, home)
-    low = hrel.lower() if hrel is not None else None    # macOS and Windows: letter case does not distinguish files
     if low is not None and any((low.startswith(g) or low == g.rstrip("/")) if g.endswith("/") else low == g
                                for g in HOME_GUARDRAILS):
         return ASK, f"changing tool or git settings in the home directory (~/{hrel}) requires the human's consent"

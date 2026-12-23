@@ -53,5 +53,15 @@
       "tokens": 80000
     },
     "help": "session context threshold (tokens) after which the end of a turn suggests once to close the phase and start a new session; 0 turns it off"
+  },
+  "approve.inChat": {
+    "type": "string",
+    "choices": [
+      "allow",
+      "deny"
+    ],
+    "default": "allow",
+    "tighten": true,
+    "help": "allow: the human approves a feature spec with the message `approve <hash>` in the conversation (Claude Code) or in the terminal; deny: only in the terminal. The organization can enforce deny"
   }
 }

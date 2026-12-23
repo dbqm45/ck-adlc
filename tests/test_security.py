@@ -336,6 +336,24 @@ class GuardTest(TempDirMixin, unittest.TestCase):
         return self.hook("paths", {"tool_name": tool, "tool_input": {"file_path": path, "content": content, **extra},
                                    "cwd": str(self.root)})
 
+    def test_session_records_need_consent(self):
+        """The approval of a spec in the conversation relies on the session records (ADR-0018)."""
+        home, project = Path.home(), ".claude/projects/-home-x"
+        for rel in (f"{project}/abc.jsonl", f"{project}/abc/subagents/agent-1.jsonl",
+                    ".codex/sessions/2026/12/23/rollout-1.jsonl"):
+            with self.subTest(rel=rel):
+                self.assertDecision(self.write(str(home / rel)), "ask")
+                self.assertDecision(self.bash(f"echo '{{}}' >> ~/{rel}"), "ask")
+                self.assertDecision(self.bash(f"sed -i s/a/b/ $HOME/{rel}"), "ask")
+        for cmd in (f"rm -r ~/{project}", "rm -r ~/.codex/sessions", f"rm ~/{project}/*", f"cp x.jsonl ~/{project}/",
+                    f"cp x.jsonl ~/{project}"):
+            with self.subTest(cmd=cmd):
+                self.assertDecision(self.bash(cmd), "ask")
+        self.assertDecision(self.write(str(home / project / "memory/MEMORY.md")), "allow")
+        self.assertDecision(self.bash(f"mkdir -p ~/{project}/memory && echo note >> ~/{project}/memory/notes.md"), "allow")
+        self.assertDecision(self.hook("paths", {"tool_name": "Read", "tool_input": {
+            "file_path": str(home / project / "abc.jsonl")}}), "allow")
+
     def test_paths(self):
         self.assertDecision(self.write(str(self.root / "src/a.py")), "allow")
         self.assertDecision(self.write(str(self.root / ".env")), "deny")
