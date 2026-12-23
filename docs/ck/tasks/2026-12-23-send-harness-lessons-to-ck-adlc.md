@@ -1,7 +1,7 @@
 # Feature: Send harness lessons to ck-adlc
 
 Path: feature
-Status: reviewed
+Status: approved
 Base: 5e9f6fca24091fd0908b8004acf29a937ca1e75f
 Start: 2026-12-23T15:13:21+00:00
 
@@ -164,4 +164,7 @@ Two reviews by the same agent: first conflict (ADR-0017 point 5) and gaps, then 
 
 ## Approval
 
-(given by the human: the message `approve <hash>` in the conversation, or `paths.py approve` in their terminal)
+2026-12-23T15:49:30+00:00, by the human in the conversation (session b15733bc-e56c-5bee-9213-20a35508bf8d), hash `c71b3219161546ec`
+
+Changing the spec after approval requires a new review and approval.
+
