@@ -1,7 +1,7 @@
 # Feature: Lesson loop
 
 Path: feature
-Status: reviewed
+Status: approved
 Start: 2026-12-23T11:53:24+00:00
 
 ## Intent
@@ -157,4 +157,10 @@ Three reviews by fresh agents, each with the verdict ok. All important comments 
 
 ## Approval
 
-(written by the human: `paths.py approve` in their terminal)
+2026-12-23T12:56:41+00:00, Claude, hash `96e88c2c15a40f65`
+
+Approved by the project owner in the conversation. The agent only recorded it, with the owner's one-time consent, because a
+cloud session has no terminal for the human; the name above comes from the git settings of that machine.
+
+Changing the spec after approval requires a new review and approval.
+
