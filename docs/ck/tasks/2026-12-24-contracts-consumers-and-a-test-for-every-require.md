@@ -1,7 +1,7 @@
 # Feature: Contracts, consumers and a test for every requirement
 
 Path: feature
-Status: reviewed
+Status: approved
 Base: c06683b2359d469fb2e48835ac7fcb250b6a4b0a
 Start: 2026-12-24T07:42:07+00:00
 
@@ -141,4 +141,7 @@ No contradiction. For the implementation: the fingerprint covers only the fields
 
 ## Approval
 
-(given by the human: the message `approve <hash>` in the conversation, or `paths.py approve` in their terminal)
+2026-12-24T07:47:56+00:00, by the human in the conversation (session b15733bc-e56c-5bee-9213-20a35508bf8d), hash `59a1744dc1507f5a`
+
+Changing the spec after approval requires a new review and approval.
+
