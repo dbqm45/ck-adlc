@@ -22,6 +22,7 @@ All notable changes to ck-adlc. Format: Keep a Changelog; versions: SemVer.
 - **paths:** a fourth form of the line `Test:`, `<code file>, tests inside the code`; the settings `paths.proof.prepare` and `paths.proof.timeout`.
 - **paths:** a change of the files after the proof, or a status written by hand, is found at the end of the turn, and the status goes back.
 - **gates:** (`module-gates` 0.7.1) `/ck:review` and the reviewer judge whether each saved break hits its requirement.
+- **paths:** (`module-paths` 0.7.1) on Windows a proof stopped after its time limit left a record of its copy in `git worktree list`; now the folder is removed as soon as the system releases it, and the record always.
 - **guard:** long commands are checked about a fifth faster; the answers stay the same.
 - **core:** `ck info --stats` shows finished tasks and how many of them were not proven.
 ### Changed

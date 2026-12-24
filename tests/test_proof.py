@@ -9,6 +9,7 @@ import io
 import json
 import os
 import re
+import shutil
 import signal
 import subprocess
 import sys
@@ -182,6 +183,28 @@ class CopyTest(Base):
         for rel in ("test_gone.py", "check.py", "run.cfg"):
             self.assertIn(rel, out)
         self.assertNotIn("test_value", out)
+
+    def test_folder_that_the_system_still_holds(self):
+        """Windows: the content of the copy can be removed, but its folder stays while a stopped program ends."""
+        before, remove = self.around(), shutil.rmtree
+        for held in (3, 99):
+            calls = []
+
+            def rmtree(folder, *args, **kw):
+                copy = Path(folder) / self.root.name
+                if not copy.is_dir() or len(calls) >= held:
+                    return remove(folder, *args, **kw)
+                calls.append(folder)
+                for entry in copy.iterdir():
+                    remove(entry) if entry.is_dir() and not entry.is_symlink() else entry.unlink()
+                raise PermissionError("the folder is in use")
+
+            with self.subTest(held=held), mock.patch.object(proof.shutil, "rmtree", rmtree), mock.patch.object(time, "sleep"):
+                v = self.versions()
+                self.assertEqual(v.run(v.final, f"{PY} -c pass")[0], 0)
+                self.assertEqual(self.around(), before, "a record of the copy stays")
+                self.assertEqual(v.last.parent.exists(), held == 99)
+            remove(v.last.parent, ignore_errors=True)
 
     def test_nothing_changes_around_a_proof(self):
         self.write("new.py", "x = 1\n")

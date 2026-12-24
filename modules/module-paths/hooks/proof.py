@@ -20,6 +20,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import time
 from pathlib import Path, PurePosixPath
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -160,13 +161,12 @@ def unlink(links: list[Path]) -> None:
 
 
 def delete(folder: Path) -> None:
-    """Also with read-only files and folders."""
-    for again in (False, True):
+    """Also with read-only files and folders, and on Windows with one that a stopped program holds for a moment."""
+    for wait in (0, 0, 0.1, 0.2, 0.5, 1, 2):
+        time.sleep(wait)
         try:
             return shutil.rmtree(folder)
         except OSError:
-            if again:
-                return None
             for at, folders, files in os.walk(folder):
                 # not into a junction of Windows, which `islink` does not know: it leads to the files of the user
                 folders[:] = [n for n in folders if os.path.realpath(os.path.join(at, n)) == os.path.join(at, n)]
@@ -283,7 +283,12 @@ class Versions:
             yield at
         finally:
             unlink(links)
+            link = at / ".git"
+            data = link.read_bytes() if link.is_file() else b""
             delete(tmp)
+            if data and at.is_dir() and not link.exists():      # the folder is still in use: without this file git keeps its record
+                with contextlib.suppress(OSError):
+                    link.write_bytes(data)
             # not `prune`: it would also remove other worktrees of the user whose folder is away
             P.git(self.root, "worktree", "remove", "--force", "--force", str(at))
 

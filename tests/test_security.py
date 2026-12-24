@@ -626,9 +626,7 @@ class GuardTest(TempDirMixin, unittest.TestCase):
                                 ("rm " + "-r " * 2500 + "$X/", "variable"), ("psql -f x.sql; sudo ls", "sudo"),
                                 ("psql -f y.sql", "SQL")):
             with self.subTest(command=command[:20]):
-                t0 = time.process_time()
-                result = self.bash(command)
-                self.assertLess(time.process_time() - t0, 5)
+                result = self.in_time(lambda: self.bash(command))
                 self.assertDecision(result, "ask")
                 self.assertIn(reason, result[1])
 

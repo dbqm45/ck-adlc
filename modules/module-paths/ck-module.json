@@ -1,6 +1,6 @@
 {
   "name": "module-paths",
-  "version": "0.7.0",
+  "version": "0.7.1",
   "type": "workflow",
   "description": "Router /ck:work and the task paths: quick change (DoD in one sentence, limits), bug (repro test before the fix) and feature (intent, specification, review, approval by the human, new session, a proof for every requirement).",
   "core": ">=0.11.0 <1.0",
