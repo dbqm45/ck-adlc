@@ -325,3 +325,18 @@ Kolejność przyjęta 24 gru 2026: najpierw dowody i pomiar, nowe funkcje dopier
      zapisu poza przydziałem pilnuje hook, części łączy po kolei program z testami; na start 4–5 agentów
    - [ ] Rój: po planie harness sam ocenia, czy praca się dzieli; ustawienie `off` / `ask` (domyślne) / `auto`
    - [ ] Automatyczne uszkodzenia kodu (mutation testing) tylko dla zmienionych linii
+6. Wnioski z rad twórcy Claude Code (Boris Cherny, X, 23 gru 2026; praktyka jednej osoby, nie pomiar). Kolejność punktów
+   1–5 się nie zmienia; każda rzecz dostaje osobną specyfikację
+   - [ ] Zasady produktu i model zagrożeń projektu (przed czym się bronimy, a przed czym nie): specyfikacja się do nich
+     odwołuje, a recenzent je czyta
+   - [ ] Próba działającego programu przed końcem zadania: projekt opisuje raz, jak go uruchomić i próbować zepsuć; raport
+     końcowy mówi, czy próba się odbyła
+   - [ ] Dowód liczbowy dla zadań o szybkości i rozmiarze: powtarzany pomiar przed zmianą i po niej, z progiem
+   - [ ] Przegląd reguł harnessu po każdym nowym dużym modelu: wyłączyć regułę, zmierzyć, usunąć zbędną; na początek krótsza
+     instrukcja ścieżki feature (wymaga pomiaru narzutu z punktu 2)
+   - [ ] Zatwierdzanie zależne od ryzyka: mała, udowodniona zmiana może przejść bez człowieka; bezpieczeństwo, dane i umowy
+     między systemami zawsze czekają na decyzję; domyślnie wyłączone, dopiero po wynikach punktu 4
+   - [ ] Opis cotygodniowego przeglądu (niestabilne testy, przestarzałe reguły, nieaktualne dokumenty), uruchamiany przez
+     narzędzie, nie przez ck
+   - [ ] `/ck:swarm` korzysta z podziału na agentów, który ma narzędzie, i pilnuje tylko zasad: podziału plików, dowodów
+     i kolejności łączenia; bez takiej funkcji agenci pracują po kolei
