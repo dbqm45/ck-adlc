@@ -605,13 +605,13 @@ class SpecTest(FeatureBase):
 
     def test_a_requirement_without_a_number_is_refused(self):
         for stray in ("- must encrypt the data", "* [ ] encrypted", " 2. second", "  - second", "**2.** second", "R2: second",
-                      "REQ-2. second", "#### 2. second", "2.1. second", "### Security\n\nThe price is hidden from guests."):
+                      "REQ-2. second", "a) second", "(2) second", "Requirement 2: second", "REQ-2 second", "\u2022 second", "#### 2. second", "2.1. second", "### Security\n\nThe price is hidden from guests."):
             for text in (f"{FIRST}\n\n{stray}", *([] if stray.startswith(("###", " 2")) else [f"{stray}\n\n{FIRST}"])):
                 with self.subTest(text=text):
                     got = self.problems(self.spec(requirements=text))
                     self.assertIn("belongs to no numbered requirement", got)
                     self.assertIn(stray.splitlines()[-1].strip(), got)
-        for good in ("Two rules.\n\n" + FIRST + "\n   - a point\n   1. a step\n\n   More.\nVersion 2.5 and 3 more.",
+        for good in ("Two rules.\n\n" + FIRST + "\n   - a point\n   1. a step\n\n   More.\nVersion 2.5 and 3 more.\nUTF-8 is used (2 times).",
                      "### Prices\n\n" + FIRST + "\n\n```\n- in a block\n```", FIRST.replace("   Test", "- Test")):
             with self.subTest(good=good):
                 self.assertEqual(self.problems(self.spec(requirements=good)), "")
@@ -1666,6 +1666,10 @@ class OldFormatTest(ResumeBase):
         self.resume(rel)
         return rel
 
+    def old_problems(self, text):
+        mod = load_feature_module()
+        return "\n".join(mod.check(self.root, text, dict(mod.P.DEFAULTS))[0])
+
     def test_old_spec_as_before(self):
         rel = self.old()
         self.assertEqual(self.spec_hash(rel), OLD_HASH)
@@ -1735,6 +1739,13 @@ class OldFormatTest(ResumeBase):
             with self.subTest(added=added):
                 self.assertTrue(mod.named_earlier(text.replace("## Unchanged", added + "\n\n## Unchanged", 1)))
         self.assertFalse(mod.named_earlier(base))
+        # a section after the review heading is outside the hash
+        plan = base[base.index("## Plan"):base.index("## Spec review")]
+        self.assertNotIn("outside the hash", self.old_problems(base))
+        for moved in (base.replace(plan, "") + "\n" + plan,
+                      base.replace("\n## Spec review", "\n ## Spec review").replace("## Plan", "```\n## Spec review\n```\n\n## Plan")):
+            with self.subTest(moved=moved[-200:]):
+                self.assertIn("section Plan is outside the hash", self.old_problems(moved))
         # the same in the new format: a change after that place makes the approval invalid
         rel = self.ready(requirements=FIRST.replace(*named))
         self.approve()

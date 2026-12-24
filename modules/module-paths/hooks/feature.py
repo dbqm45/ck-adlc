@@ -42,7 +42,8 @@ HEADING = re.compile(r"(#{2,3}) +(\S.*?)\s*")
 FENCE = re.compile(r" {0,3}(`{3,}|~{3,})(.*)")
 CONTRACT = ("Compatibility", "Retries", "Order", "Errors")
 NUMBERED = re.compile(r"([0-9]{1,9})[.)]\s+\S")
-STRAY = re.compile(r" {0,2}(?:[-*+]\s+\S|#{1,6}\s|[*_]*(?:[A-Za-z]{1,8}-?)?\d+(?:\.\d+)*[*_]*[.):][*_]*\s+\S).*")
+STRAY = re.compile(r" {0,2}(?:[-*+\u2022]\s+\S|#{1,6}\s|\(?[A-Za-z]\)\s+\S|\(\d+\)\s+\S|(?:requirement|req)[ -]?\d+\b|"
+                   r"[*_]*(?:[A-Za-z]{1,8}-?)?\d+(?:\.\d+)*[*_]*[.):][*_]*\s+\S).*", re.I)
 FIELD = r"\s*(?:[-*]\s+)?(?:\*\*)?%s:(?:\*\*)?\s*(.*?)\s*"               # `Name: value`, also in a list or in bold
 TEST_FORM = re.compile(r"(`[^`,]+`|[^`,\s]+)(\s*,\s*passes before the change)?", re.I)
 TEST_FORMS = "`<test file>`, `<test file>, passes before the change` or `manual, <how the human checks it>`"
@@ -213,12 +214,16 @@ def hashed(text: str) -> str:
     return text[start:next((h[2] for h in two if h[1] == "Spec review" and h[2] > start), len(text))]
 
 
+def old_hashed(text: str) -> str:
+    """The same for a spec without `Format:`: up to the first place with the name, also inside a sentence."""
+    start, end = text.find("## Intent"), text.find("## Spec review")
+    return text[start if start >= 0 else 0:end if end > start else len(text)]
+
+
 def spec_hash(text: str) -> str:
     """Hash of the spec content: from `## Intent` to the review section, without trailing whitespace on lines."""
     if old_format(text):
-        start = text.find("## Intent")
-        end = text.find("## Spec review")
-        body = text[start if start >= 0 else 0:end if end > start else len(text)].strip().splitlines()
+        body = old_hashed(text).strip().splitlines()
     else:
         body = [f"Format: {header(text)['Format']}", *hashed(text).strip().split("\n")]
     return hashlib.sha256("\n".join(ln.rstrip() for ln in body).encode("utf-8")).hexdigest()[:16]
@@ -321,7 +326,7 @@ def requirement_problems(text: str) -> list[str]:
     if any("`Test:`" in p for p in out):
         out.append(f"the line `Test:` has one of the forms {TEST_FORMS}")
     out += [f"Requirements, a line that belongs to no numbered requirement: {shown(ln[:120])}. Number it at the start of the "
-            "line, or indent it by three spaces under its requirement" for ln in stray(text)[:5]]
+            "line, indent it by three spaces under its requirement, or put it before the first heading of a group" for ln in stray(text)[:5]]
     return out
 
 
@@ -466,6 +471,10 @@ def check(root: Path, text: str, settings: dict) -> tuple[list[str], list[str]]:
     if old and named_earlier(text):
         problems.append("the name of the heading `## Spec review` stands in the text before the heading itself: the hash "
                         "ends there, so the approval would not cover what follows. Write it in another way")
+    elif old:
+        covered = sections(old_hashed(text))
+        problems += [f"section {name} is outside the hash, so the approval would not cover it: put it before the heading "
+                     "`## Spec review`" for name in REQUIRED if s.get(name) and covered.get(name) != s[name]]
     for name in REQUIRED if old else (*REQUIRED[:3], "Consumers", "Terms", *REQUIRED[3:]):
         body = s.get(name, "")
         if not body or body.startswith(PLACEHOLDER):
