@@ -1,7 +1,7 @@
 # Feature: Final report and time of the harness
 
 Path: feature
-Status: reviewed
+Status: approved
 Format: 2
 Base: 3f72f9c6b8260ea5586cb4036e02f972fbd95eba
 Start: 2026-12-24T18:53:47+00:00
@@ -141,4 +141,6 @@ Three rounds, the second one ended with a conflict. For the implementation: a co
 
 ## Approval
 
-(given by the human: the message `approve <hash>` in the conversation, or `paths.py approve` in their terminal)
+2026-12-24T21:32:10+00:00, by the human in the conversation (session b15733bc-e56c-5bee-9213-20a35508bf8d), hash `1c81acc7d6efb760`
+
+Changing the spec after approval requires a new review and approval.
