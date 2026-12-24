@@ -145,7 +145,8 @@ Always on, with no setting that turns it off.
   tools (Claude: `Read, Grep, Glob`; Codex: `sandbox_mode = "read-only"`; Gemini: read tools;
   Copilot: `read`, `search`). It assesses correctness against the DoD or SPEC.md. Style is at most 5 minor comments.
 - The `/ck:review` command collects the diff against the base, runs the reviewer with only the task goal, the DoD, the diff and, for
-  a feature, the proofs from `finish` (does each break hit its requirement),
+  a feature, the proofs from `finish` (does each break hit its requirement), and for every path the changes of old tests that `finish`
+  or `verify` named ([ADR-0023](../../docs/adr/0023-old-tests-on-the-new-code.md)),
   without the author's assessment, and finishes with a report with the verdict and the verifier output.
 - Review rules: `REVIEW.md` in the repo root. Without it the reviewer reads the module template
   (`.ck-adlc/modules/module-gates/review/REVIEW.md`): passes, the definition of "Important", at most 5 minor comments,

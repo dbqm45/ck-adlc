@@ -25,7 +25,14 @@ files.
    - is there a good reason for `--load` and for the files given with `--with`, and does the command run the named test.
    A break beside the point is an "Important" comment (missing-test). `done, not proven` is not a proof: say what is
    missing.
-5. Style is only minor comments (at most 5).
+5. When you get a list of changed old tests (from `finish` or `verify`: a feature, a bug or a quick change), judge each named file in the diff:
+   - a changed old test whose old content still passes: was the change a clean-up, or does the test check less now (a removed
+     case, a weaker assertion, an early `return`);
+   - a file that can switch old tests off (`conftest.py`, the configuration of a test runner, a mock), also with only added
+     lines: do the old tests still run, and do they still reach the real code;
+   - a file approved in advance: the human approved the reason, not the content. Does the content do only what the reason says.
+   A test that got weaker without a reason in the task is an "Important" comment (missing-test).
+6. Style is only minor comments (at most 5).
 
 Answer in the format from REVIEW.md: the verdict `approved` or `needs changes`, then the "Important" comments with file
 and line, each with one category: missing-test, edge-case, error-handling, security, spec-mismatch, broken-behavior,

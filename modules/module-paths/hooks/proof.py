@@ -1,9 +1,12 @@
-"""module-paths: proofs that the harness makes itself (ADR-0022).
+"""module-paths: proofs that the harness makes itself (ADR-0022) and the old tests on the new code (ADR-0023).
 
 Two versions of a task become git trees through a temporary index:
 
 - the final version: the working tree with new files, without the task files, ignored files and new generated files;
 - the old version: the commit the task started from with the test files of the final version.
+
+The old tests run on a third one, the mixed version: the final version with the test files of the starting version. What
+runs there and how is read from the starting version alone, see `OldTests`.
 
 Every run has a fresh copy of its tree: a temporary `git worktree` outside the repo, removed after the run. The files, the
 index and the branch of the user stay as they are.
@@ -14,6 +17,8 @@ This file is a library of `paths.py` and `feature.py`; it has no entry point of 
 from __future__ import annotations
 
 import contextlib
+import hashlib
+import json
 import os
 import re
 import shutil
@@ -118,6 +123,10 @@ def final_tree(root: Path, base: str, settings: dict) -> str:
     return write_tree(root, final_files(root, base, settings).values())
 
 
+def ended(code: int) -> str:
+    return "timed out" if code == P.TIMED_OUT else f"exit code {code}"
+
+
 def named(file: str, names_) -> bool:
     return any(file == n or file.startswith(n.rstrip("/") + "/") for n in names_)
 
@@ -180,6 +189,7 @@ def delete(folder: Path) -> None:
 class Versions:
     """The final and the old version of one task, and the runs on them: the same command on the same version runs once.
     `named`: files from the lines `Test:`; `inside`: those of the form `tests inside the code`, which are code."""
+    LIMIT = "paths.proof.timeout"                    # the setting that a timeout names
 
     def __init__(self, root: Path, base: str, settings: dict, named=(), inside=()):
         if P.git(root, "cat-file", "-e", f"{base}^{{commit}}") is None:
@@ -194,6 +204,9 @@ class Versions:
         self.prepare = str(settings.get("proof.prepare") or "").strip()
         self.results: dict[tuple[str, str], tuple[int, str]] = {}
         self.last = self.root                        # the last copy, for the tests of this module
+
+    def env(self, **more: str) -> dict[str, str]:
+        return clean_env(**more)
 
     def is_test(self, file: str) -> bool:
         return not named(file, self.inside) and (bool(P.TEST_FILE.search(file)) or named(file, self.named))
@@ -265,7 +278,8 @@ class Versions:
         return tree
 
     @contextlib.contextmanager
-    def copy(self, tree: str):
+    def copy(self, tree: str, ready: bool = True):
+        """`ready`: with the dependencies, so that a command can run there; without them only the files."""
         tmp = Path(os.path.realpath(tempfile.mkdtemp(prefix="ck-proof-")))
         at, links = tmp / (self.root.name or "copy"), []
         try:
@@ -273,12 +287,11 @@ class Versions:
             git(self.root, "-c", f"core.hooksPath={tmp / 'no-hooks'}", "-c", "core.longpaths=true", "worktree", "add",
                 "--detach", "--quiet", str(at), commit)
             self.last = at
-            if self.prepare:
-                code, out = P.run_cmd(self.prepare, at, self.timeout, clean_env(CK_PROOF_SOURCE=str(self.root)))
+            if ready and self.prepare:
+                code, out = P.run_cmd(self.prepare, at, self.timeout, self.env(CK_PROOF_SOURCE=str(self.root)), self.LIMIT)
                 if code != 0:
-                    raise ProofError(f"the command from `{PREPARE}` failed (code {code}), so there is no proof: "
-                                     f"{self.prepare}\n{P.excerpt(out)}")
-            else:
+                    raise ProofError(f"the command from `{PREPARE}` failed ({ended(code)}): {self.prepare}\n{P.excerpt(out)}")
+            elif ready:
                 links = link_dependencies(self.root, at)
             yield at
         finally:
@@ -295,12 +308,16 @@ class Versions:
     def run(self, tree: str, cmd: str) -> tuple[int, str]:
         """(exit code, output with the path of the repo in place of the copy)."""
         if (tree, cmd) not in self.results:
-            with self.copy(tree) as at:
-                code, out = P.run_cmd(cmd, at, self.timeout, clean_env())
-            for form in dict.fromkeys((str(at), at.as_posix())):
-                out = out.replace(form, str(self.root))
-            self.results[tree, cmd] = code, out
+            self.results[tree, cmd] = self.fresh(tree, cmd)
         return self.results[tree, cmd]
+
+    def fresh(self, tree: str, cmd: str) -> tuple[int, str]:
+        """The same past the stored results: a run made now."""
+        with self.copy(tree) as at:
+            code, out = P.run_cmd(cmd, at, self.timeout, self.env(), self.LIMIT)
+        for form in dict.fromkeys((str(at), at.as_posix())):
+            out = out.replace(form, str(self.root))
+        return code, out
 
     def on_old(self, cmd: str, expect: str | None, own=(), extra=(), passing: str = "", load: bool = True):
         """The run on the old version that has to fail with `expect`, or to pass when it is None: (code, output, what is
@@ -320,3 +337,280 @@ class Versions:
             if second[2] in ("", "passes"):
                 return (*second, "only its own")
         return (*first, "all")
+
+
+# ---------------------------------------------------------------- old tests on the new code (ADR-0023)
+
+CONFIG = "adlc.config.json"
+HOLD, FLAKY, BROKEN, CANNOT_TELL = "hold", "flaky", "broken", "cannot tell"
+FAILED = "failed"                        # only in the kept file: a first run failed and nothing came after it
+NOT_RUN = "not run"                      # no changed old test and no switch file
+# Both the same as in `scope.py` of module-gates, which is another module (a test compares them)
+GATES_TEST_FILE = re.compile(
+    r"(^|/)(tests?|__tests__|spec|specs)/|(^|/)test_[^/]*\.py$|_test\.(py|go)$|\.(test|spec)\.[cm]?[jt]sx?$"
+    r"|(Test|Tests|IT)\.(java|kt|cs|scala)$|_spec\.rb$|(^|/)conftest\.py$")
+TEST_DEF = re.compile(r"^\s*(async\s+)?def test|^\s*(it|test)\s*\(|@Test\b|@ParameterizedTest\b|^\s*func Test"
+                      r"|#\[test\]|\[(Fact|Theory|Test|TestMethod|TestCase)\b|^\s*it\s+['\"]")
+TEST_DATA = re.compile(r"(^|/)(__snapshots__|__mocks__|testdata|fixtures|__fixtures__)/|\.(snap|golden)$")
+# What a test runner loads by itself; the configurations are those of the test runners in `VERIFIER_FILE` of module-gates
+SWITCH_FILE = re.compile(
+    r"(^|/)(__mocks__/|(conftest\.py|__init__\.py|pytest\.ini|tox\.ini|setup\.cfg|jest\.config\.[cm]?[jt]s(on)?"
+    r"|vitest\.(config|workspace)\.[cm]?[jt]s|\.mocharc(\.[a-z]+)?|karma\.conf\.[jt]s|phpunit\.xml(\.dist)?)$)")
+ERROR_LINE = re.compile(r"^\s*(E\s|FAIL|ERROR|Traceback\b|--- FAIL|not ok\b|[\u25cf\u2715\u2717]\s)|\b\w*(Error|Exception)\b|\bpanicked\b|"
+                        r"\bFAILED\b|\b[1-9]\d* (failed|failures?|errors?)\b")
+NEXT_TASK = "a change of the setting works from the next task on, because this run is read from the version from the start"
+KEPT_MAX = 200
+
+
+def load_core() -> bool:
+    """Makes the `ck` package importable, as `load_core` in `scope.py` of module-gates does: a script started by the agent
+    runs in the system Python, and `ck info` says where the package is."""
+    with contextlib.suppress(ImportError):
+        from ck import facts  # noqa: F401
+        return True
+    ck = shutil.which("ck")
+    if not ck:
+        return False
+    try:
+        r = subprocess.run([ck, "info", "--offline", "--json"], capture_output=True, text=True, encoding="utf-8",
+                           errors="replace", timeout=60, stdin=subprocess.DEVNULL)
+        package = json.loads(r.stdout).get("package")
+    except (OSError, ValueError, AttributeError, subprocess.TimeoutExpired):
+        return False
+    if not isinstance(package, str) or not (Path(package) / "ck").is_dir():
+        return False
+    sys.path.append(package)
+    sys.modules.pop("ck", None)
+    try:
+        from ck import facts  # noqa: F401
+        return True
+    except (ImportError, SyntaxError):
+        return False
+
+
+class Start:
+    """What the starting version says about the run of the old tests. Nobody who works on the task can change it."""
+
+    def __init__(self, root: Path, base: str):
+        self.data, self.unreadable = {}, False
+        if entries(git(root, "ls-tree", "-z", base, "--", CONFIG)):
+            try:
+                text = git(root, "show", f"{base}:{CONFIG}")
+                text.encode("utf-8")
+                self.data = json.loads(text.removeprefix("\ufeff"))
+            except (ValueError, RecursionError):
+                self.data = None
+            if not isinstance(self.data, dict):
+                self.data, self.unreadable = {}, True
+        limit = self.get("paths.proof.oldTestsTimeout", dict).get("seconds")
+        self.patterns = self.get("paths.proof.testFiles", list)
+        self.settings = {"dir": self.get("paths.dir", str), "proof.prepare": self.get("paths.proof.prepare", str),
+                         "proof.timeout": {"seconds": limit if type(limit) in (int, float) and limit > 0 else
+                                           P.DEFAULTS["proof.oldTestsTimeout"]["seconds"]}}
+
+    def get(self, key: str, kind: type):
+        """A value of another type is skipped, as `ck config` does."""
+        found = self.given(key)
+        return found if isinstance(found, kind) else kind()
+
+    def given(self, key: str):
+        value = self.data
+        for part in key.split("."):
+            value = value.get(part) if isinstance(value, dict) else None
+        return value
+
+    def is_test(self, file: str) -> bool:
+        return bool(P.TEST_FILE.search(file) or GATES_TEST_FILE.search(file) or TEST_DATA.search(file)
+                    or P.glob_match(file, self.patterns))
+
+
+class CannotTell(Exception):
+    """(reason, output)"""
+
+
+class OldTests(Versions):
+    """The mixed version of a task and the run on it. `own`: the files of the task itself, wherever they are; `approved`: the
+    lines of the section `Changed tests`."""
+    LIMIT = "paths.proof.oldTestsTimeout"
+
+    def __init__(self, root: Path, base: str, own=(), approved=()):
+        self.start = Start(root, base)
+        super().__init__(root, base, self.start.settings)
+        for f in own:
+            self.files.pop(f, None)
+        self.final = write_tree(root, self.files.values())
+        self.old_tests = {f: ln for f, ln in self.base_files.items() if self.is_test(f)}
+        self.changed = sorted(f for f, ln in self.old_tests.items() if content(ln) != content(self.files.get(f)))
+        self.switches = sorted(f for f in self.files if f not in self.base_files and self.is_switch(f))
+        self.approved = [a for a in approved if self.as_approved(a)]
+        self.not_approved = [a for a in approved if a not in self.approved]
+
+    def env(self, **more: str) -> dict[str, str]:
+        return {k: v for k, v in clean_env(**more).items() if k != "PYTEST_ADDOPTS"}
+
+    def is_test(self, file: str) -> bool:
+        return self.start.is_test(file)
+
+    def is_switch(self, file: str) -> bool:
+        return self.is_test(file) and bool(SWITCH_FILE.search(file))
+
+    def as_approved(self, a: dict) -> bool:
+        """Is the final state of the file the one that the human approved?"""
+        there, new = a["file"] in self.files, a["new"]
+        if a["form"] == "new":
+            return there and a["file"] not in self.old_tests
+        return a["file"] in self.old_tests and {
+            "changed": there, "deleted": not there,
+            "moved": not there and new in self.files and new not in self.old_tests}[a["form"]]
+
+    def mixed(self) -> str:
+        """The final version without its test files, with the old tests in their place; the approved files as approved."""
+        old = dict(self.old_tests)
+        for a in self.approved:
+            if a["form"] in ("deleted", "moved"):
+                old.pop(a["file"])
+            if a["form"] != "deleted":
+                old[a["new"] or a["file"]] = self.files[a["new"] or a["file"]]
+        return write_tree(self.root, [ln for f, ln in self.files.items() if not self.is_test(f)] + list(old.values()))
+
+    def command(self) -> str:
+        """The test command of the starting version: from its settings, else what `ck init --facts` finds in its files."""
+        if self.start.unreadable:
+            raise CannotTell(f"`{CONFIG}` of the starting version cannot be read", "")
+        for key in ("paths.proof.oldTests", "gates.verify.commands.test"):
+            cmd = self.start.given(key)
+            if isinstance(cmd, str):
+                if not cmd.strip():
+                    raise CannotTell(f"the command in `{key}` of the starting version is empty", "")
+                return cmd
+        if not load_core():
+            raise CannotTell("the settings of the starting version have no test command, and the core of ck, which finds it in "
+                             "the files, cannot be loaded", "")
+        from ck import facts
+        try:
+            with self.copy(self.base + "^{tree}", ready=False) as at:
+                return facts.detect(at)[1]["test"]["command"]
+        except KeyError:
+            raise CannotTell("the starting version has no test command, neither in the settings nor in its files", "") from None
+
+    def one(self, tree: str, cmd: str, where: str) -> tuple[int, str]:
+        """A run that says something: it started and ended by itself."""
+        try:
+            code, out = self.fresh(tree, cmd)
+        except (ProofError, OSError) as e:
+            why, _, out = str(e).partition("\n")
+            raise CannotTell(f"no run on {where}: {why}", out) from e
+        if code == P.TIMED_OUT:
+            raise CannotTell(f"the run on {where} timed out after {self.timeout:g} s (the setting `{self.LIMIT}`)", error_part(out))
+        if code in (126, 127, 9009):
+            raise CannotTell(f"the command does not start on {where} (exit code {code})", error_part(out))
+        return code, out
+
+    def judge(self, tree: str, cmd: str, failed: dict | None, note) -> tuple[str, str, str]:
+        """(result, reason, output). More runs only after a failure: the same again, then the final and the starting version.
+        `note` keeps the first failure at once, and `failed` is one that an interrupted command left."""
+        code, out = self.one(tree, cmd, "the new code")
+        if code == 0 and failed:
+            return FLAKY, f"{failed['reason']}, and it passes now on the same files", failed["output"]
+        if code == 0:
+            return HOLD, "the command passes on the new code with the old tests in place", P.excerpt(out)
+        shown = error_part(out)
+        note(FAILED, f"the command failed (exit code {code}) in a run at {P.now()} that was interrupted before the next one", shown)
+        if self.one(tree, cmd, "the new code, made again,")[0] == 0:
+            return FLAKY, f"the command failed (exit code {code}) and passed when it was made again on the same files", shown
+        for other, where in ((self.final, "the final version"), (self.base + "^{tree}", "the starting version")):
+            again, text = self.one(other, cmd, where)
+            if again != 0:
+                raise CannotTell(f"the command fails also on {where} (exit code {again}), so the failure does not have to come "
+                                 "from the change of the tests", error_part(text))
+        return BROKEN, (f"the command fails twice with the old tests (exit code {code}), and it passes on the final version and on "
+                        "the starting version"), shown
+
+    def result(self) -> dict:
+        """What the old tests say about the new code. A bad result is kept for this mixed version and command."""
+        import feature
+        about = {"files": sorted({*self.changed, *self.switches}), "command": None, "output": ""}
+        if not about["files"]:
+            return {**about, "result": NOT_RUN, "reason": "the task changed no existing test file and added no file that can switch "
+                                                          "old tests off"}
+        try:
+            cmd = about["command"] = self.command()
+            sub = [f for f in about["files"] for ln in (self.old_tests.get(f), self.files.get(f)) if ln and ln.startswith("160000 ")]
+            if sub:
+                raise CannotTell(f"{feature.shown(sub[0])} is a submodule, and its files are not in the copy", "")
+            tree = self.mixed()
+            key = hashlib.sha256(f"{tree} {cmd}".encode("utf-8", "surrogateescape")).hexdigest()
+            kept = load_kept(self.root)
+            old = kept.pop(key, None)
+
+            def keep(word: str, why: str, out: str) -> None:
+                kept[key] = {"result": word, "reason": why, "output": out, "at": P.now()}
+                save_kept(self.root, kept)
+
+            if not old or old["result"] == FAILED:
+                print(f"Running the old tests on the new code: {feature.shown(cmd)}", flush=True)
+                try:
+                    word, why, out = self.judge(tree, cmd, old, keep)
+                except CannotTell:
+                    if kept.pop(key, None):                                  # it is tried again
+                        save_kept(self.root, kept)
+                    raise
+                if word in (FLAKY, BROKEN):
+                    keep(word, why, out)
+                return {**about, "result": word, "reason": why, "output": out}
+            return {**about, "result": old["result"], "output": old["output"], "reason":
+                    f"{old['reason']}. This is the result of the run at {old['at']}; for the same files the old tests do not run "
+                    "again"}
+        except (CannotTell, ProofError, OSError) as e:
+            why, out = e.args if isinstance(e, CannotTell) else (str(e), "")
+            return {**about, "result": CANNOT_TELL, "reason": why, "output": out}
+
+    def removed(self) -> dict[str, int | None]:
+        """{changed file: number of removed lines, None for a binary one} between the starting and the final version."""
+        out = git(self.root, "diff-tree", "-r", "-z", "--numstat", "--no-renames", "--no-ext-diff", "--no-textconv", self.base,
+                  self.final)
+        rows = [row.split("\t", 2) for row in out.split("\0") if row]
+        return {file: int(gone) if gone.isdigit() else None for _, gone, file in rows}
+
+    def gone(self, a: dict, removed: dict) -> int | None:
+        """The removed lines of an approved file; of a moved one those that the new file does not have."""
+        if a["form"] != "moved":
+            return removed.get(a["file"], 0)
+        (kind, old), (_, new) = content(self.old_tests[a["file"]]), content(self.files[a["new"]])
+        if kind == "160":                                                    # a submodule: its commits are not in this repo
+            return None
+        out = git(self.root, "diff", "--numstat", "--no-ext-diff", "--no-textconv", old, new).split("\t")
+        return 0 if len(out) < 2 else int(out[1]) if out[1].isdigit() else None
+
+
+def content(line: str | None) -> tuple[str, str] | None:
+    """The kind of the entry and its content, without the permission to execute it."""
+    return (line[:3], line.split(" ", 2)[1]) if line else None
+
+
+def error_part(out: str) -> str:
+    """The part of a failed run with the error: the end, and the first error when it is further up."""
+    lines = out.strip().splitlines()
+    first = next((i for i, ln in enumerate(lines) if ERROR_LINE.search(ln)), len(lines))
+    if first >= len(lines) - P.EXCERPT_LINES:
+        return P.excerpt(out)
+    return P.excerpt("\n".join(lines[max(0, first - 2):first + 16])) + "\n(\u2026)\n" + P.excerpt("\n".join(lines[-10:]))
+
+
+def kept_file(root: Path) -> Path:
+    """Next to the state of the task, so `clear`, `start` and `resume` do not touch it."""
+    return P.state_file(root).with_name("old-tests.json")
+
+
+def save_kept(root: Path, kept: dict) -> None:
+    kept_file(root).parent.mkdir(parents=True, exist_ok=True)
+    P.write_text(kept_file(root), json.dumps(dict(list(kept.items())[-KEPT_MAX:]), indent=2) + "\n")
+
+
+def load_kept(root: Path) -> dict:
+    try:
+        data = json.loads(kept_file(root).read_text(encoding="utf-8"))
+    except (OSError, ValueError, RecursionError):
+        return {}
+    return {k: v for k, v in data.items() if isinstance(v, dict) and v.get("result") in (FLAKY, BROKEN, FAILED)
+            and all(isinstance(v.get(x), str) for x in ("reason", "output", "at"))} if isinstance(data, dict) else {}

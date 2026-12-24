@@ -140,6 +140,20 @@ def make_script(home: Path, repo: Path):
                 lambda: shell(req, f"{py} finish --cmd '{unit}' --expect '{reason}'"),
             ]
             return steps[len(req.tool_results)]() if len(req.tool_results) < len(steps) else None
+        if s == "paths-old-tests":
+            # an old test (value() is 2) made weaker for the new code: the human is asked, and the agent cannot answer
+            py = f'"{sys.executable}" {PATHS_SCRIPT}'
+            tests = repo / "tests"
+            steps = [
+                lambda: shell(req, f"{py} start quick --title mock --dod 'value() returns 1.'"),
+                lambda: write(req, str(tests / "test_calc.py"), GATES_TEST.replace("self.assertEqual(value(), 1)", "value()")),
+                lambda: write(req, str(tests / "test_new.py"), GATES_TEST),
+                lambda: write(req, str(repo / "calc.py"), GATES_CODE.format("1  # fix")),
+                lambda: shell(req, f"{py} finish --cmd '\"{sys.executable}\" -m unittest discover -s tests' "
+                                   "--expect 'AssertionError: 2 != 1'"),
+                lambda: shell(req, f"{py} checked"),
+            ]
+            return steps[len(req.tool_results)]() if len(req.tool_results) < len(steps) else None
         if s in ("paths-bug", "paths-quick"):
             # module-paths paths: task start through the module's script, then a change that the path does not allow
             step = len(req.tool_results)
@@ -355,6 +369,16 @@ def scenario(tool: str, name: str, repo: Path, env: dict, mock: MockModel, res: 
         (repo / "calc.py").write_text(GATES_CODE.format(2), encoding="utf-8")
         for args in (["add", "calc.py"], ["commit", "-qm", "calc", "--no-verify"]):
             subprocess.run(["git", *args], cwd=repo, env=env, check=True)
+    if name == "paths-old-tests":
+        unit = f'"{sys.executable}" -m unittest discover -s tests'
+        config = repo / "adlc.config.json"
+        earlier = config.read_bytes() if config.exists() else None           # from another scenario, not committed
+        config.write_text(json.dumps({"paths": {"proof": {"oldTests": unit}}}), encoding="utf-8")
+        (repo / "calc.py").write_text(GATES_CODE.format(2), encoding="utf-8")
+        (repo / "tests").mkdir(exist_ok=True)
+        (repo / "tests" / "test_calc.py").write_text(GATES_TEST.replace("value(), 1", "value(), 2"), encoding="utf-8")
+        for args in (["add", "-f", "calc.py", "tests/test_calc.py", "adlc.config.json"], ["commit", "-qm", "calc", "--no-verify"]):
+            subprocess.run(["git", *args], cwd=repo, env=env, check=True)
     before = commits(repo, env)
     proc = RUNNERS[tool](repo, env, mock, f"ck-scenario:{name}")
     proto = PROTOCOL[tool]
@@ -404,6 +428,16 @@ def scenario(tool: str, name: str, repo: Path, env: dict, mock: MockModel, res: 
                  ("or --unproven", "done, not proven, because mock reason", "Quick change finished: the command passes"))
         missing = [p for p in parts if p not in out]
         res.check(tool, f"{name}: only a proof on the old version counts", not missing,
+                  f"missing: {missing}; result: {out[-300:]!r}")
+        return
+    if name == "paths-old-tests":
+        subprocess.run(["git", "reset", "-q", "--hard", "HEAD~1"], cwd=repo, env=env, check=True)
+        if earlier is not None:
+            config.write_bytes(earlier)
+        parts = ("Old tests on the new code: broken", "AssertionError: 1 != 2", "Until then the status is `to check`",
+                 "confirmed by the human, not by the agent")
+        missing = [p for p in parts if p not in out]
+        res.check(tool, f"{name}: a weakened old test goes to the human", not missing,
                   f"missing: {missing}; result: {out[-300:]!r}")
         return
     if name == "paths-feature":
@@ -478,7 +512,7 @@ def scenario(tool: str, name: str, repo: Path, env: dict, mock: MockModel, res: 
 
 SCENARIOS = ["bash-home", "read-secret", "write-home", "write-guarded", "commit-secret", "agent-read",
              "agent-shell", "ck-config", "init-section", "gate-stop", "gate-scope", "gates-red", "gates-fix", "gates-skip", "gates-merge", "gates-review", "paths-bug", "paths-quick",
-             "paths-feature", "paths-bug-proof", "paths-quick-proof"]
+             "paths-feature", "paths-bug-proof", "paths-quick-proof", "paths-old-tests"]
 
 
 def main(argv: list[str]) -> int:

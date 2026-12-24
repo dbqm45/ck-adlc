@@ -14,7 +14,9 @@ import subprocess
 import sys
 import unittest
 from pathlib import Path
+from unittest import mock
 
+import test_proof
 from helpers import SRC, TempDirMixin, git, make_repo
 
 from ck import modules
@@ -1955,6 +1957,619 @@ class OldFormatTest(ResumeBase):
         self.assertEqual(self.pre_write("calc.py")[0], 0)
         self.edit(rel, ("then calc.py.", "then other.py."))
         self.assertIn("changed after approval", self.pre_write("calc.py")[1])
+
+
+class OldTestsPath(test_proof.OldTestsBase, test_proof.FeatureProof):
+    """ADR-0023 on the three paths, inside the test process. The old test wants 2, the new code gives 1."""
+    WEAK = test_proof.case("calc", "value()")
+    TASK = ("quick", "bug", "feature")
+
+    def task(self, path, weak=True, requirements=FIRST, changed="", **files):
+        """A task that is ready for its proof; `weak`: with the old test weakened."""
+        if path == "quick":
+            self.rel = json.loads(self.cli("start", "quick", "--title", "Small", "--dod", "value() returns 1.").splitlines()[0])["file"]
+        elif path == "bug":
+            self.rel = json.loads(self.cli("start", "bug", "--title", "Wrong", "--current", "2", "--expected", "1", "--unchanged",
+                                           "the name").splitlines()[0])["file"]
+        else:
+            self.spec(requirements)
+            self.changed(changed)
+            self.cli("spec-check")
+            self.review()
+        self.write("tests/test_value.py", test_proof.TEST)
+        if weak:
+            self.write("tests/test_calc.py", self.WEAK)
+        if path == "bug":
+            self.cli("repro", "--cmd", test_proof.unit(), "--expect", test_proof.WRONG)
+        self.write("calc.py", test_proof.FIXED)
+        if path == "feature":
+            self.save()
+            self.brk()
+
+    def changed(self, body):
+        if body:
+            self.write(self.rel, self.read(self.rel).replace("\n## Spec review\n", f"\n## Changed tests\n\n{body}\n\n## Spec review\n"))
+
+    def prove(self, path, code=0, *more):
+        return self.cli(*{"bug": ["verify"], "feature": ["finish"], "quick": more or [
+            "finish", "--cmd", test_proof.unit(), "--expect", test_proof.WRONG]}[path], code=code)
+
+    def status(self):
+        [line] = re.findall("(?m)^Status: (.*)$", self.read(self.rel).split("\n## ")[0])
+        self.assertEqual(self.state()["status"], line)
+        return line
+
+    def line(self):
+        """The JSON line about the old tests."""
+        self.assertIn("\n## Old tests\n", self.read(self.rel))
+        [line] = [ln for ln in self.read(self.rel).split("\n## Old tests\n")[1].split("\n## ")[0].splitlines() if ln.startswith("{")]
+        return json.loads(line)
+
+    def stop(self):
+        out = test_proof.io.StringIO()
+        with test_proof.contextlib.redirect_stdout(out):
+            test_proof.paths.hook(json.dumps({"event": "stop", "root": str(self.root), "cwd": str(self.root), "host": "claude"}))
+        res = json.loads(out.getvalue())
+        return res.get("reason")
+
+    def of_the_old_tests(self):
+        """How many runs of the old tests there were since the last question."""
+        n = len(self.runs)
+        self.runs.clear()
+        return n
+
+
+class KeptResultTest(OldTestsPath):
+    """ADR-0023, requirement 4: a bad result cannot be repeated away."""
+
+    def flaky(self):
+        """A command that fails once and passes from then on."""
+        count = self.base / "count"
+        self.write("suite.py", f"import os, sys\nfirst = not os.path.exists({str(count)!r})\nopen({str(count)!r}, 'a')\n"
+                               "sys.exit('once' if first else 0)\n")
+        self.config(paths__proof__oldTests=f"{test_proof.PY} suite.py")
+
+    def test_flaky_stays(self):
+        self.flaky()
+        self.task("quick")
+        out = self.prove("quick")
+        self.assertIn("Old tests on the new code: flaky", out)
+        self.assertEqual((self.status(), self.of_the_old_tests()), ("to check", 2))
+        out = self.prove("quick")
+        for part in ("flaky", "once", "do not run again"):
+            self.assertIn(part, out)
+        self.assertEqual((self.status(), self.of_the_old_tests(), self.line()["result"]), ("to check", 0, "flaky"))
+        self.cli("clear")                                                    # a new task on the same files
+        self.git("stash", "-q")
+        self.task("bug")
+        self.assertIn("flaky", self.prove("bug"))
+        self.assertEqual((self.status(), self.of_the_old_tests()), ("to check", 0))
+        self.write("calc.py", test_proof.FIXED + "\n")                       # another mixed version
+        self.assertIn("Old tests on the new code: hold", self.prove("bug"))
+        self.assertEqual((self.status(), self.of_the_old_tests()), ("verified", 1))
+
+    def test_an_approval_gives_a_new_run(self):
+        self.task("feature")
+        self.finish()
+        self.assertEqual((self.status(), self.of_the_old_tests()), ("to check", 4))
+        self.changed("- tests/test_calc.py: value() returns 1 now")
+        self.commit("spec")
+        self.cli("resume", self.rel, "--replace")
+        self.review()
+        self.finish()
+        self.assertEqual((self.status(), self.of_the_old_tests()), ("done", 1))
+
+    def test_cannot_tell_is_tried_again(self):
+        self.config({"tests/test_red.py": test_proof.case("red", "self.fail()")}, paths__proof__oldTests=self.SUITE)
+        self.task("quick")
+        for _ in range(2):
+            self.assertIn("cannot tell", self.prove("quick"))
+            self.assertEqual((self.status(), self.of_the_old_tests()), ("to check", 3))
+        self.assertFalse(proof_kept(self.root))
+
+    def test_an_interrupted_run_is_not_forgotten(self):
+        self.flaky()
+        self.task("quick")
+        run, count = test_proof.proof.OldTests.fresh, []
+
+        def fresh(*args):
+            count.append(1)
+            if len(count) == 2:
+                raise KeyboardInterrupt
+            return run(*args)
+
+        with mock.patch.object(test_proof.proof.OldTests, "fresh", fresh), self.assertRaises(KeyboardInterrupt):
+            self.prove("quick")
+        out = self.prove("quick")                                            # the command passes from now on
+        for part in ("Old tests on the new code: flaky", "interrupted", "passes now", "once"):
+            self.assertIn(part, out)
+        self.assertEqual(self.status(), "to check")
+        self.assertIn("do not run again", self.prove("quick"))
+
+    def test_a_damaged_file(self):
+        self.task("quick")
+        file = test_proof.proof.kept_file(self.root)
+        for text in ("{", "[]", '{"a": 1}', '{"a": {"result": "hold"}}'):
+            file.write_text(text, encoding="utf-8")
+            self.assertEqual(proof_kept(self.root), {}, text)
+        self.prove("quick")
+        self.assertEqual([r["result"] for r in proof_kept(self.root).values()], ["broken"])
+
+
+def proof_kept(root):
+    return test_proof.proof.load_kept(root)
+
+
+class ChangedTestsTest(OldTestsPath):
+    """ADR-0023, requirement 6: a change of an old test can be approved in advance."""
+
+    def outcome(self, changed, files, want, result, *parts):
+        """A feature with this section `Changed tests` and these final files (None: deleted)."""
+        self.back()
+        self.cli("clear")
+        self.task("feature", weak=False, changed=changed)
+        for rel, text in files.items():
+            (self.root / rel).unlink() if text is None else self.write(rel, text)
+        out = self.finish()
+        self.assertEqual((self.status(), self.line()["result"]), (want, result), out)
+        for part in parts:
+            self.assertIn(part, out)
+
+    def test_the_four_forms(self):
+        new = test_proof.case("calc", "self.assertEqual(value(), 1)")
+        helper = test_proof.case("calc", "self.assertEqual(value(), new())", "from calc import value\nfrom tests.new import new\n")
+        reason = "value() returns 1 now"
+        self.outcome(f"- tests/test_calc.py: {reason}", {"tests/test_calc.py": new}, "done", "hold", reason)
+        self.back()
+        self.config({"tests/test_b.py": test_proof.case("b", "pass")}, paths__proof__oldTests=self.SUITE)    # a suite without tests fails
+        self.outcome(f"- `tests/test_calc.py`, deleted: {reason}", {"tests/test_calc.py": None}, "done", "hold", reason)
+        self.outcome(f"- tests/test_calc.py, moved to tests/test_other.py:\n  {reason}",
+                     {"tests/test_calc.py": None, "tests/test_other.py": new}, "done", "hold", reason, "(1 removed line)")
+        self.outcome(f"- tests/test_calc.py: {reason}\n- tests/new.py, new: the number",
+                     {"tests/test_calc.py": helper, "tests/new.py": "def new():\n    return 1\n"}, "done", "hold", "the number")
+        without = {"tests/test_calc.py": helper, "tests/new.py": "def new():\n    return 1\n"}
+        self.outcome(f"- tests/test_calc.py: {reason}", without, "to check", "broken", "tests.new")
+
+    def test_another_final_state_is_not_approved(self):
+        note = "Lines of `Changed tests` that do not count"
+        self.outcome("- tests/test_calc.py: x", {"tests/test_calc.py": None}, "to check", "broken", note)
+        self.outcome("- tests/test_calc.py, deleted: x", {"tests/test_calc.py": self.WEAK}, "to check", "broken", note)
+        self.outcome("- tests/test_calc.py, moved to tests/test_b.py: x", {"tests/test_calc.py": None}, "to check", "broken", note)
+
+    def test_another_weakened_file(self):
+        self.config({"tests/test_b.py": self.OLD}, paths__proof__oldTests=self.SUITE)
+        self.outcome("- tests/test_calc.py: x", {"tests/test_calc.py": self.WEAK, "tests/test_b.py": self.WEAK}, "to check", "broken",
+                     "test_b")
+
+    def problems(self, body, text=None):
+        if text is None:
+            text = self.text.replace("\n## Spec review\n", f"\n## Changed tests\n\n{body}\n\n## Spec review\n")
+        return "\n".join(test_proof.feature.check(self.root, text, self.settings)[0])
+
+    def test_refusals(self):
+        self.config({"checks/a.txt": "x\n"}, paths__proof={"testFiles": ["checks/*"]})
+        self.spec()
+        self.text = self.read(self.rel)
+        self.write("tests/test_new.py", "x = 1\n")
+        for good in ("- tests/test_calc.py: x", "- `tests/test_calc.py`, deleted: x\n- checks/a.txt: y",
+                     "- tests/__snapshots__/a.snap, moved to tests/b.snap: x: y", "- tests/test_new.py, new: x"):
+            with self.subTest(good=good):
+                self.assertEqual(self.problems(good), "")
+        for bad, why in (("- calc.py: x", "`calc.py` is not a test file of the version from the start"),
+                         ("- tests/test_new.py: x", "is not a test file of the version from the start"),
+                         ("- tests/test_gone.py, deleted: x", "is not a test file of the version from the start"),
+                         ("- tests/test_calc.py, new: x", "existed before as an old test"),
+                         ("- tests/test_calc.py, moved to tests/conftest.py: x", "`tests/conftest.py` existed before as an old test"),
+                         ("- tests/test_calc.py", "no reason"), ("- tests/test_calc.py:", "no reason"),
+                         ("- tests/test_calc.py: (fill in)", "no reason"), ("- tests/test_calc.py, deleted: -", "no reason"),
+                         ("- tests: x", "is a folder"), ("- tests/: x", "is a folder"), ("- tests/new/, new: x", "is a folder"),
+                         ("- tests/*.py: x", "a pattern"), ("- tests/test_calc.py::T: x", "unclear line"),
+                         ("- `tests\\test_calc.py`: x", "with `/`"), ("- tests/test_calc.py, removed: x", "unclear line"),
+                         ("tests/test_calc.py: x", "unclear line"), ("```\n- tests/test_calc.py: x\n```", "unclear line"),
+                         ("- tests/test_calc.py: x\n- tests/test_calc.py, deleted: y", "more than once"),
+                         ("- tests/test_calc.py: x\n\n## Changed tests\n\n- tests/helper.py: x", "repeated heading")):
+            with self.subTest(bad=bad):
+                self.assertIn(why, self.problems(bad))
+        after = self.text.replace("\n## Approval\n", "\n## Changed tests\n\n- tests/test_calc.py: x\n\n## Approval\n")
+        self.assertIn("outside the approval", self.problems("", after))
+
+    def test_a_changed_section_ends_the_approval(self):
+        self.task("feature", weak=False, changed="- tests/test_calc.py: x")
+        self.write(self.rel, self.read(self.rel).replace("- tests/test_calc.py: x", "- tests/helper.py: x"))
+        self.assertIn("not approved in this version", self.finish(code=1))
+
+    def test_a_spec_without_the_section_keeps_its_hash(self):
+        text = "# Feature: x\n\nFormat: 2\n\n## Intent\n\na\n\n## Plan\n\nb\n\n## Spec review\n\nc\n"
+        self.assertEqual(test_proof.feature.spec_hash(text), "77f3d1042560f5eb")
+
+    def test_what_the_human_reads(self):
+        self.spec(FIRST + "\n2. By hand.\n   Test: manual, look")
+        self.changed("- tests/test_calc.py: one\n- tests/helper.py: two\n- tests/conftest.py, deleted: three\n"
+                     "- tests/__snapshots__/a.snap: four\n- tests/lib.py, new: five")
+        sentence = "Other tests load such a file, so this changes all of them"
+        out = self.cli("spec-review", "--verdict", "ok")
+        for where in (out, self.stop()):
+            self.assertLess(where.index("- 2: by hand"), where.index("Old tests that you approve to change"))
+            for line, yes in (("- tests/test_calc.py: one", False), ("- tests/helper.py: two", True),
+                              ("- tests/conftest.py, deleted: three", True), ("- tests/__snapshots__/a.snap: four", True),
+                              ("- tests/lib.py, new: five", False)):
+                [found] = [ln for ln in where.splitlines() if ln.startswith(line)]
+                self.assertEqual(sentence in found, yes, found)
+
+    def test_what_the_spec_reviewer_is_asked(self):
+        text = " ".join((PATHS / "agents/paths-spec-reviewer.md").read_text("utf-8").split())
+        for part in ("`Changed tests`", "judge each line"):
+            self.assertIn(part, text)
+        self.assertIn("## Changed tests", (PATHS / "skills/ck-path-feature/SKILL.md").read_text("utf-8"))
+
+
+class ToCheckTest(OldTestsPath):
+    """ADR-0023, requirement 7: everything except `hold` goes to the human, on all three paths."""
+    AFTER = {"quick": "done", "bug": "verified", "feature": "done"}
+
+    def test_each_path(self):
+        for path in self.TASK:
+            with self.subTest(path=path):
+                self.back()
+                self.task(path)
+                out = self.prove(path)
+                self.assertEqual(self.status(), "to check")
+                h = self.state()["check"]["hash"]
+                for part in ("- the old tests on the new code: broken, because the command fails twice", "Changed old tests:\n    - tests/test_calc.py",
+                             test_proof.feature.shown(self.SUITE), "fails twice", f"\n\nchecked {h}\n\n",
+                             f"not `{self.AFTER[path]}`"):
+                    self.assertIn(part, out)
+                self.assertNotIn("Verified:", out)
+                self.assertIsNone(self.stop())                               # nothing is missing, the human is asked
+                with mock.patch.dict(os.environ, {"CLAUDECODE": "1"}):
+                    self.assertIn("not by the agent", self.cli("checked", code=1))
+                self.assertEqual(self.status(), "to check")
+                self.assertIn(f"the status is `{self.AFTER[path]}`", self.cli("checked"))
+                self.assertEqual(self.status(), self.AFTER[path])
+                self.assertIn("The old tests on the new code: broken", self.read(self.rel).split("\n## Checked by hand\n")[1])
+                self.assertIsNone(self.stop())
+                self.assertIn("nothing waits", self.cli("checked", code=1))
+
+    def test_a_quick_change_without_a_proof(self):
+        self.task("quick")
+        out = self.prove("quick", 0, "finish", "--unproven", "no command")
+        self.assertIn("done, not proven, because no command", out)
+        self.assertNotIn("The proof of the task itself is made", out)
+        self.assertEqual(self.status(), "to check")
+        self.cli("checked")
+        self.assertEqual(self.status(), "done, not proven")
+
+    def test_with_a_check_by_hand(self):
+        self.task("feature", requirements=FIRST + "\n2. The price looks right.\n   Test: manual, open the page")
+        out = self.finish()
+        for part in ("- 2: open the page", "- the old tests on the new code: broken, because"):
+            self.assertIn(part, out)
+        self.assertEqual(out.count("\nchecked "), 1)
+        self.cli("checked")
+        self.assertEqual(self.status(), "done")
+        for part in ("Requirements: 2", "The old tests on the new code: broken"):
+            self.assertIn(part, self.read(self.rel))
+
+    def test_what_ends_the_confirmation(self):
+        edits = {"quick": [("value() returns 1.", "value() returns one."), ("Quick change: Small", "Quick change: Big")],
+                 "bug": [("the name", "nothing"), ("## Current\n\n2", "## Current\n\n3"), ("## Expected\n\n1", "## Expected\n\n9"),
+                         ("# Bug: Wrong", "# Bug: Right")],
+                 "feature": [("value() returns 1. Criterion", "value() returns one. Criterion")]}
+        for path in self.TASK:
+            self.back()
+            self.task(path)
+            self.prove(path)
+            good, h = self.read(self.rel), self.state()["check"]["hash"]
+            for old, new in edits[path]:
+                with self.subTest(path=path, new=new):
+                    self.assertIn(old, good)
+                    self.write(self.rel, good.replace(old, new, 1))
+                    self.assertIn("changed after", self.cli("checked", code=1))
+            self.write(self.rel, good)
+            self.write("calc.py", test_proof.FIXED + "\n")
+            self.assertIn("changed after", self.cli("checked", code=1))
+            self.write("calc.py", test_proof.FIXED)
+            edited = good.replace('"result": "broken"', '"result": "hold"').replace('"files": ["tests/test_calc.py"]', '"files": []')
+            self.assertNotEqual(edited, good)
+            self.write(self.rel, edited)                                     # the record is not what counts
+            self.assertEqual(self.state()["check"]["hash"], h)
+            self.cli("checked")
+            self.assertEqual(self.status(), self.AFTER[path])
+
+    def test_the_hash_has_the_result_and_the_files(self):
+        state = {"path": "quick", "check": {"result": "broken", "files": ["a"]}}
+        text, tree = "# Quick change: x\n\n## DoD\n\ny\n\n## Tests\n\nz\n", "1" * 40
+        hashes = [test_proof.feature.check_hash(s, text, tr) for s, tr in (
+            (state, tree), (state, "2" * 40), ({**state, "check": {"result": "flaky", "files": ["a"]}}, tree),
+            ({**state, "check": {"result": "broken", "files": ["a", "b"]}}, tree))]
+        self.assertEqual(len(set(hashes)), 4)
+        self.assertEqual(test_proof.feature.check_hash(state, text.replace("z", "other"), tree), hashes[0])
+
+    def test_a_second_proof_ends_the_permission(self):
+        for path in self.TASK:
+            with self.subTest(path=path):
+                self.back()
+                self.task(path)
+                self.prove(path)
+                data = {"command": "checked", "file": self.rel, "hash": self.state()["check"]["hash"], "despite_conflict": False,
+                        "message": "u1", "session": "s1", "at": test_proof.time.time()}
+                test_proof.feature.save_approvals(self.root, {"used": [], "permission": data})
+                self.prove(path)
+                self.assertEqual(self.state()["check"]["hash"], data["hash"])    # the same files, so the same hash
+                with mock.patch.dict(os.environ, {"CLAUDECODE": "1"}):
+                    self.cli("checked", code=1)
+                    test_proof.feature.save_approvals(self.root, {"used": [], "permission": {**data, "command": "approve"}})
+                    self.cli("checked", code=1)                              # a permission for the other command
+                self.cli("checked")
+
+    def test_a_proof_of_an_older_version_of_the_module(self):
+        self.task("feature", requirements=FIRST + "\n2. x.\n   Test: manual, look")
+        self.finish()
+        state = self.state()
+        test_proof.paths.save_state(self.root, {**state, "check": {"hash": state["check"]["hash"]}})
+        self.assertIn("older version of module-paths", self.cli("checked", code=1))
+
+    def test_the_commit_of_a_bug(self):
+        self.task("bug")
+        self.prove("bug")
+        self.git("add", "calc.py")
+        self.git("commit", "-qm", "fix")
+        reason = self.stop()
+        for part in ("the task file", "the repro test"):
+            self.assertIn(part, reason)
+        self.assertNotIn("without verification", reason)
+        self.commit()
+        self.assertIsNone(self.stop())
+        self.assertEqual(self.status(), "to check")
+
+    def test_a_quick_change_over_the_limits(self):
+        self.task("quick")
+        self.settings["quick.limits"] = {"lines": 1, "files": 1}
+        self.prove("quick")
+        with mock.patch.dict(test_proof.paths.DEFAULTS, {"quick.limits": {"lines": 1, "files": 1}}):
+            self.assertIn("exceeded the quick path", self.stop())
+            self.assertEqual(self.status(), "to check")
+            self.assertIsNone(self.stop())
+            self.cli("checked")
+            self.assertIsNone(self.stop())
+        self.assertEqual(self.status(), "done")
+
+    def test_a_missing_task_file(self):
+        """The human confirms its text, so it is needed only when there is something to confirm."""
+        for path in ("quick", "bug"):
+            for weak in (True, False):
+                with self.subTest(path=path, weak=weak):
+                    self.back()
+                    self.cli("clear")
+                    self.task(path, weak=weak)
+                    (self.root / self.rel).unlink()
+                    if weak:
+                        self.assertIn("restore it", self.prove(path, 1))
+                        self.assertNotIn(self.state()["status"], ("to check", "done", "verified"))
+                    else:
+                        self.prove(path)
+                        self.assertEqual(self.state()["status"], self.AFTER[path])
+
+    @unittest.skipUnless(sys.platform == "linux", "a file name that is not UTF-8")
+    def test_a_file_name_that_is_not_utf8(self):
+        name = os.fsdecode(b"tests/caf\xe9.txt")
+        self.config({name: "1\n"}, paths__proof__oldTests=self.SUITE)
+        self.task("quick")
+        self.write(name, "2\n")
+        self.assertIn("broken", self.prove("quick"))
+        self.cli("checked")
+        self.assertEqual(self.status(), "done")
+
+    def test_a_submodule(self):
+        inside = make_repo(self.root / "tests", "data")
+        self.commit("submodule")
+        self.rel = json.loads(self.cli("start", "quick", "--title", "Small", "--dod", "x.").splitlines()[0])["file"]
+        git(inside, "commit", "-q", "--allow-empty", "-m", "next")
+        self.write("calc.py", test_proof.FIXED)
+        out = self.prove("quick", 0, "finish", "--unproven", "x")
+        self.assertIn("is a submodule", out)
+        self.assertEqual(self.status(), "to check")
+
+
+class ToCheckInChatTest(CheckedTest):
+    """The same confirmation through `ck hook`: the message of the human for a bug and a quick change."""
+    test_only_the_human_confirms = test_a_permission_for_the_approval_does_not_confirm = None
+    test_after_a_change_and_in_the_terminal = test_back_to_the_task = None
+
+    def test_bug_and_quick(self):
+        self.ok("config", "set", "paths.proof.oldTests", "python -m unittest discover -s tests -t .", "--project")
+        self.write("tests/test_calc.py", BugTest.TEST.replace("value(), 1", "value(), 2"))
+        self.commit()
+        for path, status in (("quick", "done"), ("bug", "verified")):
+            with self.subTest(path=path):
+                args = ["--dod", "x."] if path == "quick" else ["--current", "2", "--expected", "1", "--unchanged", "x"]
+                rel = json.loads(self.task("start", path, "--title", path, *args).stdout.splitlines()[0])["file"]
+                self.write("tests/test_calc.py", BugTest.TEST.replace("self.assertEqual(value(), 1)", "value()"))
+                self.write("tests/test_value.py", BugTest.TEST)
+                if path == "bug":
+                    self.assertEqual(self.task("repro", "--cmd", BugTest.REPRO, "--expect", "2 != 1").returncode, 0)
+                self.write("calc.py", "def value():\n    return 1\n")
+                r = self.task(*(["verify"] if path == "bug" else ["finish", "--cmd", BugTest.REPRO, "--expect", "2 != 1"]))
+                self.assertIn("broken", r.stdout, r.stderr)
+                self.assertIn("\nStatus: to check\n", self.text(rel))
+                self.assertIsNone(self.stop())
+                h = self.state()["check"]["hash"]
+                self.assertEqual(self.agent("checked").returncode, 1)
+                self.refused("not exactly", human("Looks good.", f"a{path}"))
+                self.refused("`verify`" if path == "bug" else "`finish`", human(f"checked {h}", f"b{path}", -60))
+                message = human(f"checked {h}", f"c{path}")
+                self.assertEqual(self.ask(message, command=self.CHECKED)[0], 0)
+                r = self.agent("checked")
+                self.assertEqual(r.returncode, 0, r.stderr)
+                self.assertIn(f"\nStatus: {status}\n", self.text(rel))
+                self.refused("nothing waits", message)
+                git(self.root, "checkout", "-q", "--", ".")
+                (self.root / "tests/test_value.py").unlink()
+
+
+class NamedForReviewTest(OldTestsPath):
+    """ADR-0023, requirement 8: changes of old tests are named for the review."""
+    FILES = {**OldTestsPath.FILES, "tests/test_calc.py": test_proof.case("calc", "self.assertTrue(value() > 0)")
+             + "\n    def test_more(self):\n        self.assertTrue(value())\n", "tests/test_b.py": test_proof.case("b", "pass")}
+
+    def lists(self, *approved):
+        with test_proof.contextlib.redirect_stdout(test_proof.io.StringIO()):
+            old = test_proof.feature.old_tests(self.root, {"base": self.head, "file": "docs/ck/tasks/t.md"}, approved)
+        self.assertEqual(old["result"], "hold")
+        return old
+
+    def test_the_three_lists(self):
+        old = self.read("tests/test_calc.py")
+        self.write("tests/test_calc.py", old.replace("self.assertTrue(value() > 0)", "value()"))
+        self.assertEqual(self.lists()["lists"]["tests"], ["tests/test_calc.py (1 removed line)"])
+        self.write("tests/test_calc.py", old.split("\n    def test_more")[0] + "\n")     # a removed case
+        self.assertEqual(self.lists()["lists"]["tests"], ["tests/test_calc.py (2 removed lines)"])
+        self.write("tests/test_calc.py", old + "\n    def test_new(self):\n        pass\n")
+        got = self.lists()
+        self.assertEqual((got["files"], got["lists"]["tests"], got["lists"]["switches"]), (["tests/test_calc.py"], [], []))
+        self.write("tests/conftest.py", "a = 1\ncollect_ignore = ['test_calc.py']\n")
+        self.write("conftest.py", "import pytest\npytest.skip('x', allow_module_level=True)\n")
+        got = self.lists()["lists"]
+        self.assertEqual((got["tests"], got["switches"]), ([], ["conftest.py (0 removed lines)", "tests/conftest.py (0 removed lines)"]))
+        self.write("tests/test_b.py", "")
+        got = self.lists({"file": "tests/test_b.py", "form": "changed", "new": "", "reason": "not needed"})["lists"]
+        self.assertEqual((got["tests"], got["approved"]), ([], ["tests/test_b.py: not needed (7 removed lines)"]))
+
+    def test_a_deleted_empty_file(self):
+        self.config({"tests/empty.py": ""}, paths__proof__oldTests=self.SUITE)
+        (self.root / "tests/empty.py").unlink()
+        self.assertEqual(self.lists()["lists"]["tests"], ["tests/empty.py (0 removed lines)"])
+
+    def test_a_binary_file(self):
+        self.config({"tests/__snapshots__/a.snap": b"a\0b"}, paths__proof__oldTests=self.SUITE)
+        self.write("tests/__snapshots__/a.snap", b"a\0c")
+        self.assertEqual(self.lists()["lists"]["tests"], ["tests/__snapshots__/a.snap"])
+
+    def test_what_is_printed(self):
+        for path in self.TASK:
+            with self.subTest(path=path):
+                self.back()
+                self.cli("clear")
+                self.task(path)                                              # WEAK: the assertion of the old test is gone
+                self.write("conftest.py", "x = 1\n")
+                out = self.prove(path)
+                self.assertNotEqual(self.status(), "to check")
+                self.assertRegex(out, r"the test got weaker:\n +- tests/test_calc.py \(\d removed lines\)\n")
+                self.assertRegex(out, r"switch old tests off in the final version:\n +- conftest.py")
+
+    def test_what_the_reviewers_are_asked(self):
+        for file in ("commands/review.md", "agents/gates-reviewer.md"):
+            text = " ".join((GATES / file).read_text("utf-8").split())
+            for part in ("old tests", "each named file", "bug", "quick change", "switch"):
+                with self.subTest(file=file, part=part):
+                    self.assertIn(part, text)
+
+
+class OldTestsRecordTest(OldTestsPath):
+    """ADR-0023, requirement 9: the result can be read by a program and becomes out of date."""
+
+    def test_each_result(self):
+        self.task("quick", weak=False)
+        self.prove("quick")
+        self.assertEqual({k: v for k, v in self.line().items() if k != "reason"}, {"files": [], "command": None, "result": "not run"})
+        self.assertIn("changed no existing test file", self.line()["reason"])
+        self.write("tests/test_calc.py", self.WEAK)
+        for word in ("hold", "flaky", "broken", "cannot tell"):
+            with self.subTest(word=word):
+                if word == "cannot tell":
+                    judge = mock.patch.object(test_proof.proof.OldTests, "judge", side_effect=test_proof.proof.CannotTell("why", "o"))
+                else:
+                    judge = mock.patch.object(test_proof.proof.OldTests, "judge", return_value=(word, "why", "o"))
+                test_proof.proof.kept_file(self.root).unlink(missing_ok=True)
+                with judge:
+                    self.prove("quick")
+                self.assertEqual(self.line(), {"files": ["tests/test_calc.py"], "command": self.SUITE, "result": word, "reason": "why"})
+        text = self.read(self.rel)
+        self.assertEqual((text.count("\n## Old tests\n"), text.count("\n## Tests\n")), (1, 1))
+        self.assertLess(text.index("\n## Old tests\n"), text.index("\n## Tests\n"))
+
+    def test_a_bug(self):
+        self.task("bug")
+        self.prove("bug")
+        self.assertEqual(self.line()["result"], "broken")
+
+    def test_the_other_commands_keep_it(self):
+        self.task("feature")
+        h = test_proof.feature.spec_hash(self.read(self.rel))
+        self.finish()
+        line = self.line()
+        self.save()
+        self.brk()
+        self.assertEqual(self.line(), line)
+        self.commit()
+        self.cli("clear")
+        out = self.cli("resume", self.rel)
+        self.assertNotIn("cannot be read", out)
+        self.assertEqual(self.line(), line)
+        self.assertEqual(test_proof.feature.read_records(self.read(self.rel))[1], [])
+        self.assertEqual(test_proof.feature.spec_hash(self.read(self.rel)), h)
+        self.review()
+        self.finish()
+        self.assertEqual(self.read(self.rel).count("\n## Old tests\n"), 1)
+
+    def test_a_task_file_without_it(self):
+        self.task("feature")
+        text = self.read(self.rel)
+        self.assertNotIn("## Old tests", text)
+        self.assertEqual((set(test_proof.feature.read_records(text)[0]), test_proof.feature.read_records(text)[1]), ({1}, []))
+
+    def test_an_old_test_weakened_after_the_proof(self):
+        for path, before in (("quick", "open"), ("bug", "reproduced"), ("feature", "approved")):
+            with self.subTest(path=path):
+                self.back()
+                self.cli("clear")
+                self.task(path, weak=False)
+                self.prove(path)
+                self.write("tests/test_calc.py", self.WEAK)
+                self.assertIn("changed after the proof", self.stop())
+                self.assertEqual(self.status(), before)
+
+
+class OldTestsOldFormatTest(ResumeBase):
+    """ADR-0023, requirement 9: a spec in the old format finishes without the run and says so."""
+
+    def test_it_says_that_the_old_tests_did_not_run(self):
+        rel = OldFormatTest.old(self)
+        self.approve()
+        self.write("calc.py", "def value():\n    return 1\n")
+        self.write("tests/test_calc.py", "")
+        out = self.finish()
+        for where in (out, (self.root / rel).read_text("utf-8")):
+            self.assertIn("old tests did not run on the new code", where)
+        self.assertEqual(self.state()["status"], "done, not proven")
+
+
+class OldTestsDocsTest(unittest.TestCase):
+    """ADR-0023, requirement 11: the documents say what this does not show."""
+
+    def test_the_limits_in_the_adr(self):
+        text = " ".join((ROOT / "docs/adr/0023-old-tests-on-the-new-code.md").read_text("utf-8").split())
+        for part in ("behavior that it never checked", "Tests inside a code file cannot be separated", "until `paths.proof.testFiles` names them",
+                     "comes from the final version", "notices only some of these files", "other than `PYTEST_ADDOPTS`",
+                     "runs no test", "by the changes in git", "early `return`", "Any edit allows a new run after `flaky`",
+                     "`cannot tell` is always tried again", "before `start` belongs to the starting version"):
+            with self.subTest(part=part):
+                self.assertIn(part, text)
+        self.assertIn("0023-old-tests-on-the-new-code.md", (ROOT / "docs/adr/0022-done-means-proven.md").read_text("utf-8"))
+
+    def test_the_readme(self):
+        text = " ".join((PATHS / "README.md").read_text("utf-8").split())
+        for part in ("`paths.proof.oldTests`", "`paths.proof.testFiles`", "`paths.proof.oldTestsTimeout`",
+                     "at least one run of the whole suite", "only adds a case", "`spec/`", "longer than the shell of an agent waits",
+                     "policy of an organization does not give the command", "red at the start", "does not run in a copy",
+                     "merged into the branch during the task", "`src/testing/`"):
+            with self.subTest(part=part):
+                self.assertIn(part, text)
+
+    def test_the_settings_belong_to_the_project(self):
+        schema = json.loads((PATHS / "config.schema.json").read_text("utf-8"))
+        for key in ("proof.oldTests", "proof.testFiles", "proof.oldTestsTimeout"):
+            self.assertTrue(schema[key]["projectOnly"], key)
 
 
 if __name__ == "__main__":

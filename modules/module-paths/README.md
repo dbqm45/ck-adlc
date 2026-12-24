@@ -4,7 +4,8 @@ The `/ck:work` router and three task paths: quick change, bug and feature ([ADR-
 [ADR-0012](../../docs/adr/0012-quick-change-limits.md), [ADR-0015](../../docs/adr/0015-feature-path.md),
 [ADR-0018](../../docs/adr/0018-approval-in-chat-and-resume.md),
 [ADR-0021](../../docs/adr/0021-a-test-for-every-requirement.md),
-[ADR-0022](../../docs/adr/0022-done-means-proven.md), action plan, Stages 3 and 4). Requires `module-gates`: every
+[ADR-0022](../../docs/adr/0022-done-means-proven.md),
+[ADR-0023](../../docs/adr/0023-old-tests-on-the-new-code.md), action plan, Stages 3 and 4). Requires `module-gates`: every
 path ends with the same gates (verifiers, scope, tests, review, merge by the human).
 
 ```
@@ -121,7 +122,7 @@ commit from the start of the task with the test files of the final version. Each
 - `paths.py finish` makes all these runs again, the same command on the same version once, and refuses with the numbers of the
   requirements and the reason of each. It prints requirement, test, command and break side by side. When a contract file
   changed and the spec has no section Contract, it says so for the human and writes it down; it does not refuse.
-- With `manual` requirements the status is `to check`. The human sends `checked <hash>`, or runs `paths.py checked` in the
+- With `manual` requirements, or a result of the old tests other than `hold` (next section), the status is `to check`. The human sends `checked <hash>`, or runs `paths.py checked` in the
   terminal, with the same rules as the approval below; then it is `done`.
 - When files change after `finish` or `verify`, the end of the turn takes the status back and asks for a new proof. It also
   corrects a status written by hand. After the merge of the task file it checks nothing.
@@ -130,8 +131,43 @@ commit from the start of the task with the test files of the final version. Each
   committed file and takes their fingerprints; a record of a requirement whose text has changed does not count.
 - When the form of a test in the approved spec is wrong: edit the spec, commit, `resume <spec file> --replace`, review, approval.
 
+### Old tests on the new code
+
+A test that existed before can be made weaker by the task itself. When a task (feature, bug or quick change) changed or deleted an
+old test file, helper or test data, or added a file that a test runner loads by itself (`conftest.py`, `__init__.py` or the
+configuration of a test runner among the tests, anything in `__mocks__/`), `finish` and `verify` also run the whole test command on
+the new code with the old test files in place ([ADR-0023](../../docs/adr/0023-old-tests-on-the-new-code.md)).
+
+| Result | Meaning | Status |
+| --- | --- | --- |
+| `hold` | the old tests pass | as the proof says |
+| `flaky` | they fail, and pass when run again | `to check` |
+| `broken` | they fail twice, and the command passes on the final and on the starting version | `to check` |
+| `cannot tell` | everything else: no command, a timeout, no copy, a suite that is red anyway | `to check` |
+
+- With `to check` the human sends `checked <hash>` or runs `paths.py checked`, as for a check by hand. After it the task has the
+  status that the proof gave. `flaky` and `broken` are kept for the same files: a repeated `finish` does not run the old tests again. A failure
+  before an interruption is kept too: when the next run passes, the result is `flaky`.
+- **The command** comes from `adlc.config.json` in the commit the task started from: `paths.proof.oldTests`, else
+  `gates.verify.commands.test`, else the test command that `ck init --facts` finds in the files of that commit. The settings `paths.proof.prepare`,
+  `paths.proof.testFiles` and `paths.proof.oldTestsTimeout` for this run come from the same place, so a change of them works from the next
+  task on. The policy of an organization does not give the command, and personal settings do not count.
+- **Approval in advance** (feature): the section `## Changed tests` before `## Spec review` names each old test that the change may alter:
+  `- <old test>: <reason>`, `- <old test>, deleted: <reason>`, `- <old test>, moved to <new file>: <reason>`, `- <new file>, new: <reason>`. The human
+  sees the lines before the approval. A file whose final state is another one counts as not approved.
+- With `hold` the changed old tests with removed lines, the files that can switch old tests off and the approved files are named for the review.
+- The result is one line of JSON in the section `## Old tests` of the task file.
+- **Cost:** at least one run of the whole suite for each task that touches an old test file, also when it only adds a case or changes a
+  document in a folder like `spec/`; at most four runs. They can take longer than the shell of an agent waits: run `finish` or
+  `verify` in the background then.
+- **Tasks that go to the human although nothing is wrong:** a suite that is red at the start or does not run in a copy; tests changed by
+  others and merged into the branch during the task; production code in a folder with the name of a test folder (`src/testing/`); a bug or
+  a quick change that rightly changes an old expectation.
+
+### Old format
+
 A new spec has `Format: 2` in the header. A spec without this line was started with an older version: it keeps its hash, its
-review and its approval; `finish` does not ask for tests and gives `done, not proven`. `spec-check`, `spec-review` and the end of the turn say what
+review and its approval; `finish` does not ask for tests, does not run the old tests and gives `done, not proven`. `spec-check`, `spec-review` and the end of the turn say what
 is therefore not checked. `spec-check` and `approve` refuse an old spec that names the heading `## Spec review` in its
 text, because its hash ends there.
 
@@ -181,6 +217,7 @@ test belongs to the machine where it ran.
 | task file: DoD, Current/Expected/Unchanged with repro, or the feature spec with the review, the approval and the records of the proof | `paths.dir` (default `docs/ck/tasks/`), to be committed |
 | phase handoff file | next to the task file: `<task>.handoff.md` |
 | state of the active task (path, base, status, repro, fingerprints of the saved tests) | `.git/ck-adlc/paths/task.json`, local |
+| results `flaky` and `broken` of the old tests on the new code, and the first failure of an interrupted run; `clear` does not remove them | `.git/ck-adlc/paths/old-tests.json`, local |
 | permission for one `approve` or `checked` (two minutes) and ids of used messages | `.git/ck-adlc/paths/approval.json`, local |
 
 `paths.py status` shows the active task, `paths.py clear` clears it (the task file stays; an unfinished task goes to telemetry as abandoned, same as with `start --replace`). A new `start`
@@ -206,6 +243,9 @@ merge of the task file, reverts and fixes): [docs/telemetry.md](../../docs/telem
 | `paths.approve.inChat` | `allow` | `allow`: approval in the conversation or in the terminal; `deny`: only in the terminal. The same for `checked`. A person can only tighten it, the organization can enforce `deny` |
 | `paths.proof.prepare` | `""` | command that runs in every copy made for a proof instead of linking `node_modules`, `.venv` and `venv`, e.g. `npm ci`; the original folder is in `CK_PROOF_SOURCE` |
 | `paths.proof.timeout` | `{"seconds": 300}` | limit of one run in a proof and of one `prepare` |
+| `paths.proof.oldTests` | `""` (`gates.verify.commands.test`, then the facts) | command that runs all tests, for the run of the old tests on the new code. This and the next two: only in the project, read from the commit the task started from |
+| `paths.proof.testFiles` | `[]` | patterns of more test files, helpers and test data for that run (as in `paths.riskPaths`), next to the built-in ones |
+| `paths.proof.oldTestsTimeout` | `{"seconds": 900}` | limit of one such run and of one `prepare` for it |
 | `paths.riskPaths` | auth, security, migrations, `*.sql`, infra, terraform, deploy, k8s, helm, `.github`, `.env*`, secrets | always need a plan; a `grow` list: the project and the person can add, not remove |
 | `paths.contractFiles` | OpenAPI, Swagger and AsyncAPI (`.json`, `.yaml`, `.yml`), `*.proto`, `schema*.graphql`, `*.graphqls`, `*.avsc`, `*.wsdl` | names of contract files, compared with the file name alone and without regard to case; treated like `paths.riskPaths`; a `grow` list. Other `*.graphql` files are queries of clients |
 
@@ -225,4 +265,5 @@ merge of the task file, reverts and fixes): [docs/telemetry.md](../../docs/telem
 - The check of a bug or of a quick change has to be a test file (`tests/`, `test_x.py`, `x.test.ts`) that exists before the fix. A
   command that fails only because its script is missing is refused.
 - A proof takes three runs per requirement, so `finish` can take long. The end of a turn only compares hashes.
+- What the old tests on the new code do not show: [ADR-0023](../../docs/adr/0023-old-tests-on-the-new-code.md#limits).
 - Without `ck` in `PATH` the agent's script uses the default settings (the hooks get the settings from `ck hook`).

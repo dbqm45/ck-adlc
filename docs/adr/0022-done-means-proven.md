@@ -3,7 +3,8 @@
 Status: accepted, 24 Dec 2026. Basis: the specification
 [2026-12-24-done-means-proven.md](../ck/tasks/2026-12-24-done-means-proven.md). Changes how the proof of
 [ADR-0021](0021-a-test-for-every-requirement.md) is made and supplements [ADR-0012](0012-quick-change-limits.md),
-[ADR-0015](0015-feature-path.md) and [ADR-0018](0018-approval-in-chat-and-resume.md).
+[ADR-0015](0015-feature-path.md) and [ADR-0018](0018-approval-in-chat-and-resume.md). Supplemented by
+[ADR-0023](0023-old-tests-on-the-new-code.md) (points 1, 5 and 7).
 
 ## Context
 

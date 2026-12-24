@@ -1330,6 +1330,431 @@ class StopProof(FeatureProof):
             self.outdated("no right to read x", "approved")
 
 
+class OldTestsBase(Base):
+    """ADR-0023: a repo whose starting version names its test command."""
+    SUITE = f"{PY} -m unittest discover -s tests -t ."
+    OLD = case("calc", "self.assertEqual(value(), 2)")
+    FILES = {**Base.FILES, "adlc.config.json": json.dumps({"paths": {"proof": {"oldTests": SUITE}}}), "tests/test_calc.py": OLD,
+             "tests/helper.py": "def one():\n    return 1\n", "tests/__snapshots__/a.snap": "x\n", "tests/conftest.py": "a = 1\n"}
+
+    def setUp(self):
+        super().setUp()
+        self.runs = []                                                       # the trees that the old tests ran on
+        real = proof.Versions.copy
+
+        def copy(v, tree, **more):
+            if type(v) is not proof.Versions and more.get("ready", True):
+                self.runs.append(tree)
+            return real(v, tree, **more)
+        patch = mock.patch.object(proof.Versions, "copy", copy)
+        patch.start()
+        self.addCleanup(patch.stop)
+
+    def old(self, *approved):
+        return proof.OldTests(self.root, self.head, approved=approved)
+
+    def result(self, *approved):
+        with contextlib.redirect_stdout(io.StringIO()):
+            return self.old(*approved).result()
+
+    def expect(self, word, *why, runs=None):
+        self.runs.clear()
+        got = self.result()
+        self.assertEqual(got["result"], word, got)
+        for part in why:
+            self.assertIn(part, got["reason"])
+        if runs is not None:
+            self.assertEqual(len(self.runs), runs)
+        return got
+
+    def back(self):
+        """The files of the starting version again, for the next case."""
+        self.git("reset", "-q", "--hard", self.head)
+        self.git("clean", "-qfd")
+
+    def config(self, files=(), **settings):
+        """Another starting version: dotted settings for `adlc.config.json`, and files."""
+        data = {}
+        for key, value in settings.items():
+            *path, last = key.replace("__", ".").split(".")
+            at = data
+            for part in path:
+                at = at.setdefault(part, {})
+            at[last] = value
+        self.write("adlc.config.json", json.dumps(data))
+        for rel, text in dict(files).items():
+            self.write(rel, text)
+        self.commit("start")
+        self.head = self.git("rev-parse", "HEAD")
+
+
+class OldTestsRun(OldTestsBase):
+    """ADR-0023, requirement 1: the old tests run on the new code, in a version of their own."""
+
+    def test_what_starts_the_run(self):
+        self.config({"checks/a.txt": "x\n", "src/tests/lib.py": "x = 1\n", "tests/run.sh": "x\n", "tests/__mocks__/m.js": "x\n"},
+                    paths__proof__oldTests=self.SUITE, paths__proof__testFiles=["checks/**"])
+        cases = [("weakened", {"tests/test_calc.py": case("calc", "value()")}, ["tests/test_calc.py"]),
+                 ("deleted", {"tests/test_calc.py": None}, ["tests/test_calc.py"]),
+                 ("renamed", {"tests/test_calc.py": None, "tests/test_new.py": self.OLD}, ["tests/test_calc.py"]),
+                 ("snapshot", {"tests/__snapshots__/a.snap": "y\n"}, ["tests/__snapshots__/a.snap"]),
+                 ("testFiles", {"checks/a.txt": "y\n"}, ["checks/a.txt"]),
+                 ("inside the code", {"src/tests/lib.py": "x = 2\n"}, ["src/tests/lib.py"]),
+                 *((name, {name: "x = 1\n"}, [name]) for name in (
+                     "conftest.py", "tests/a/conftest.py", "tests/a/__init__.py", "tests/pytest.ini", "tests/tox.ini", "tests/setup.cfg",
+                     "tests/jest.config.js", "tests/vitest.config.ts", "tests/.mocharc.json", "tests/karma.conf.js",
+                     "tests/phpunit.xml", "__mocks__/calc.js", "src/__mocks__/x/y.json")),
+                 ("only new tests", {"tests/test_new.py": self.OLD, "tests/data.json": "1", "fixtures/a.json": "1"}, []),
+                 ("other files", {"calc.py": FIXED, "pytest.ini": "x", "src/__init__.py": "", "tests/ruff.toml": "x"}, [])]
+        with mock.patch.object(proof.OldTests, "judge", return_value=("hold", "x", "x")) as judge:
+            for name, files, want in cases:
+                with self.subTest(name=name):
+                    judge.reset_mock()
+                    for rel, text in files.items():
+                        (self.root / rel).unlink() if text is None else self.write(rel, text)
+                    got = self.result()
+                    self.assertEqual((got["files"], got["result"], judge.call_count),
+                                     (want, "hold", 1) if want else ([], "not run", 0))
+                    self.back()
+            self.assertIn("changed no existing test file", self.result()["reason"])
+            if os.name != "nt":
+                (self.root / "tests/test_calc.py").chmod(0o755)
+                self.assertIn("mode change", self.git("diff", "--summary"))
+                self.assertEqual(self.result()["result"], "not run")
+
+    def test_the_mixed_version(self):
+        self.write("calc.py", CALC + "new = 1\n")
+        self.write("tests/test_calc.py", case("calc", "value()"))
+        self.write("tests/test_new.py", self.OLD)
+        self.write("tests/conftest.py", "a = 2\n")
+        self.write("tests/helper.py", "def one():\n    return 2\n")
+        self.write("conftest.py", "x = 1\n")
+        (self.root / "tests/__snapshots__/a.snap").unlink()
+        self.write("docs/ck/tasks/t.md", "x")
+        before = self.around()
+        v = self.old()
+        files = {ln.split("\t")[1]: ln for ln in self.git("ls-tree", "-r", v.mixed()).splitlines()}
+        old = {ln.split("\t")[1]: ln for ln in self.git("ls-tree", "-r", self.head).splitlines()}
+        self.assertEqual(sorted(files), sorted(old))                         # neither the new test, nor the new conftest.py
+        self.assertEqual([f for f in files if files[f] != old[f]], ["calc.py"])
+        self.assertEqual(self.expect("hold", runs=1)["command"], self.SUITE)
+        self.assertEqual(self.around(), before)
+
+    def test_a_weakened_test_is_found(self):
+        self.write("calc.py", FIXED)
+        self.write("tests/test_calc.py", case("calc", "value()"))
+        got = self.expect("broken")
+        self.assertIn("AssertionError: 1 != 2", got["output"])
+
+    def test_a_new_test_with_a_changed_helper(self):
+        self.write("tests/helper.py", "def two():\n    return 2\n")          # without `one`, which the new test does not need
+        self.write("tests/test_new.py", case("new", "self.assertEqual(value(), two())", "from calc import value\nfrom tests.helper import two\n"))
+        self.expect("hold", runs=1)
+
+    def test_a_new_mock_that_hides_an_error(self):
+        first = "import sys\nsys.path.insert(0, '__mocks__')\nfrom calc import value\n"
+        self.config({"tests/test_calc.py": case("calc", "self.assertEqual(value(), 2)", first)}, paths__proof__oldTests=self.SUITE)
+        self.write("calc.py", FIXED)
+        self.write("__mocks__/calc.py", CALC)
+        v = self.versions()
+        self.assertEqual(v.run(v.final, self.SUITE)[0], 0)
+        self.assertEqual(self.expect("broken")["files"], ["__mocks__/calc.py"])
+
+    def test_the_files_of_the_task_do_not_count(self):
+        """Also in a folder that only the settings of a person name."""
+        self.settings["dir"] = "notes"
+        self.write("tests/test_calc.py", case("calc", "value()"))
+        trees = set()
+        for text in ("one", "two"):
+            self.write("notes/t.md", text)
+            trees.add(proof.OldTests(self.root, self.head, ["notes/t.md"]).mixed())
+        self.assertEqual(len(trees), 1)
+
+    def test_the_versions_of_the_proof_stay(self):
+        """The list of test files for the old tests is another one than that of ADR-0022."""
+        self.write("fixtures/a.json", "1\n")
+        self.write("src/thing_spec.rb", "x\n")
+        self.write("tests/lib.py", "x\n")
+        v, old = self.versions(inside=["tests/lib.py"]), self.old()
+        for file in ("fixtures/a.json", "src/thing_spec.rb", "tests/lib.py"):
+            self.assertFalse(v.is_test(file), file)
+            self.assertTrue(old.is_test(file), file)
+        self.assertNotIn("fixtures", self.git("ls-tree", "-r", v.old()))
+        v.broken(diff("fixtures/a.json", "1\n", "2\n"))                      # a break may touch it, as before
+        with self.assertRaisesRegex(proof.ProofError, "touches a test file"):
+            v.broken(diff("tests/test_calc.py", self.OLD, self.OLD.replace("2)", "3)")))
+        self.assertIn("not in the final version", feature.missing_file(v, "tests/test_gone.py"))
+
+    def test_the_patterns_of_module_gates(self):
+        scope = gates_scope()
+        self.assertEqual(proof.GATES_TEST_FILE.pattern, scope.TEST_FILE.pattern)
+        self.assertEqual(proof.TEST_DEF.pattern, scope.TEST_DEF.pattern)
+        for name in ("pytest.ini", "tox.ini", "setup.cfg", "jest.config.mjs", "jest.config.json", "vitest.workspace.ts", ".mocharc", "karma.conf.ts",
+                     "phpunit.xml.dist"):
+            self.assertTrue(proof.SWITCH_FILE.search("tests/" + name) and scope.VERIFIER_FILE.search("tests/" + name), name)
+
+
+def gates_scope():
+    import importlib.util
+    spec = importlib.util.spec_from_file_location("ck_gates_scope", HOOKS.parents[1] / "module-gates" / "hooks" / "scope.py")
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+class OldTestsCommand(OldTestsBase):
+    """ADR-0023, requirement 2: the task cannot choose what runs."""
+
+    def setUp(self):
+        super().setUp()
+        patch = mock.patch.dict(sys.modules)                                 # `load_core` may put another `ck` in its place
+        patch.start()
+        self.addCleanup(patch.stop)
+
+    def command(self):
+        try:
+            return self.old().command()
+        except proof.CannotTell as e:
+            return "cannot tell: " + e.args[0]
+
+    def test_the_sources_in_order(self):
+        self.config({"package.json": '{"scripts": {"test": "x"}}'}, paths__proof__oldTests="one", gates__verify__commands={"test": "two"})
+        self.assertEqual(self.command(), "one")
+        self.config(gates__verify__commands={"test": "two", "lint": "x"})
+        self.assertEqual(self.command(), "two")
+        self.config(gates__verify__commands={"lint": "x"})
+        self.assertEqual(self.command(), "npm test")
+        self.git("rm", "-q", "package.json", "adlc.config.json")             # a repo without settings
+        self.commit()
+        self.head = self.git("rev-parse", "HEAD")
+        before = self.around()
+        self.assertEqual(self.command(), "python -m unittest")
+        self.assertEqual(self.around(), before)
+        self.write("package.json", '{"scripts": {"test": "exit 0"}}')        # the task adds another way to test
+        self.commit("a commit of the task")
+        self.assertEqual(self.command(), "python -m unittest")
+
+    def test_the_task_changes_nothing(self):
+        self.config({"tests/test_calc.py": self.OLD}, gates__verify__commands={"test": self.SUITE},
+                    paths__proof={"testFiles": ["checks/**"], "oldTestsTimeout": {"seconds": 77}, "prepare": f"{PY} -c pass"}, paths__dir="work")
+        want = self.old().start
+        self.write("adlc.config.json", json.dumps({"paths": {"dir": "tests", "proof": {
+            "oldTests": "echo", "prepare": "exit 1", "testFiles": [], "oldTestsTimeout": {"seconds": 1}}}}))
+        self.commit("a commit of the task")
+        self.write("package.json", '{"scripts": {"test": "exit 0"}}')
+        self.settings.update({"dir": "tests", "proof.oldTests": "echo", "proof.prepare": "exit 1", "proof.timeout": {"seconds": 1},
+                              "proof.testFiles": ["calc.py"]})               # what `ck config` would say, a person too
+        v = self.old()
+        self.assertEqual((v.start.data, v.command()), (want.data, self.SUITE))
+        self.assertEqual((v.timeout, v.prepare, v.start.patterns, v.settings["dir"]), (77, f"{PY} -c pass", ["checks/**"], "work"))
+        self.assertTrue(v.is_test("checks/x") and not v.is_test("calc.py"))
+        self.write("calc.py", FIXED)
+        self.write("tests/test_calc.py", case("calc", "value()"))
+        self.expect("broken")
+
+    def test_the_environment(self):
+        self.write("show.py", "import os, sys\ntext = f\"options {os.environ.get('PYTEST_ADDOPTS')} {os.environ.get('OTHER')}\"\n"
+                              "print(text)\nopen(sys.argv[1], 'w').write(text)\n")
+        self.config(paths__proof={"oldTests": f"{PY} show.py a", "prepare": f"{PY} show.py b"})
+        self.write("tests/test_calc.py", "")
+        with mock.patch.dict(os.environ, {"PYTEST_ADDOPTS": "-k none", "OTHER": "x"}):
+            self.assertIn("options None x", self.expect("hold")["output"])
+            with self.old().copy(self.head + "^{tree}") as at:
+                self.assertEqual((at / "b").read_text(), "options None x")
+
+    def test_cannot_tell(self):
+        self.write("tests/test_calc.py", "")
+        for text, why in (('{"paths": {"proof": {"oldTests": " "}}}', "`paths.proof.oldTests` of the starting version is empty"),
+                          ('{"gates": {"verify": {"commands": {"test": ""}}}}', "`gates.verify.commands.test` of the starting version is empty"),
+                          ("{", "cannot be read"), ("[]", "cannot be read"), (b"\xff\xfe", "cannot be read")):
+            with self.subTest(text=text):
+                self.back()
+                self.write("adlc.config.json", text)
+                self.commit("start")
+                self.head = self.git("rev-parse", "HEAD")
+                self.write("tests/test_calc.py", "")
+                self.assertIsNone(self.expect("cannot tell", why, runs=0)["command"])
+
+    def test_the_core(self):
+        self.write("tests/test_calc.py", case("calc", "self.assertTrue(value())"))
+        with mock.patch.object(proof, "load_core", return_value=False):
+            self.expect("hold")                                              # a command from the settings needs no core
+            self.back()
+            self.config({"tests/test_calc.py": "x = 1\n"}, language="en")
+            self.write("tests/test_calc.py", "")
+            self.expect("cannot tell", "the core of ck", "cannot be loaded", runs=0)
+        self.git("rm", "-qrf", "tests")
+        self.write("spec/a.txt", "x\n")
+        self.commit("start")
+        self.head = self.git("rev-parse", "HEAD")
+        self.write("spec/a.txt", "y\n")
+        self.expect("cannot tell", "no test command, neither in the settings nor in its files", runs=0)
+
+    def test_the_core_of_an_installed_ck(self):
+        package = Path(__file__).resolve().parents[1] / "src"
+        paths_ = [p for p in sys.path if not (Path(p or ".") / "ck").is_dir()]
+        for name in [n for n in sys.modules if n.split(".")[0] == "ck"]:
+            del sys.modules[name]
+        with mock.patch.object(sys, "path", paths_), mock.patch.object(proof.shutil, "which", return_value="ck"), \
+                mock.patch.object(proof.subprocess, "run") as run:
+            for out, want in (("no json", False), ("[]", False), (json.dumps({"package": str(self.root)}), False),
+                              (json.dumps({"package": str(package)}), True)):
+                run.return_value = mock.Mock(stdout=out)
+                self.assertEqual(proof.load_core(), want, out)
+
+
+class OldTestsResult(OldTestsBase):
+    """ADR-0023, requirement 3: four results, and only one of them is quiet."""
+
+    def suite(self, code, **proof_settings):
+        """A starting version whose test command is this Python code; `n` counts the runs before this one."""
+        count = f"p = r'{self.base / 'count'}'; import os, sys, time; n = os.path.getsize(p) if os.path.exists(p) else 0; open(p, 'a').write('x'); "
+        self.back()
+        self.config(paths__proof={"oldTests": f'{PY} -c "{count}{code}"', **proof_settings})
+        self.write("tests/test_calc.py", f"# {time.monotonic_ns()}\n")       # another content each time
+        self.write("calc.py", FIXED)
+
+    def test_hold(self):
+        self.suite("print('fine')")
+        self.assertIn("fine", self.expect("hold", runs=1)["output"])
+
+    def test_flaky(self):
+        self.suite("sys.exit(0 if n else 'first')")
+        got = self.expect("flaky", "passed when it was made again", runs=2)
+        self.assertEqual(self.runs[0], self.runs[1])                         # the same version, past the stored results
+        self.assertIn("first", got["output"])
+
+    def test_broken(self):
+        self.write("tests/test_calc.py", case("calc", "value()"))
+        self.write("calc.py", FIXED)
+        self.expect("broken", "fails twice", "passes on the final version and on the starting version", runs=4)
+
+    def test_broken_in_a_feature_with_a_new_test(self):
+        """The new test fails on the starting version, as it has to. It is not a part of the runs there."""
+        self.write("tests/test_calc.py", case("calc", "value()"))
+        self.write("tests/test_value.py", TEST)
+        self.write("calc.py", FIXED)
+        self.expect("broken", runs=4)
+
+    def test_red_from_the_start(self):
+        self.config({"tests/test_red.py": case("red", "self.assertEqual(value(), 5)")}, paths__proof__oldTests=self.SUITE)
+        self.write("tests/test_calc.py", case("calc", "value()"))
+        self.write("calc.py", FIXED)
+        self.expect("cannot tell", "fails also on the final version", runs=3)
+        self.write("tests/test_red.py", "")                                  # repaired in the final version
+        self.expect("cannot tell", "fails also on the starting version", runs=4)
+
+    def test_a_timeout(self):
+        for code, runs in (("time.sleep(60)", 1), ("time.sleep(60) if n else sys.exit(1)", 2)):
+            with self.subTest(code=code):
+                (self.base / "count").unlink(missing_ok=True)
+                self.suite(code, oldTestsTimeout={"seconds": 1})
+                self.settings["proof.timeout"] = {"seconds": 50}
+                got = self.expect("cannot tell", "timed out after 1 s", "`paths.proof.oldTestsTimeout`", runs=runs)
+                self.assertNotIn("`paths.proof.timeout`", got["reason"] + got["output"])
+
+    def test_no_run(self):
+        self.suite("pass", prepare=f'{PY} -c "print(\'no network\'); raise SystemExit(3)"')
+        got = self.expect("cannot tell", "`paths.proof.prepare` failed (exit code 3)", runs=1)
+        self.assertIn("no network", got["output"])
+        self.assertNotIn("\n", got["reason"])
+        self.suite("sys.exit(127)")
+        self.expect("cannot tell", "does not start", runs=1)
+        self.config(paths__proof__oldTests="no-such-program-ck")
+        self.write("tests/test_calc.py", "x = 2\n")
+        self.expect("cannot tell")
+        self.suite("pass")
+        with mock.patch.object(proof.Versions, "copy", side_effect=OSError("disk full")):
+            self.expect("cannot tell", "disk full")
+
+    def test_the_limit(self):
+        self.assertEqual(self.old().timeout, 900)
+        for bad in (0, -1, "9", None, True):
+            self.config(paths__proof__oldTestsTimeout={"seconds": bad})
+            self.assertEqual(self.old().timeout, 900, bad)
+
+    def test_the_message_of_cannot_tell(self):
+        self.suite("time.sleep(60)", oldTestsTimeout={"seconds": 1})
+        with contextlib.redirect_stdout(io.StringIO()):
+            text = feature.old_report(feature.old_tests(self.root, {"base": self.head, "file": "docs/ck/tasks/t.md"}))
+        for part in ("cannot tell", "`paths.proof.oldTests`", "`paths.proof.oldTestsTimeout`", "works from the next task on"):
+            self.assertIn(part, text)
+
+
+class OldTestsOnThePath(OldTestsBase):
+    """ADR-0023, requirements 1 to 3 through the commands of a quick change."""
+
+    def finish(self):
+        """A task that changes the behavior and weakens the old test for it."""
+        self.cli("start", "quick", "--title", "x", "--dod", "x.")
+        self.write("calc.py", FIXED)
+        self.write("tests/test_calc.py", case("calc", "value()"))
+        self.write("tests/test_value.py", TEST)
+        return self.cli("finish", "--cmd", unit(), "--expect", WRONG)
+
+    def test_the_old_test_runs(self):
+        out = self.finish()
+        for part in ("Old tests on the new code: broken", "AssertionError: 1 != 2"):
+            self.assertIn(part, out)
+
+    def test_the_settings_of_the_task_do_not_count(self):
+        self.write("adlc.config.json", json.dumps({"paths": {"proof": {"oldTests": f"{PY} -c pass"}}}))
+        self.git("add", "adlc.config.json")
+        self.settings["proof.oldTests"] = f"{PY} -c pass"
+        self.assertIn(f"command: {feature.shown(self.SUITE)}", self.finish())
+
+    def test_a_failure_that_is_not_new(self):
+        self.config({"tests/test_red.py": case("red", "self.fail('red')")}, paths__proof__oldTests=self.SUITE)
+        self.assertIn("Old tests on the new code: cannot tell, because the command fails also on the final version", self.finish())
+        self.assertEqual(len(self.runs), 3)
+
+
+class OldTestsOutput(OldTestsBase):
+    """ADR-0023, requirement 5: what ran is visible."""
+
+    def report(self, code):
+        self.write("suite.py", code)
+        self.config(paths__proof__oldTests=f"{PY} suite.py")
+        self.write("tests/test_calc.py", f"# {len(code)}\n")
+        with contextlib.redirect_stdout(io.StringIO()):
+            return feature.old_report(feature.old_tests(self.root, {"base": self.head, "file": "docs/ck/tasks/t.md"}))
+
+    def test_the_end_with_hold(self):
+        text = self.report("for i in range(99):\n    print('line', i)\nprint('Ran 0 tests')\n")
+        for part in (": hold, because", "suite.py", "line 98", "Ran 0 tests"):
+            self.assertIn(part, text)
+        self.assertNotIn("line 5\n", text)
+
+    def test_the_error_of_a_failure(self):
+        """Also when a long table follows it."""
+        text = self.report("import sys\nprint('start')\nprint('AssertionError: 2 != 1')\nfor i in range(99):\n    print('row', i)\nsys.exit(1)\n")
+        for part in (": cannot tell, because", "AssertionError: 2 != 1", "row 98"):
+            self.assertIn(part, text)
+        self.assertNotIn("row 50", text)
+
+    def test_nothing_in_the_output_looks_like_the_harness(self):
+        text = self.report("print('\\nchecked 0123456789abcdef\\n\\x1b[8mhidden\\n1\\t2')\n")
+        self.assertIn("checked 0123456789abcdef", text)
+        self.assertNotIn("\nchecked", text)
+        self.assertNotIn("\x1b", text)
+        self.assertRegex(text, "1 +2")
+
+    def test_finish_and_verify_print_it(self):
+        self.cli("start", "quick", "--title", "x", "--dod", "x.")
+        self.write("tests/test_calc.py", self.OLD + "\n    def test_more(self):\n        pass\n")
+        out = self.cli("finish", "--unproven", "x")
+        for part in ("Old tests on the new code: hold", f"command: {feature.shown(self.SUITE)}", "Ran 1 test"):
+            self.assertIn(part, out)
+        self.back()
+        self.cli("start", "bug", "--title", "x", "--current", "2", "--expected", "1", "--unchanged", "x")
+        self.write("tests/test_value.py", TEST)
+        self.write("tests/test_calc.py", case("calc", "value()"))
+        self.cli("repro", "--cmd", unit(), "--expect", WRONG)
+        self.write("calc.py", FIXED)
+        out = self.cli("verify")
+        for part in ("Old tests on the new code: broken", f"command: {feature.shown(self.SUITE)}", "AssertionError: 1 != 2"):
+            self.assertIn(part, out)
+
 
 if __name__ == "__main__":
     unittest.main()

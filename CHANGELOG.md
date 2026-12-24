@@ -23,6 +23,8 @@ All notable changes to ck-adlc. Format: Keep a Changelog; versions: SemVer.
 - **paths:** a change of the files after the proof, or a status written by hand, is found at the end of the turn, and the status goes back.
 - **gates:** (`module-gates` 0.7.1) `/ck:review` and the reviewer judge whether each saved break hits its requirement.
 - **paths:** (`module-paths` 0.7.1) on Windows a proof stopped after its time limit left a record of its copy in `git worktree list`; now the folder is removed as soon as the system releases it, and the record always.
+- **paths:** (`module-paths` 0.8.0) a test weakened by the task itself is found when its old content fails on the new code, and otherwise named for the review when lines were removed (ADR-0023). When a task changed or deleted an old test file, or added a file that can switch old tests off, `finish` and `verify` run the old tests on the new code, with the command and the settings of the commit the task started from. Everything except `hold` gives the status `to check`, now also for a bug and a quick change, until the human sends `checked <hash>`. A feature can have such a change approved in advance in the section `Changed tests` of its spec. The settings are `paths.proof.oldTests`, `paths.proof.testFiles` and `paths.proof.oldTestsTimeout`.
+- **gates:** (`module-gates` 0.7.2) `/ck:review` and the reviewer judge each changed old test that `finish` or `verify` named.
 - **guard:** long commands are checked about a fifth faster; the answers stay the same.
 - **core:** `ck info --stats` shows finished tasks and how many of them were not proven.
 ### Changed

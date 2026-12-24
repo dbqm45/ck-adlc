@@ -7,7 +7,7 @@ root and adapt it to your team.
 
 1. **Correctness:** does the change meet the DoD or SPEC.md; edge cases; error handling.
 2. **Tests:** do the tests check the new behavior and could they fail with a wrong implementation;
-   has any existing test been weakened. In a feature with saved breaks: does each break hit the behavior of its requirement.
+   has any existing test been weakened: judge each file that `finish` or `verify` named. In a feature with saved breaks: does each break hit the behavior of its requirement.
 3. **Scope:** does the change do no more than the task requires.
 4. **Security:** secrets, user input, permissions.
 

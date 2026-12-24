@@ -16,7 +16,11 @@ For clear and small changes: no plan, no architectural decisions. A dependency c
    command, usually a test, passes now and fails with this message on the version from the start (a copy with your test files).
    Then the status is `done`. When nothing can show the change (a comment, a text): `finish --unproven "<reason>"`. Every
    other result also ends as `done, not proven`.
-6. Finish with a report: what you changed, the DoD and the verifier results; with `done, not proven` say so and give
+   When you changed an old test, or added a file that can switch old tests off, `finish` also runs the old tests on the new code. With any
+   result other than `hold` the status is `to check`. First look for a bug in your change; do not edit the tests or the settings to make
+   them pass. When the change is right, end the turn with the message `checked <hash>` that it printed, in a code block. After the human sends
+   it, run `python .ck-adlc/modules/module-paths/hooks/paths.py checked` as a command of its own. You do not confirm it yourself.
+6. Finish with a report: what you changed, the DoD, the verifier results and the old tests that `finish` named; with `done, not proven` say so and give
    the reason. Add the task file to the commit if you commit.
 
 A bug in the test itself (the test checks wrongly, the code is correct) is a quick change, not a bug: DoD "the test

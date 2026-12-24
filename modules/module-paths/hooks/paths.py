@@ -1,5 +1,5 @@
 """module-paths: the task paths quick change, bug and feature, and the router rules (ADR-0010, ADR-0012, ADR-0015,
-ADR-0018, ADR-0021).
+ADR-0018, ADR-0021, ADR-0022, ADR-0023).
 
 One script in two roles:
 
@@ -55,10 +55,13 @@ DEFAULTS = {
     "approve.inChat": "allow",
     "proof.prepare": "",
     "proof.timeout": {"seconds": RUN_TIMEOUT},
+    "proof.oldTests": "",                   # the three for the old tests are read from the starting version (proof.Start)
+    "proof.testFiles": [],
+    "proof.oldTestsTimeout": {"seconds": 900},
 }
 PATHS = ("quick", "bug", "feature")
 UNPROVEN = "done, not proven"
-TO_CHECK = "to check"                   # the proof is made, a human still has to confirm what is checked by hand
+TO_CHECK = "to check"                   # the proof is made, a human still has to confirm what a program cannot
 DONE = ("verified", "escalated", "done", UNPROVEN)
 FINISHED = ("verified", "done", UNPROVEN, TO_CHECK)      # statuses that a proof gave
 EARLIER = {"feature": "approved", "bug": "reproduced", "quick": "open"}       # the status before a proof
@@ -148,7 +151,7 @@ def load_state(root: Path) -> dict:
 def save_state(root: Path, data: dict) -> None:
     p = state_file(root)
     p.parent.mkdir(parents=True, exist_ok=True)
-    write_text(p, json.dumps(data, ensure_ascii=False, indent=2) + "\n")
+    write_text(p, json.dumps(data, indent=2) + "\n")      # ASCII: a file name that is not UTF-8 has to come back unchanged
 
 
 def settings_from_ck(root: Path) -> dict:
@@ -288,7 +291,8 @@ def excerpt(text: str) -> str:
         return "\n".join(lines[-EXCERPT_LINES:])[-3000:]
 
 
-def run_cmd(cmd: str, root: Path, timeout: float = RUN_TIMEOUT, env: dict | None = None) -> tuple[int, str]:
+def run_cmd(cmd: str, root: Path, timeout: float = RUN_TIMEOUT, env: dict | None = None,
+            setting: str = "paths.proof.timeout") -> tuple[int, str]:
     """(exit code or TIMED_OUT, output with `\\n` at the end of lines). Nothing that the command started stays after it on
     POSIX; on Windows this holds for a timeout and an interrupt."""
     group = {"start_new_session": True} if os.name == "posix" else {
@@ -305,7 +309,7 @@ def run_cmd(cmd: str, root: Path, timeout: float = RUN_TIMEOUT, env: dict | None
         for f in (out, err):
             f.seek(0)
             text.append(f.read().decode("utf-8", "replace"))
-    note = [f"timed out after {timeout:g} s (the setting `paths.proof.timeout`)"] if code == TIMED_OUT else []
+    note = [f"timed out after {timeout:g} s (the setting `{setting}`)"] if code == TIMED_OUT else []
     return code, "\n".join(text + note).replace("\r\n", "\n")
 
 
@@ -609,6 +613,10 @@ def cmd_repro(args, root: Path) -> int:
     return 0
 
 
+NO_TASK_FILE = ("the task file {} is missing or cannot be read, and what the human confirms or reads belongs in it: restore it, "
+                "then run the command again")
+
+
 def cmd_verify(args, root: Path) -> int:
     """The final test passes on the final version and still shows the bug on the old one."""
     state = load_state(root)
@@ -654,20 +662,24 @@ def cmd_verify(args, root: Path) -> int:
               "`test_x.py`), so that it is there on the old version, name this file in the command, and start with `repro` "
               "again", file=sys.stderr)
         return 1
+    old_tests = feature.old_tests(root, state)
     if load_state(root) != state or proof.final_tree(root, state["base"], settings) != v.final:
         print("the files or the task changed while the tests were running: run `verify` again", file=sys.stderr)
         return 1
     result = {"final": code, "old": old, "files": files, "tree": v.final, "at": now()}
-    state.update({"status": "verified", "verified": now(), "repro": repro, "proof": {"tree": v.final, "at": now()}})
-    save_state(root, state)
-    p = root / state["file"]
-    text = p.read_text(encoding="utf-8") if p.exists() else ""
+    text = feature.read_spec(root / state["file"])
+    if text is None and (feature.in_doubt(old_tests) or (root / state["file"]).exists()):
+        return feature.refuse(NO_TASK_FILE.format(state["file"]))
+    state["repro"], text = repro, text or ""
     text = feature.put(text, "After the fix", run_record(repro["cmd"], code, out)
                        + (f"\n\n{LOAD_NOTE}" if repro.get("load") else ""))
-    write_text(p, set_status(feature.with_records(text, [{**repro, "result": result}]), "verified"))
-    event(root, "verify", labels={"path": "bug", "task": state["file"]})
-    print(f"Verified: the test passes on the final version and fails on the old one for the reason from `repro`. "
-          f"Add {state['file']} and the test to the commit."
+    text = feature.with_old_tests(feature.with_records(text, [{**repro, "result": result}]), old_tests)
+    _, ask = feature.close(root, state, text, settings, "verified", v.final, old_tests)
+    # a verified bug has no status in its event: earlier versions of the core do not know `verified`
+    event(root, "verify", labels={"path": "bug", "task": state["file"]}, **({"status": state["status"]} if ask else {}))
+    print(feature.old_report(old_tests) + "\n")
+    print((ask or "Verified: the test passes on the final version and fails on the old one for the reason from `repro`.")
+          + f" Add {state['file']} and the test to the commit."
           + (f"\nTell the human: {LOAD_NOTE}." if repro.get("load") else ""))
     return 0
 
@@ -764,23 +776,23 @@ def cmd_finish(args, root: Path) -> int:
             print(f"The quick change is not finished: {why}", file=sys.stderr)
             return 1
         result["old"], unproven = quick_result(v, args.cmd, args.expect if expect else "", out)
-        if load_state(root) != state or proof.final_tree(root, state["base"], settings) != v.final:
-            print("the files or the task changed while the command was running: run `finish` again", file=sys.stderr)
-            return 1
+    old_tests = feature.old_tests(root, state)
+    if load_state(root) != state or proof.final_tree(root, state["base"], settings) != v.final:
+        print("the files or the task changed while the command was running: run `finish` again", file=sys.stderr)
+        return 1
     if unproven:
         rec["not proven"] = unproven
-    state.update({"status": UNPROVEN if unproven else "done", "done": now(), "proof": {"tree": v.final, "at": now()}})
-    save_state(root, state)
-    path = root / state["file"]
-    try:
-        text = feature.with_records(path.read_text(encoding="utf-8"), [{**rec, "result": result}])
-        write_text(path, set_status(text, state["status"]))
-    except OSError:
-        pass
+    text = feature.read_spec(root / state["file"])
+    if text is not None:
+        text = feature.with_old_tests(feature.with_records(text, [{**rec, "result": result}]), old_tests)
+    elif feature.in_doubt(old_tests):
+        return feature.refuse(NO_TASK_FILE.format(state["file"]))
+    _, ask = feature.close(root, state, text, settings, UNPROVEN if unproven else "done", v.final, old_tests)
     event(root, "finish", labels={"path": "quick", "task": state["file"]}, status=state["status"])
+    print(feature.old_report(old_tests) + "\n")
     print((f"Quick change finished, but not proven. Tell the human: {UNPROVEN}, because {unproven}." if unproven else
            "Quick change finished: the command passes now and failed on the old version for the given reason.")
-          + f" Add {state['file']} to the commit.")
+          + (f"\n{ask}" if ask else "") + f" Add {state['file']} to the commit.")
     return 0
 
 
@@ -907,8 +919,9 @@ def hook_stop(data: dict, root: Path, state: dict, settings: dict) -> dict:
         if deps:
             why.append("dependencies: " + ", ".join(deps[:5]))
         if why and not acked(root, state, "quick:" + "|".join(why)):
-            state["status"] = "escalated"
-            save_state(root, state)
+            if state.get("status") != TO_CHECK:                 # the proof and the confirmation of the human stay
+                state["status"] = "escalated"
+                save_state(root, state)
             return {"escalate": True, "kind": "quick-limit", "reason": "the change exceeded the quick path: " + "; ".join(why) + ". "
                     + EXIT_QUICK}
         return {}
@@ -919,7 +932,7 @@ def hook_stop(data: dict, root: Path, state: dict, settings: dict) -> dict:
             return {"block": True, "kind": "bug-order", "reason": f"code change ({', '.join(code[:5])}) without a repro test. Revert "
                     "it, save the repro, then fix. " + EXIT_REPRO}
         return {}                    # analysis only or a question to the human
-    if state.get("status") != "verified":
+    if state.get("status") not in ("verified", TO_CHECK):
         if code:
             return {"block": True, "kind": "bug-verify",
                     "reason": f"fix without verification: run `python {SELF} verify` (the "
@@ -1022,7 +1035,7 @@ def main(argv: list[str]) -> int:
     v.add_argument("--notes", default="")
     a = sub.add_parser("approve", help="feature: approve the spec and the plan (the human's decision)")
     a.add_argument("--despite-conflict", action="store_true", help="approve despite the conflict with the domain")
-    sub.add_parser("checked", help="feature: the human confirms what is checked by hand (status `to check`)")
+    sub.add_parser("checked", help="the human confirms what a program cannot (status `to check`)")
     t = sub.add_parser("test", help="feature: save the test of a requirement after a run on the old version")
     t.add_argument("--requirement", type=int, required=True, help="number of the requirement")
     t.add_argument("--cmd", required=True, help="command that runs the test")

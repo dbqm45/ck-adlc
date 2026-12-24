@@ -87,6 +87,26 @@
     },
     "help": "limit of one run of a test in a proof and of one paths.proof.prepare"
   },
+  "proof.oldTests": {
+    "type": "string",
+    "default": "",
+    "projectOnly": true,
+    "help": "command that runs all tests, for the run of the old tests on the new code after a change of an existing test. Without this key: gates.verify.commands.test, then the test command of ck init --facts. Read from adlc.config.json of the commit the task started from, so a change works from the next task on"
+  },
+  "proof.testFiles": {
+    "type": "list",
+    "default": [],
+    "projectOnly": true,
+    "help": "patterns of more test files, helpers and test data for the run of the old tests (as in paths.riskPaths), next to the built-in ones. Read like paths.proof.oldTests"
+  },
+  "proof.oldTestsTimeout": {
+    "type": "object",
+    "default": {
+      "seconds": 900
+    },
+    "projectOnly": true,
+    "help": "limit of one run of the old tests and of one paths.proof.prepare for it. Read like paths.proof.oldTests"
+  },
   "approve.inChat": {
     "type": "string",
     "choices": [

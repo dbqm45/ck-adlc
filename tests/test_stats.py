@@ -138,6 +138,56 @@ class StatsTest(unittest.TestCase):
         self.assertEqual((rec["action"], rec["verdict"], rec["important"]), ("review", "important", 2))
         self.assertEqual(stats.collect(self.root)["paths"][stats.NONE]["reviewVetoes"], 1)
 
+    def test_a_task_that_waits_for_the_human_is_not_finished(self):
+        """The real commands write the log: a bug and a quick change with a weakened old test (ADR-0023)."""
+        test = "import unittest\nfrom calc import value\n\n\nclass T(unittest.TestCase):\n    def test_x(self):\n        {}\n"
+        unit = f'"{sys.executable}" -m unittest discover -s tests'
+        home = tempfile.TemporaryDirectory()
+        self.addCleanup(home.cleanup)
+        env = {**os.environ, "PYTHONPATH": str(ROOT / "src"), "HOME": home.name, "USERPROFILE": home.name}
+        env.pop("CLAUDECODE", None)
+
+        def paths(*args):
+            r = subprocess.run([sys.executable, str(ROOT / "modules/module-paths/hooks/paths.py"), *args], cwd=self.root, env=env,
+                               stdin=subprocess.DEVNULL, capture_output=True, text=True, encoding="utf-8")
+            self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+
+        def counts(path):
+            r = subprocess.run([sys.executable, "-m", "ck", "info", "--stats", "--json"], cwd=self.root, env=env,
+                               stdin=subprocess.DEVNULL, capture_output=True, text=True, encoding="utf-8")
+            data = json.loads(r.stdout)["paths"][path]
+            return data["finished"], data["notProven"]
+
+        (self.root / "adlc.config.json").write_text(json.dumps({"paths": {"proof": {"oldTests": unit}}}), encoding="utf-8")
+        (self.root / "calc.py").write_text("def value():\n    return 2\n", encoding="utf-8")
+        (self.root / "tests").mkdir()
+        (self.root / "tests/test_calc.py").write_text(test.format("self.assertEqual(value(), 2)"), encoding="utf-8")
+        self.commit("calc", at=1_000_100)
+        proof = ["--cmd", unit, "--expect", "2 != 1"]
+        for path, start, prove, old, waits, after in (
+                ("bug", ["--current", "2", "--expected", "1", "--unchanged", "x"], ["verify"], "value()", True, (1, 0)),
+                ("bug", ["--current", "2", "--expected", "1", "--unchanged", "x"], ["verify"], "", False, (2, 0)),
+                ("quick", ["--dod", "x."], ["finish", *proof], "value()", True, (1, 0)),
+                ("quick", ["--dod", "x."], ["finish", "--unproven", "x"], "value()", True, (2, 1))):
+            with self.subTest(path=path, prove=prove, waits=waits):
+                paths("start", path, "--title", f"{path} {after}", *start)
+                if old:
+                    (self.root / "tests/test_calc.py").write_text(test.format(old), encoding="utf-8")
+                (self.root / "tests/test_new.py").write_text(test.format("self.assertEqual(value(), 1)"), encoding="utf-8")
+                repro = ["--cmd", unit.replace("-s tests", "-s tests -p test_new.py"), "--expect", "2 != 1"]
+                if path == "bug":
+                    paths("repro", *repro)
+                (self.root / "calc.py").write_text("def value():\n    return 1\n", encoding="utf-8")
+                paths(*prove)
+                if waits:
+                    self.assertEqual(counts(path), (after[0] - 1, 0))
+                    paths("checked")
+                self.assertEqual(counts(path), after)
+                last = json.loads(self.log.read_text(encoding="utf-8").splitlines()[-1])
+                self.assertEqual("status" in last, waits, last)              # none for a verified bug: old cores do not know the word
+                git(self.root, "checkout", "-q", "--", ".")
+                (self.root / "tests/test_new.py").unlink()
+
     def test_finished_tasks_and_how_many_were_not_proven(self):
         """ADR-0022, requirement 8."""
         def event(t, task, action, path="quick", **more):

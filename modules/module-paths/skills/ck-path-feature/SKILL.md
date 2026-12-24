@@ -35,11 +35,15 @@ human gives a handoff or a spec file, or
    - **Plan**: steps with files and tests, a small change per step;
    - **Contract** (`## Contract`, before `## Spec review`), only when Affected or Plan names a contract file
      (`paths.contractFiles`: OpenAPI, proto, GraphQL schema …): the lines `Compatibility:`, `Retries:`, `Order:` and
-     `Errors:`, each with an answer; `does not apply` is one.
+     `Errors:`, each with an answer; `does not apply` is one;
+   - **Changed tests** (`## Changed tests`, before `## Spec review`), only when a requirement changes what an existing test, helper or
+     test data expects. One line for each file, with the reason: `- <old test>: <reason>`, `- <old test>, deleted: <reason>`,
+     `- <old test>, moved to <new file>: <reason>`, `- <new file>, new: <reason>` (a new file that one of these needs). All other old tests
+     run with their old content on the new code at the end.
 5. `paths.py spec-check`. Fix until it passes.
 6. Run the ck-paths-spec-reviewer agent with the path of the spec and the list of domain documents. Save its result:
    `paths.py spec-review --verdict ok|conflict --notes "<reviewer's comments>"`. Copy the verdict unchanged.
-7. End the turn: show the human a short version of the spec, the requirements without a test that fails first and the two ways to approve it, as printed by `spec-review`:
+7. End the turn: show the human a short version of the spec, the requirements without a test that fails first, the old tests that may change and the two ways to approve it, as printed by `spec-review`:
    - in the conversation (Claude Code): the message `approve <hash>`, alone, in a code block ready to copy (with a
      conflict: `approve <hash> despite conflict`);
    - in their terminal: `paths.py approve` (with a conflict: `--despite-conflict`).
@@ -83,7 +87,10 @@ review is needed. After the approval: phase 2.
 13. `paths.py finish` makes the whole proof again: the final version, the old one and the one with the break, for each
     requirement. When the tool's limit for a command is shorter than the tests need, run it in the background and wait for the
     result. A refusal names each requirement and the reason. Show the human the list it prints (requirement, test,
-    command and break side by side) and what it says about a contract. With `manual` requirements the status is `to check`:
+    command and break side by side) and what it says about a contract. When the task changed an old test or added a file that can switch old tests off, `finish` also
+    runs the old tests on the new code; show its result and the files it names. When they fail, first look for a bug in your code; do not
+    edit the tests or the settings to make them pass. With `manual` requirements, and with any result of the old tests other
+    than `hold`, the status is `to check`:
     end the turn with the message `checked <hash>` that it printed, in a code block. After the human sends it, run
     `python .ck-adlc/modules/module-paths/hooks/paths.py checked` as a command of its own. You do not confirm it yourself.
 14. A commit with the spec, then `/ck:review`. After any later change of the files run `finish` again: the end of a turn
