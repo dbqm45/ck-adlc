@@ -1,7 +1,7 @@
 # Feature: Done means proven
 
 Path: feature
-Status: reviewed
+Status: approved
 Base: 6d0acc15981488c294f768f6bbe86c9e3ad41805
 Start: 2026-12-24T08:28:41+00:00
 
@@ -208,4 +208,7 @@ Third review. For the implementer: save the hash also for `done, not proven` (re
 
 ## Approval
 
-(given by the human: the message `approve <hash>` in the conversation, or `paths.py approve` in their terminal)
+2026-12-24T08:41:05+00:00, by the human in the conversation (session b15733bc-e56c-5bee-9213-20a35508bf8d), hash `6d20d68f851dfd86`
+
+Changing the spec after approval requires a new review and approval.
+
