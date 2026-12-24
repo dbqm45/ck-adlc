@@ -633,7 +633,7 @@ class GuardTest(TempDirMixin, unittest.TestCase):
         for command in ("ls", "ck update", "sudo ls", "cat .env", "echo x > /opt/zażółć/x"):
             with self.subTest(command=command):
                 code, out, err, _s = self.ck_guard(text + command)
-                self.assertEqual((code, out, err.replace("\r\n", "\n")), self.bash(text + command))
+                self.assertEqual((code, out.replace("\r\n", "\n"), err.replace("\r\n", "\n")), self.bash(text + command))
 
     def test_guard_refuses_before_the_limit_of_the_tool(self):
         for user, seconds in ((False, 8), (True, 16)):
