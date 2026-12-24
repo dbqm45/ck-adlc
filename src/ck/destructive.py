@@ -37,7 +37,7 @@ COMMANDS = [
     (r"\bgit\s+(filter-branch|filter-repo)\b|\bgit\s+reflog\s+(expire|delete)\b|\bgit\s+gc\b[^;&|]*--prune=(now|all)|"
      r"\bgit\s+update-ref\s+-d\b", "rewriting or deleting git history"),
     (r"\bxargs\b[^;&|]*\s(rm|shred|unlink)\b|\bparallel\b[^;&|]*\srm\b", "deleting a list of files (xargs rm)"),
-    (r"\brm\s+(?:-{1,2}[\w-]+\s+)*-(?:-recursive|\w*[rR]\w*)\s+(?:-{1,2}[\w-]+\s+)*[\"']?\$\{?\w+\}?[\"']?/\*?(\s|$|[;&|])",
+    (r"\brm\s+(?=(?:-[\w-]+\s+)*-(?:-recursive|\w*[rR]\w*)\s)(?:-[\w-]+\s+)*[\"']?\$\{?\w+\}?[\"']?/\*?(\s|$|[;&|])",
      "rm -r on a variable: with an empty value it deletes from the root directory"),
     (r"(^|[;&|(]\s*)(shutdown|reboot|halt|poweroff|Stop-Computer|Restart-Computer)\b", "shutting down the machine"),
     (r"\b(wipefs|sgdisk|fdisk|parted|Format-Volume|Clear-Disk)\b(?!\s+-l\b)|\bdiskutil\s+(erase|partition)\w*|"
@@ -52,15 +52,18 @@ CLIENT = re.compile(r"\b(psql|pgcli|mysql|mariadb|mycli|sqlite3|litecli|sqlcmd|s
                     r"\b(rails|manage\.py|artisan)\s+(runner|shell|dbshell|db|tinker)\b", re.I)
 SQL = re.compile(
     r"\bDROP\s+(DATABASE|SCHEMA|TABLE|TABLESPACE|VIEW|MATERIALIZED|ROLE|USER|OWNED|KEYSPACE|COLLECTION|INDEX|SEQUENCE)\b|"
-    r"\bALTER\s+TABLE\b[^;]*\bDROP\b|\bTRUNCATE\s+(TABLE\s+)?[\w\"`\[.]+|"
-    r"\bDELETE\s+FROM\b(?![^;]*\bWHERE\b)|\bUPDATE\s+(ONLY\s+)?[\w\"`\[\].]+\s+SET\b(?![^;]*\bWHERE\b)|"
+    r"\bTRUNCATE\s+(TABLE\s+)?[\w\"`\[.]+|"
     r"\bdropDatabase\s*\(|\.drop\s*\(\s*\)|\.(deleteMany|remove)\s*\(\s*(\{\s*\})?\s*\)|\bFLUSH(ALL|DB)\b", re.I)
+SQL_ALTER = re.compile(r"\bALTER\s+TABLE\b", re.I)
+SQL_DROP = re.compile(r"\bDROP\b", re.I)
+SQL_CHANGE = re.compile(r"\bDELETE\s+FROM\b|\bUPDATE\s+(ONLY\s+)?[\w\"`\[\].]+\s+SET\b", re.I)
+SQL_WHERE = re.compile(r"\bWHERE\b", re.I)
 SQL_COMMENT = re.compile(r"--[^\n]*|/\*.*?\*/", re.S)
 SQL_FILE = re.compile(r"(?:\s-f\s*|--file[=\s]|<\s*|\s-i\s*|\.read\s+|\bcat\s+|\bsource\s+|@)[\"']?([^\s\"'<>;&|]+\.\w+)")
 SQL_REASON = "destructive SQL or database command"
 MAX_SQL = 2_000_000
 
-BULK = re.compile(r"\brm\s+(?:-{1,2}[\w-]+\s+)*-(?:-recursive\b|\w*[rR])|"
+BULK = re.compile(r"\brm\s+(?:-[\w-]+\s+)*-(?:-recursive\b|\w*[rR])|"
                   r"\b(?:Remove-Item|ri|rd|rmdir|del|erase)\b[^;&|]*\s(?:-r(?:ec(?:urse)?)?\b|/s\b)", re.I)
 RMTREE = re.compile(r"\brmtree\s*\(|\brm(?:Sync)?\s*\([^)]*recursive")          # in code, also from a heredoc
 CODE = re.compile(r"\b(python[\d.]*|py|node|ruby|perl|php|deno|bun)\b", re.I)
@@ -68,17 +71,33 @@ FIND = re.compile(r"\bfind\s[^;&|]*(?:-delete\b|-exec(?:dir)?\s+(?:rm|shred|unli
 FIND_FILTER = re.compile(r"\s-(?:i?name|i?path|i?regex|empty|size|[acm]?newer\w*|[acm](?:time|min))\b")
 
 
+def destroys_data(text: str) -> bool:
+    """SQL that deletes data. One pass per statement: a file of 2 MB has to be read in time."""
+    if SQL.search(text):
+        return True
+    for statement in text.split(";"):
+        alter = SQL_ALTER.search(statement)
+        if alter and SQL_DROP.search(statement, alter.end()):
+            return True
+        change = None
+        for change in SQL_CHANGE.finditer(statement):
+            pass
+        if change and not SQL_WHERE.search(statement, change.end()):       # the last one: a WHERE after it covers all
+            return True
+    return False
+
+
 def _sql(cmd: str, bare: str, cwd: Path) -> bool:
     if not CLIENT.search(bare):
         return False
-    if SQL.search(SQL_COMMENT.sub(" ", cmd) if "\n" in cmd else cmd):
+    if destroys_data(SQL_COMMENT.sub(" ", cmd) if "\n" in cmd else cmd):
         return True
     for name in SQL_FILE.findall(cmd):
         try:
             if not (cwd / name).is_file():
                 continue                 # not there (or a pipe): nothing to read
             with open(cwd / name, encoding="utf-8", errors="replace") as f:
-                if SQL.search(SQL_COMMENT.sub(" ", f.read(MAX_SQL))):
+                if destroys_data(SQL_COMMENT.sub(" ", f.read(MAX_SQL))):
                     return True
         except (OSError, ValueError):
             continue

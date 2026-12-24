@@ -25,6 +25,7 @@ import json
 import os
 import re
 import shlex
+import subprocess
 import sys
 import tempfile
 import threading
@@ -40,17 +41,17 @@ _RANK = {ALLOW: 0, ASK: 1, DENY: 2}
 
 # ---------------------------------------------------------------- shell commands
 
-RM_FLAG = r"(?:-{1,2}[a-zA-Z-]+\s+)"
+RM_FLAG = r"(?:-[a-zA-Z-]+\s+)"
 SECRET_FILE_ARG = (r"(\.env(?!\.(example|sample|template|dist))\b(?![\w(])|id_rsa|id_ed25519|(?<![\w-])[\w-]+\.(pem|p12|pfx|key)(?![\w.])|"
                    r"\.aws/credentials|\.ssh/|\.git-credentials|\.kube/config|\.docker/config\.json|\.config/gh/hosts|"
                    r"\.netrc|\.npmrc|\.pypirc)")
 # Always refused: destructive, leaking secrets or bypassing safeguards. Does not depend on settings.
 DANGEROUS = [
     (rf"\brm\s+(?={RM_FLAG}*(?:-[a-zA-Z]*r[a-zA-Z]*|--recursive)\s)(?={RM_FLAG}*(?:-[a-zA-Z]*f[a-zA-Z]*|--force)\s)"
-     r"(?:-{1,2}[a-zA-Z-]+\s+)+(/|/\*|~/?|\$\{?HOME\}?/?|\.\.?/?|(?:\.\.?/)?\*)(\s|$|[\"'`);&|])",
+     r"(?:-[a-zA-Z-]+\s+)+(/|/\*|~/?|\$\{?HOME\}?/?|\.\.?/?|(?:\.\.?/)?\*)(\s|$|[\"'`);&|])",
      "rm -rf on the root, home or current directory"),
     (r"--no-preserve-root", "rm --no-preserve-root"),
-    (r"\brm\s+(?:-{1,2}[a-zA-Z-]+\s+)+(\./)?\.git/?(\s|$|[;&|])", "deleting the repository history (.git)"),
+    (r"\brm\s+(?:-[a-zA-Z-]+\s+)+(\./)?\.git/?(\s|$|[;&|])", "deleting the repository history (.git)"),
     (r"\bgit\s+push\b.*(\s--force(?!-with-lease)|\s-[a-zA-Z]*f[a-zA-Z]*\b|\s\+\S+)",
      "git push --force (after the human's consent: --force-with-lease, run by the human)"),
     (r"\b(curl|wget)\b[^|;&]*\|\s*(sudo\s+)?(sh|bash|zsh|python3?|py|node)\b",
@@ -1327,10 +1328,25 @@ def run_hook(which: str, raw: str, host: str | None, no_human: bool, user: bool 
         return 2, "", f"ck guard: guard error ({type(e).__name__}: {e}); refused for safety\n"
 
 
+TOO_LONG = "ck: the check before the tool took too long; refused for safety\n"
+SECONDS = 8                 # the tools wait 10 s for the guard in a repo and then let everything through
+CHECK = """import faulthandler, json, sys
+folder, which, host, no_human, user, seconds = sys.argv[1:]
+faulthandler.dump_traceback_later(float(seconds), exit=True)
+sys.path.insert(0, folder)
+import ck
+sys.path.pop(0)
+from ck import guard
+raw = sys.stdin.buffer.read().decode("utf-8", "replace")
+print(json.dumps(guard.run_hook(which, raw, host or None, no_human == "1", user == "1")))
+"""
+
+
 def answer_in_time(seconds: float) -> None:
-    """Refuses when the hook does not finish in time: the tool lets everything through after its own limit."""
+    """Refuses when the hook does not finish in time: the tool lets everything through after its own limit.
+    It cannot interrupt one running pattern (`re` does not let other threads run): see `run_apart`."""
     def refuse() -> None:
-        sys.stderr.write("ck: the check before the tool took too long; refused for safety\n")
+        sys.stderr.write(TOO_LONG)
         sys.stderr.flush()
         os._exit(2)
     timer = threading.Timer(seconds, refuse)
@@ -1338,15 +1354,31 @@ def answer_in_time(seconds: float) -> None:
     timer.start()
 
 
+def run_apart(which: str, raw: bytes, host: str | None, no_human: bool, user: bool, seconds: float
+              ) -> tuple[int, str, str]:
+    """`run_hook` in a process that can be stopped: the time of some patterns grows with the square of the text, so a
+    padded command, or a short one that names a big file, would outlast the limit of the tool. `-I`: no module is
+    loaded from the repo (`json.py`). `faulthandler` ends the process also when nobody waits for it any more."""
+    args = [str(Path(__file__).resolve().parents[1]), which, host or "", str(int(no_human)), str(int(user)),
+            str(max(seconds, 0) + 1)]
+    try:
+        r = subprocess.run([sys.executable, "-I", "-c", CHECK, *args], input=raw, capture_output=True, timeout=seconds)
+        code, out, err = json.loads(r.stdout)
+        return int(code), str(out), str(err)
+    except subprocess.TimeoutExpired:
+        return 2, "", TOO_LONG
+    except Exception as e:      # noqa: BLE001 - the guard fails closed
+        return 2, "", f"ck guard: guard error ({type(e).__name__}: {e}); refused for safety\n"
+
+
 def main_hook(which: str, host: str | None, no_human: bool, user: bool = False) -> int:
     if sys.stdin is None or sys.stdin.isatty():
         sys.stderr.write("ck guard: no hook input on stdin (this command is called by tool hooks); refused\n")
         return 2
-    if user:
-        from ck import userhooks
-        answer_in_time(userhooks.BUDGET["guard"] + 1)
-    raw = sys.stdin.buffer.read().decode("utf-8", "replace")
-    code, out, err = run_hook(which, raw, host, no_human, user)
+    from ck import userhooks
+    seconds = userhooks.BUDGET["guard"] + 1 if user else SECONDS
+    answer_in_time(seconds)
+    code, out, err = run_apart(which, sys.stdin.buffer.read(), host, no_human, user, seconds - 1)
     if out:
         sys.stdout.write(out)
         sys.stdout.flush()

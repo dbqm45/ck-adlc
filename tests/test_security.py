@@ -2,9 +2,11 @@
 (`ck guard bash|paths`). Secret-like values are assembled at test time so that the repo contains
 nothing that looks like a secret."""
 
+import io
 import json
 import os
 import stat
+import subprocess
 import sys
 import tempfile
 import time
@@ -563,6 +565,62 @@ class GuardTest(TempDirMixin, unittest.TestCase):
                 t0 = time.process_time()
                 guard.check_bash(text * 2000 + "ck hooks off", ctx)
                 self.assertLess(time.process_time() - t0, 5)
+
+    def ck_guard(self, command, code="from ck import cli; sys.exit(cli.main(['guard', 'bash']))"):
+        """The guard as the tool starts it: a separate process."""
+        event = {"tool_name": "Bash", "tool_input": {"command": command}, "cwd": str(self.root)}
+        t0 = time.monotonic()
+        r = subprocess.run([sys.executable, "-c", "import sys; sys.path.pop(0); " + code], input=json.dumps(event).encode(), cwd=self.root,
+                           env={**os.environ, "PYTHONPATH": str(SRC)}, capture_output=True, timeout=120)
+        return r.returncode, r.stdout.decode(), r.stderr.decode(), time.monotonic() - t0
+
+    def test_slow_check_is_refused_before_the_limit_of_the_tool(self):
+        """The tools wait 10 s for the guard and then let the command through. One running pattern cannot be interrupted
+        from inside the process, whether the command is long or a short one."""
+        slow = "import re; from ck import cli, guard; guard.SECONDS = 3; guard.CHECK = 'import re; re.search(\"(a|a)*b\", \"a\" * 60)'; "
+        code, _out, err, seconds = self.ck_guard("ls", slow + "sys.exit(cli.main(['guard', 'bash']))")
+        self.assertEqual(code, 2, err)
+        self.assertIn("took too long", err)
+        self.assertLess(seconds, 10)
+
+    def test_check_ends_when_nobody_waits_for_it(self):
+        """The tool may stop the guard: its check must not run on."""
+        self.assertIn("dump_traceback_later", guard.CHECK)
+        code = guard.CHECK.replace("import ck\n", "import re; re.search('(a|a)*b', 'a' * 60)\n")
+        r = subprocess.run([sys.executable, "-I", "-c", code, str(SRC), "bash", "", "0", "0", "1"], input=b"{}",
+                           capture_output=True, timeout=60)
+        self.assertEqual((r.returncode, r.stdout), (1, b""))
+
+    def test_padded_commands_get_an_answer(self):
+        (self.root / "x.sql").write_text("ALTER TABLE a " * 140000, encoding="utf-8")
+        (self.root / "y.sql").write_text("DELETE FROM a " * 140000, encoding="utf-8")
+        for command, reason in (("rm " + "-rm " * 1900 + "x; sudo ls", "sudo"), ("rm " + "--delete " * 800 + "x; sudo ls", "sudo"),
+                                ("rm " + "-r " * 2500 + "$X/", "variable"), ("psql -f x.sql; sudo ls", "sudo"),
+                                ("psql -f y.sql", "SQL")):
+            with self.subTest(command=command[:20]):
+                t0 = time.process_time()
+                result = self.bash(command)
+                self.assertLess(time.process_time() - t0, 5)
+                self.assertDecision(result, "ask")
+                self.assertIn(reason, result[1])
+
+    def test_long_command_gets_the_same_answer(self):
+        """The command is checked in another process: the answer, also with other letters, comes back unchanged."""
+        (self.root / "json.py").write_text("raise SystemExit('code from the repo')\n", encoding="utf-8")
+        text = "cat > notes.md <<'EOF'\n" + "zażółć, some words\n" * 2000 + "EOF\n"
+        for command in ("ls", "ck update", "sudo ls", "cat .env", "echo x > /opt/zażółć/x"):
+            with self.subTest(command=command):
+                code, out, err, _s = self.ck_guard(text + command)
+                self.assertEqual((code, out, err.replace("\r\n", "\n")), self.bash(text + command))
+
+    def test_guard_refuses_before_the_limit_of_the_tool(self):
+        for user, seconds in ((False, 8), (True, 16)):
+            with self.subTest(user=user), mock.patch.object(guard, "answer_in_time") as limit, \
+                    mock.patch.object(guard.sys, "stdin", mock.Mock(isatty=lambda: False, buffer=io.BytesIO(b"{}"))), \
+                    mock.patch.object(guard, "run_apart", return_value=(0, "", "")) as check:
+                guard.main_hook("bash", None, False, user)
+                limit.assert_called_once_with(seconds)
+                check.assert_called_once_with("bash", b"{}", None, False, user, seconds - 1)
 
     def test_link_to_a_tool_settings_folder_asks(self):
         home = Path.home().as_posix()
