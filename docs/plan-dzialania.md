@@ -300,8 +300,8 @@ Za raportem, sekcja 6:
 Kolejność przyjęta 24 gru 2026: najpierw dowody i pomiar, nowe funkcje dopiero po wynikach.
 
 1. Dowody
-   - [ ] Dowody robione przez harness (ADR 0022, specyfikacja zatwierdzona 24 gru 2026, kod w recenzji)
-   - [ ] Ochrona starych testów (osobna specyfikacja): gdy zadanie zmienia istniejący test, harness uruchamia też jego
+   - [x] Dowody robione przez harness (ADR 0022, `module-paths` 0.7.0)
+   - [x] Ochrona starych testów (ADR 0023, `module-paths` 0.8.0): gdy zadanie zmienia istniejący test, harness uruchamia też jego
      wersję sprzed zmiany na nowym kodzie; czerwony wynik musi wynikać ze specyfikacji albo decyduje człowiek
 2. Raport i narzut
    - [ ] Raport końcowy zadania: co sprawdzono, czym i co zostało „nieudowodnione”
