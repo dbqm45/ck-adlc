@@ -18,7 +18,7 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-SLOW = {"test_paths", "test_gates", "test_orgsource", "test_modules", "test_modhooks", "test_lifecycle",
+SLOW = {"test_paths", "test_proof", "test_gates", "test_orgsource", "test_modules", "test_modhooks", "test_lifecycle",
         "test_tf_edges"}
 
 

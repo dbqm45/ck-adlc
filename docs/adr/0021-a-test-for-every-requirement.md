@@ -3,7 +3,9 @@
 Status: accepted, 24 Dec 2026. Basis: the specification
 [2026-12-24-contracts-consumers-and-a-test-for-every-require.md](../ck/tasks/2026-12-24-contracts-consumers-and-a-test-for-every-require.md).
 Supplements [ADR-0015](0015-feature-path.md) (the content of a specification, its hash, the end of the implementation) and
-[ADR-0018](0018-approval-in-chat-and-resume.md) (what `resume` restores).
+[ADR-0018](0018-approval-in-chat-and-resume.md) (what `resume` restores). Points 4 and 5 are changed by
+[ADR-0022](0022-done-means-proven.md): the test runs on the old version in a copy, each requirement also has a break, and
+`finish` repeats the whole proof.
 
 ## Context
 
@@ -37,8 +39,8 @@ specification ended at the first place with the name of the review heading, also
 
 ## Consequences
 
-- A record proves that the test could fail, not that nobody wrote the code first. When the code exists, it has to be taken
-  out for a moment to get a record.
+- A record proves that the test fails without the code of the task. Since ADR-0022 the order in which the test and the code
+  were written does not matter.
 - Like the approval, the fingerprints stop a mistake and a shortcut, not an agent that deliberately writes the local state.
 - An approved specification with a wrong form of a test needs an edit, a commit, `resume --replace`, a review and an approval.
   The records of unchanged requirements stay valid.

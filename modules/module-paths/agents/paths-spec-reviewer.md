@@ -21,8 +21,9 @@ You get the path of the spec file and the list of domain documents (from `spec-c
    - **consumers**: is the list in Consumers complete (search the code for uses of what changes), and does the plan or the
      section Contract say what happens to each of them;
    - **terms**: is every word from Terms used in one meaning in the whole spec, and is a word with two meanings missing there;
-   - **tests**: can the test named in the line `Test:` really check its requirement; is `passes before the change` or
-     `manual` used where a test that fails first is possible;
+   - **tests**: can the test named in the line `Test:` really check its requirement; is `passes before the change`, `tests
+     inside the code` or `manual` used where a test that fails first is possible. Judge only the lines `Test:`: the breaks do
+     not exist yet and are not missing;
    - **reach**: does the plan touch files outside Affected.
 4. Answer briefly: the verdict `ok` or `conflict`, then comments with the file and the fragment of the rule. `conflict`
    only for a contradiction with the domain or with Unchanged; gaps (also in consumers,

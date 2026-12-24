@@ -138,6 +138,24 @@ class StatsTest(unittest.TestCase):
         self.assertEqual((rec["action"], rec["verdict"], rec["important"]), ("review", "important", 2))
         self.assertEqual(stats.collect(self.root)["paths"][stats.NONE]["reviewVetoes"], 1)
 
+    def test_finished_tasks_and_how_many_were_not_proven(self):
+        """ADR-0022, requirement 8."""
+        def event(t, task, action, path="quick", **more):
+            return {"t": t, "event": "module", "action": action, "labels": {"path": path, "task": task}, **more}
+
+        self.write(event(1, "a.md", "finish"),                               # written before the statuses
+                   event(2, "b.md", "finish", status="done, not proven"),
+                   event(3, "c.md", "finish", status="done, not proven"), event(4, "c.md", "finish", status="done"),
+                   event(5, "d.md", "finish", status="done"), event(6, "d.md", "reopen"),
+                   event(7, "e.md", "verify", "bug"),
+                   event(8, "f.md", "finish", "feature", status="to check"),
+                   event(9, "g.md", "finish", "feature", status="to check"), event(10, "g.md", "checked", "feature"))
+        data = stats.collect(self.root)
+        self.assertEqual({p: (x["finished"], x["notProven"]) for p, x in data["paths"].items()},
+                         {"quick": (3, 1), "bug": (1, 0), "feature": (1, 0)})
+        text = "\n".join(stats.render(data))
+        self.assertIn("finished 3 (not proven 1)", text)
+
     # repeated mistakes (lesson loop, requirement 3)
 
     @staticmethod

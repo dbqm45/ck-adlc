@@ -7,7 +7,7 @@ root and adapt it to your team.
 
 1. **Correctness:** does the change meet the DoD or SPEC.md; edge cases; error handling.
 2. **Tests:** do the tests check the new behavior and could they fail with a wrong implementation;
-   has any existing test been weakened.
+   has any existing test been weakened. In a feature with saved breaks: does each break hit the behavior of its requirement.
 3. **Scope:** does the change do no more than the task requires.
 4. **Security:** secrets, user input, permissions.
 
@@ -16,7 +16,8 @@ root and adapt it to your team.
 A comment is "Important" when, without a fix, the change:
 - does not meet the DoD or SPEC.md,
 - introduces a bug that can be pointed to in a specific place,
-- weakens tests or security.
+- weakens tests or security,
+- has a break that is beside the point: the test notices it, but the behavior of the requirement stays unchecked.
 
 Every "Important" comment gets one category, the closest one, so that repeated mistakes can be recognized
 (`/ck:lessons`): `missing-test`, `edge-case`, `error-handling`, `security`, `spec-mismatch`, `broken-behavior`,

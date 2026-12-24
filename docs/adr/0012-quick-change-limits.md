@@ -23,3 +23,5 @@ A quick change has no plan and no spec gate, so it needs a hard boundary. The on
 - Dependency bumps never go through the quick path (Ronacher).
 - The starting values are borrowed and may turn out wrong for a monorepo or generated files; generated files are
   excluded by the "Do not report" list from REVIEW.md and the `paths.quick.ignore` setting.
+- Note (24 Dec 2026, [ADR-0022](0022-done-means-proven.md)): the limits stay, but `finish` needs a command that passes now and
+  fails on the old version. Without such a proof the status is `done, not proven`.

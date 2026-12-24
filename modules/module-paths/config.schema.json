@@ -75,6 +75,18 @@
     },
     "help": "session context threshold (tokens) after which the end of a turn suggests once to close the phase and start a new session; 0 turns it off"
   },
+  "proof.prepare": {
+    "type": "string",
+    "default": "",
+    "help": "command that runs in every copy made for a proof, e.g. `npm ci` or `uv sync`; the original folder is in CK_PROOF_SOURCE. Empty: the dependency folders outside git (node_modules, .venv, venv) are linked into the copy"
+  },
+  "proof.timeout": {
+    "type": "object",
+    "default": {
+      "seconds": 300
+    },
+    "help": "limit of one run of a test in a proof and of one paths.proof.prepare"
+  },
   "approve.inChat": {
     "type": "string",
     "choices": [
@@ -83,6 +95,6 @@
     ],
     "default": "allow",
     "tighten": true,
-    "help": "allow: the human approves a feature spec with the message `approve <hash>` in the conversation (Claude Code) or in the terminal; deny: only in the terminal. The organization can enforce deny"
+    "help": "allow: the human approves a feature spec with the message `approve <hash>`, and checks done by hand with `checked <hash>`, in the conversation (Claude Code) or in the terminal; deny: only in the terminal. The organization can enforce deny"
   }
 }

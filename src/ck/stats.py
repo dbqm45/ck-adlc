@@ -61,7 +61,7 @@ def _bucket() -> dict:
     return {"turns": 0, "pass": 0, "block": 0, "escalate": 0, "errors": 0, "rounds": 0, "stop_ms": [],
             "blocks": {}, "escalations": {}, "pre_tool": {}, "routed": 0, "started": 0, "abandoned": 0, "deescalated": 0,
             "path_escalated": 0, "spec_conflicts": 0, "reviews": 0, "review_vetoes": 0, "handoffs": 0,
-            "gate_wait_min": [], "tasks": []}
+            "gate_wait_min": [], "tasks": [], "ends": {}}
 
 
 def summarize(records: list[dict]) -> dict:
@@ -127,7 +127,11 @@ def summarize(records: list[dict]) -> dict:
                 b(path)["gate_wait_min"].append((r.get("t", 0) - reviewed.pop(labels["task"])) / 60)
             elif action == "handoff":
                 b(path)["handoffs"] += 1
-            elif action == "abandon":
+            if action in ("finish", "verify", "checked", "reopen"):
+                # how the task ended last: True means finished with a proof, False without one, None not finished
+                status = r.get("status") or ("" if action == "reopen" else "done")
+                b(path)["ends"][labels.get("task")] = {"done": True, "done, not proven": False}.get(status)
+            if action == "abandon":
                 x = b(path)
                 x["abandoned"] += 1
                 task = labels.get("task")
@@ -204,12 +208,14 @@ def collect(root: Path, days: int | None = None) -> dict:
     paths = {}
     for name, x in sorted(by.items(), key=lambda kv: (WEIGHT.get(kv[0], 9), kv[0])):
         ends = x["pass"] + x["escalate"]
+        proven = list(x["ends"].values())
         paths[name] = {
             "turns": x["turns"], "pass": x["pass"], "block": x["block"], "escalate": x["escalate"],
             "errors": x["errors"], "verifierRounds": x["rounds"],
             "roundsPerTurnEnd": round(x["block"] / ends, 2) if ends else None,
             "stopMsMedian": _median(x["stop_ms"]), "blocks": x["blocks"], "escalations": x["escalations"],
             "preTool": x["pre_tool"], "routed": x["routed"], "started": x["started"], "abandoned": x["abandoned"],
+            "finished": len([p for p in proven if p is not None]), "notProven": proven.count(False),
             "deescalated": x["deescalated"], "pathEscalated": x["path_escalated"],
             "specConflicts": x["spec_conflicts"], "reviews": x["reviews"], "reviewVetoes": x["review_vetoes"],
             "handoffs": x["handoffs"], "gateWaitMinMedian": _median(x["gate_wait_min"]),
@@ -447,8 +453,9 @@ def render(data: dict) -> list[str]:
             out.append(f"  escalations: {_kinds(x['escalations'])}")
         if x["preTool"]:
             out.append(f"  refusals before a tool: {_kinds(x['preTool'])}")
-        if x["started"] or x["routed"]:
-            out.append(f"  tasks: started {x['started']}, abandoned {x['abandoned']}, router assignments {x['routed']}, de-escalations "
+        if x["started"] or x["routed"] or x["finished"]:
+            out.append(f"  tasks: started {x['started']}, finished {x['finished']} (not proven {x['notProven']}), abandoned "
+                       f"{x['abandoned']}, router assignments {x['routed']}, de-escalations "
                        f"{x['deescalated']}, path escalations {x['pathEscalated']}, handoffs {x['handoffs']}")
         if x["specConflicts"] or x["gateWaitMinMedian"] is not None:
             out.append(f"  gate: specification conflicts {x['specConflicts']}"

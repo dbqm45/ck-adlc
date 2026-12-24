@@ -1,7 +1,7 @@
 # Feature: Done means proven
 
 Path: feature
-Status: approved
+Status: done
 Base: 6d0acc15981488c294f768f6bbe86c9e3ad41805
 Start: 2026-12-24T08:28:41+00:00
 

@@ -7,7 +7,9 @@ Prepare a fresh review of the current change ({{args}}).
 2. Collect the change: `git diff <base>` and the list of new files (`git ls-files --others --exclude-standard`).
 3. Run the `ck-gates-reviewer` agent in a new context. Give it only the task goal, the DoD or the path to
    SPEC.md, the diff in the body of the prompt and the list of new files (for a large change: the list of changed files, which
-   it will read itself). Do not pass on your own assessment of the change. Run it in the foreground, not in the background, and wait
+   it will read itself). For a feature also the list that `paths.py finish` printed (requirement, test, command and break); it
+   is in the section `Tests` of the spec file too. The reviewer judges whether each break hits its requirement; a break beside
+   the point is an "Important" comment. Do not pass on your own assessment of the change. Run it in the foreground, not in the background, and wait
    for its report in the same turn: do not schedule a resume and do not end the turn before the report.
 4. Save the reviewer's verdict (local telemetry, `ck info --stats`):
    `python .ck-adlc/modules/module-gates/hooks/scope.py review --verdict ok|important --important <number>`.

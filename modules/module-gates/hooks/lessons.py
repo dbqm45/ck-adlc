@@ -46,7 +46,8 @@ SEND = "gates.lessons.send"
 KINDS = (*scope.CATEGORIES, "merge", "scope", "tests", "verifiers", "deps", "sast", "secrets", "verify", "verify-repeat",
          "verify-env", "verify-baseline", "verify-flaky", "bug-order", "bug-verify", "bug-artifacts", "quick-limit",
          "context",
-         "feature-gate", "feature-approve", "feature-wait", "feature-conflict", "feature-artifacts")
+         "feature-gate", "feature-approve", "feature-wait", "feature-conflict", "feature-artifacts",
+         "feature-checked", "proof-outdated", "proof-status")
 SKIPPED = {
     "secret", "main-branch", "lint", "typecheck", "test", "build", *KINDS, *(w for k in KINDS for w in k.split("-")),
     "agents.md", "claude.md", "adlc.config.json", "adlc.lock.json", ".ck-adlc", "docs/ck", "docs/ck/tasks",

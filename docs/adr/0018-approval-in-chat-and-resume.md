@@ -53,3 +53,5 @@ start one.
 - `ck guard` knows only the default folders of the session records, not the ones set with `CLAUDE_CONFIG_DIR` or
   `CODEX_HOME`, and it protects them from the first core release after 0.11.0; an older core works without this question.
 - Local telemetry has the event `resume`; it is not counted as a started task.
+- Note (24 Dec 2026, [ADR-0022](0022-done-means-proven.md)): the human confirms checks by hand in the same way, with the message
+  `checked <hash>` and the command `checked`. A permission is for one of the two commands only.

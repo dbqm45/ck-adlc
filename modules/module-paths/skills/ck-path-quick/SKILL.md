@@ -12,8 +12,12 @@ For clear and small changes: no plan, no architectural decisions. A dependency c
    The command saves the task file in `docs/ck/tasks/` and the task state.
 3. Make the change. Add or update a test when behavior changes.
 4. Run the project's verifiers. The end of the turn will run them anyway (`module-gates`).
-5. `python .ck-adlc/modules/module-paths/hooks/paths.py finish`: task finished (status `done` in the task file).
-6. Finish with a report: what you changed, the DoD and the verifier results. Add the task file to the commit if you commit.
+5. `python .ck-adlc/modules/module-paths/hooks/paths.py finish --cmd "<command>" --expect "<message fragment>"`: the
+   command, usually a test, passes now and fails with this message on the version from the start (a copy with your test files).
+   Then the status is `done`. When nothing can show the change (a comment, a text): `finish --unproven "<reason>"`. Every
+   other result also ends as `done, not proven`.
+6. Finish with a report: what you changed, the DoD and the verifier results; with `done, not proven` say so and give
+   the reason. Add the task file to the commit if you commit.
 
 A bug in the test itself (the test checks wrongly, the code is correct) is a quick change, not a bug: DoD "the test
 passes and still checks the same thing". Close a task you are not finishing with `clear` (telemetry counts it as abandoned).

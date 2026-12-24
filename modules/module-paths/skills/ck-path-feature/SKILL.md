@@ -10,7 +10,8 @@ before approval is rejected, and `approve` in the agent session is blocked witho
 `python .ck-adlc/modules/module-paths/hooks/paths.py` (if `python` does not exist: `python3`), below `paths.py`.
 
 Check the phase: `paths.py status`. No task or status spec, reviewed or conflict: phase 1. Status approved:
-phase 2 (in a new session). Status done: review only. No task, but the human gives a handoff or a spec file, or
+phase 2 (in a new session). Status to check: the human confirms (step 13). Status done: review only. No task, but the
+human gives a handoff or a spec file, or
 `status` lists the feature under `unfinished_features`: "Resume" below.
 
 ## Phase 1: specification (high effort)
@@ -24,9 +25,11 @@ phase 2 (in a new session). Status done: review only. No task, but the human giv
    as `- [x] question: answer`.
 4. Complete in the spec file:
    - **Requirements**: numbered at the start of the line, each with an acceptance criterion and one line `Test:` in one of
-     three forms: `<test file>` (the default: the test fails before the code); `<test file>, passes before the change` for
-     behavior that has to stay; `manual, <how the human checks it>` when no test can check it. The human sees the second and
-     the third form before the approval;
+     four forms: `<test file>` (the default: the test fails on the old version); `<test file>, passes before the change` for
+     behavior that has to stay; `<code file>, tests inside the code` when the tests are in the same file as the code (for
+     example Rust); `manual, <how the human checks it>` when no test can check it, or when the behavior is in a dependency file
+     (`package.json`, `pyproject.toml`), which no break may touch. The file is a path with `/`, without the name of a
+     test (`::`) or a line number. The human sees every form but the first one before the approval;
    - **Unchanged**: behaviors that stay, each with a reference in backticks to a code file or a domain
      document (`src/prices.py:40`, `docs/domain.md#discounts`);
    - **Plan**: steps with files and tests, a small change per step;
@@ -56,23 +59,35 @@ phase 2 (in a new session). Status done: review only. No task, but the human giv
 
 `paths.py resume <spec file>` restores the task from the committed file; the status is `reviewed` at most. Then end the
 turn: show the human everything it printed as not checked (the verdict, the base, the files changed since the base, the
-saved tests with their full commands) next to the approval message to send. With an unchanged spec no new review is needed. After the approval: phase 2.
+saved tests with their full commands and breaks) next to the approval message to send. With an unchanged spec no new
+review is needed. After the approval: phase 2.
 
 ## Phase 2: implementation (medium effort, new session)
 
 10. Read the handoff file and the spec. Do not change the spec: a change invalidates the approval.
 11. The steps of the plan in order. For each requirement:
-    - write the test from the acceptance criterion;
-    - before the code: `paths.py test --requirement N --cmd "<command>" --expect "<message fragment>"`. It saves the test only
-      when it fails for the given reason. For `passes before the change`: the same without `--expect`, and the test has to
-      pass. For `manual`: nothing to save;
-    - then the code, and the project's verifiers.
+    - write the test from the acceptance criterion, then the code, and run the project's verifiers;
+    - `paths.py test --requirement N --cmd "<command>" --expect "<message fragment>"`. It runs the test in a copy of the old
+      version (the commit from the start of the task with your test files), so the code may already exist. It saves the test only
+      when it fails there for the given reason. Without `--expect` for `passes before the change` and `tests inside the code`:
+      the test has to pass. `--with <file>` adds a file that the test needs there, e.g. the settings of a new test runner;
+    - `paths.py break --requirement N --patch - --expect "<message fragment>"` with a diff on the input (or a file outside the
+      repo): a small change of the code that breaks the behavior of exactly this requirement. The code still loads and gives a
+      wrong result, and the test has to notice it. When the test passes with the break, the test is wrong: fix the test, do
+      not look for another break. Tests inside the code: the break leaves the tests alone. `--load` only for a
+      requirement about loading itself;
+    - for `manual`: nothing to save.
 12. If the plan or the form of a test turns out to be wrong: stop and describe to the human what has to change in the spec.
     After the human agrees: edit the spec, commit it with the work so far, `paths.py resume <spec file> --replace`, then a
     review and an approval as in phase 1. Saved tests of unchanged requirements stay valid.
-13. `paths.py finish` runs all the saved tests (each up to 5 minutes) and refuses when one is missing or red. When the tool's
-    limit for a command is shorter than the tests need, run it in the background and wait for the result. Show the human
-    what it says about a contract, and the requirements that the human has to check.
-14. A commit with the spec, then `/ck:review`.
+13. `paths.py finish` makes the whole proof again: the final version, the old one and the one with the break, for each
+    requirement. When the tool's limit for a command is shorter than the tests need, run it in the background and wait for the
+    result. A refusal names each requirement and the reason. Show the human the list it prints (requirement, test,
+    command and break side by side) and what it says about a contract. With `manual` requirements the status is `to check`:
+    end the turn with the message `checked <hash>` that it printed, in a code block. After the human sends it, run
+    `python .ck-adlc/modules/module-paths/hooks/paths.py checked` as a command of its own. You do not confirm it yourself.
+14. A commit with the spec, then `/ck:review`. After any later change of the files run `finish` again: the end of a turn
+    takes the status back until then.
 
-A spec without `Format: 2` in the header was started earlier: no `test`, `finish` works as before.
+A spec without `Format: 2` in the header was started earlier: no `test` and no `break`; `finish` gives the status
+`done, not proven`. Tell this to the human.

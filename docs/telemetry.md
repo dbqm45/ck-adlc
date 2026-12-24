@@ -17,15 +17,16 @@ Stage 5, recommendation R14. Everything stays in the user's repo: nothing is sen
 | --- | --- |
 | turns, passed, blocks, escalations, hook errors | `stop` records |
 | verifier rounds, blocks per finished turn | blocks of kind `verify` (module-gates); blocks / (passes + escalations) |
-| blocks and escalations by kind | `kind` from the module's answer (`verify`, `verify-repeat`, `scope`, `tests`, `deps`, `sast`, `secrets`, `bug-order`, `bug-verify`, `bug-artifacts`, `quick-limit`, `feature-gate`, `feature-wait`, `feature-conflict`, `feature-artifacts`, `context`) |
-| refusals before a tool | `pre-tool` records by kind (`scope`, `merge`, `tests`, `feature-gate`, `feature-approve`, `bug-order`) |
+| blocks and escalations by kind | `kind` from the module's answer (`verify`, `verify-repeat`, `scope`, `tests`, `deps`, `sast`, `secrets`, `bug-order`, `bug-verify`, `bug-artifacts`, `quick-limit`, `feature-gate`, `feature-wait`, `feature-conflict`, `feature-artifacts`, `proof-outdated`, `proof-status`, `context`) |
+| refusals before a tool | `pre-tool` records by kind (`scope`, `merge`, `tests`, `feature-gate`, `feature-approve`, `feature-checked`, `bug-order`) |
 | hook time at the end of a turn | median `ms` of `stop` records |
 | router assignments, started tasks, de-escalations | `route`, `start` (de-escalation: starting a lighter path than the router's assignment within an hour) |
 | abandoned tasks | `abandon` (`paths.py clear` or `start --replace` on an unfinished task); an abandoned task does not count in the main pair |
+| finished tasks, not proven | the last `finish` (`status`), `verify` or `checked` of a task; `reopen` (a change after the proof) takes it back, and `to check` is not finished yet. Not proven: status `done, not proven` |
 | path escalations | a quick change exceeded the limits (`quick-limit`) |
 | spec conflicts, waiting at the gate | `spec-review` with `conflict`; from the `ok` review to `approve` (feature) or from `repro` to `verify` (bug), median in minutes. An `approve` record says where the human gave it (`where`: `conversation` or `terminal`) |
 | resumed features | `resume` in the log (a feature restored from its spec file); not counted as a started task in `ck info --stats` |
-| saved tests of requirements | `test` in the log (`requirement`: its number); not counted in `ck info --stats` |
+| saved tests and breaks of requirements | `test` and `break` in the log (`requirement`: its number); not counted in `ck info --stats` |
 | reviews and reviewer vetoes | `/ck:review` records the verdict (`scope.py review --verdict ok|important`) |
 | phase handoffs | `handoff` |
 | **main pair:** time to merge | from the start of the task to the main branch commit that brought in the task file (median, hours) |

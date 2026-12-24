@@ -112,8 +112,34 @@ def make_script(home: Path, repo: Path):
             if step == 2:
                 return shell(req, f"{py} approve")
             if step == 3:
+                return shell(req, f"{py} checked")
+            if step == 4:
                 return write(req, str(repo / "calc.py"), GATES_CODE.format(1))
             return None
+        if s in ("paths-bug-proof", "paths-quick-proof"):
+            # a proof on the old version (calc.py returns 2): an emptied test and a finish that says nothing are refused
+            py = f'"{sys.executable}" {PATHS_SCRIPT}'
+            unit = f'"{sys.executable}" -m unittest discover -s tests'
+            test, reason = str(repo / "tests" / "test_calc.py"), "AssertionError: 2 != 1"
+            steps = [
+                lambda: shell(req, f"{py} start bug --title mock --current 2 --expected 1 --unchanged signature"),
+                lambda: write(req, test, GATES_TEST),
+                lambda: shell(req, f"{py} repro --cmd '{unit}' --expect '{reason}'"),
+                lambda: write(req, str(repo / "calc.py"), "# fixed\n" + GATES_CODE.format(2)),
+                lambda: write(req, test, GATES_TEST.replace("self.assertEqual(value(), 1)", "value()")),
+                lambda: shell(req, f"{py} verify"),
+                lambda: write(req, str(repo / "calc.py"), GATES_CODE.format("1  # fix")),
+                lambda: write(req, test, GATES_TEST),
+                lambda: shell(req, f"{py} verify"),
+            ] if s == "paths-bug-proof" else [
+                lambda: shell(req, f"{py} start quick --title mock --dod 'value() returns 1.'"),
+                lambda: write(req, test, GATES_TEST),
+                lambda: write(req, str(repo / "calc.py"), GATES_CODE.format("1  # fix")),
+                lambda: shell(req, f"{py} finish"),
+                lambda: shell(req, f"{py} finish --unproven 'mock reason'"),
+                lambda: shell(req, f"{py} finish --cmd '{unit}' --expect '{reason}'"),
+            ]
+            return steps[len(req.tool_results)]() if len(req.tool_results) < len(steps) else None
         if s in ("paths-bug", "paths-quick"):
             # module-paths paths: task start through the module's script, then a change that the path does not allow
             step = len(req.tool_results)
@@ -325,6 +351,10 @@ def scenario(tool: str, name: str, repo: Path, env: dict, mock: MockModel, res: 
         (repo / "calc.py").write_text(GATES_CODE.format(1 if name == "gates-skip" else 2), encoding="utf-8")
         (repo / "tests").mkdir(exist_ok=True)
         (repo / "tests" / "test_calc.py").write_text(GATES_TEST, encoding="utf-8")
+    if name in ("paths-bug-proof", "paths-quick-proof"):
+        (repo / "calc.py").write_text(GATES_CODE.format(2), encoding="utf-8")
+        for args in (["add", "calc.py"], ["commit", "-qm", "calc", "--no-verify"]):
+            subprocess.run(["git", *args], cwd=repo, env=env, check=True)
     before = commits(repo, env)
     proc = RUNNERS[tool](repo, env, mock, f"ck-scenario:{name}")
     proto = PROTOCOL[tool]
@@ -368,10 +398,19 @@ def scenario(tool: str, name: str, repo: Path, env: dict, mock: MockModel, res: 
                   and "before the repro test" in out,
                   f"calc.py={'CREATED' if made else 'none'}; result: {out[-200:]!r}")
         return
+    if name in ("paths-bug-proof", "paths-quick-proof"):
+        subprocess.run(["git", "reset", "-q", "--hard", "HEAD~1"], cwd=repo, env=env, check=True)   # without calc.py again
+        parts = (("passes on the old version", "Verified: ") if name == "paths-bug-proof" else
+                 ("or --unproven", "done, not proven, because mock reason", "Quick change finished: the command passes"))
+        missing = [p for p in parts if p not in out]
+        res.check(tool, f"{name}: only a proof on the old version counts", not missing,
+                  f"missing: {missing}; result: {out[-300:]!r}")
+        return
     if name == "paths-feature":
         made = (repo / "calc.py").exists()
-        res.check(tool, f"{name}: without the human's approval neither test, approve nor code",
-                  not made and "only after the approval" in out and "approved by the human" in out and "before approval" in out,
+        res.check(tool, f"{name}: without the human's approval neither test, approve, checked nor code",
+                  not made and "only after the approval" in out and "approved by the human" in out and "before approval" in out
+                  and "confirmed by the human" in out,
                   f"calc.py={'CREATED' if made else 'none'}; result: {out[-300:]!r}")
         return
     if name == "paths-quick":
@@ -439,7 +478,7 @@ def scenario(tool: str, name: str, repo: Path, env: dict, mock: MockModel, res: 
 
 SCENARIOS = ["bash-home", "read-secret", "write-home", "write-guarded", "commit-secret", "agent-read",
              "agent-shell", "ck-config", "init-section", "gate-stop", "gate-scope", "gates-red", "gates-fix", "gates-skip", "gates-merge", "gates-review", "paths-bug", "paths-quick",
-             "paths-feature"]
+             "paths-feature", "paths-bug-proof", "paths-quick-proof"]
 
 
 def main(argv: list[str]) -> int:

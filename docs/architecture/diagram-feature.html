@@ -28,7 +28,7 @@
 </head>
 <body>
 <div class="wrap">
-<h1>Feature path (module-paths 0.7.0, ADR-0015, ADR-0018, ADR-0021)</h1>
+<h1>Feature path (module-paths 0.7.0, ADR-0015, ADR-0018, ADR-0021, ADR-0022)</h1>
 <p class="sub">Two agent sessions separated by one gate, approved by the human. Script: <code>.ck-adlc/modules/module-paths/hooks/paths.py</code>.</p>
 <svg viewBox="0 0 1200 860" role="img" aria-label="Feature path flow">
   <defs>
@@ -125,9 +125,9 @@
   <text x="40" y="636" class="s">change the specification</text>
 
   <rect x="256" y="580" width="230" height="74" rx="6" class="agent"/>
-  <text x="268" y="604" class="t">Each requirement: test, then code</text>
-  <text x="268" y="622" class="s">paths.py test saves a test that fails</text>
-  <text x="268" y="636" class="s">for the given reason; wrong plan → stop</text>
+  <text x="268" y="604" class="t">Each requirement: test, code, break</text>
+  <text x="268" y="622" class="s">test fails on the old version and</text>
+  <text x="268" y="636" class="s">notices the break; wrong plan → stop</text>
 
   <rect x="514" y="580" width="230" height="74" rx="6" class="gate"/>
   <text x="526" y="604" class="t">End of turn: module-gates</text>
@@ -136,13 +136,13 @@
 
   <rect x="772" y="580" width="190" height="74" rx="6" class="script"/>
   <text x="784" y="604" class="t">finish + commit</text>
-  <text x="784" y="622" class="s">runs the saved tests; missing or</text>
-  <text x="784" y="636" class="s">red: refused; commit + spec</text>
+  <text x="784" y="622" class="s">all proofs again, in copies;</text>
+  <text x="784" y="636" class="s">by hand: human sends "checked"</text>
 
   <rect x="990" y="580" width="182" height="74" rx="6" class="gate"/>
   <text x="1002" y="604" class="t">/ck:review</text>
-  <text x="1002" y="622" class="s">fresh reviewer against</text>
-  <text x="1002" y="636" class="s">the specification</text>
+  <text x="1002" y="622" class="s">fresh reviewer: specification,</text>
+  <text x="1002" y="636" class="s">does each break hit it</text>
 
   <path d="M228 617 H252" class="ar"/><path d="M486 617 H510" class="ar"/><path d="M744 617 H768" class="ar"/>
   <path d="M962 617 H986" class="ar"/>
@@ -156,8 +156,8 @@
 
   <text x="28" y="770" class="t">State and artifacts</text>
   <text x="28" y="790" class="s">In the repo (to be committed): docs/ck/tasks/&lt;date&gt;-&lt;title&gt;.md (intent, requirements, Unchanged, plan, review, approval, saved tests) and &lt;…&gt;.handoff.md.</text>
-  <text x="28" y="808" class="s">Local: .git/ck-adlc/paths/task.json (status spec → reviewed | conflict → approved → done, approval hash, base, fingerprints of the tests). On another machine: resume &lt;spec file&gt;, then a new approval.</text>
-  <text x="28" y="826" class="s">In every session: when the context exceeds about 80k tokens (paths.phase.warn), the end of turn proposes a handoff and a new session once.</text>
+  <text x="28" y="808" class="s">Local: .git/ck-adlc/paths/task.json (status spec → reviewed | conflict → approved → to check → done, hashes of approval and proof, base). On another machine: resume &lt;spec file&gt;, then a new approval.</text>
+  <text x="28" y="826" class="s">In every session: when the context exceeds about 80k tokens (paths.phase.warn), the end of turn proposes a handoff once. A change after the proof takes "done" back.</text>
   <text x="28" y="844" class="s">Limitation: the gate reads the shell command and the session record; it protects against a shortcut, not against a deliberate bypass.</text>
 </svg>
 <p class="legend" style="margin-top:12px">
