@@ -296,3 +296,7 @@ Za raportem, sekcja 6:
 - [ ] Zgoda na płatne P0
 - [ ] Miesiąc zwykłej pracy z telemetrią (odblokowuje 6.1 i 6.2)
 - [ ] Pilotaż z ludźmi ([plan.md](plan.md), Faza 4)
+- [ ] Dowody robione przez harness (ADR 0022, specyfikacja zatwierdzona 24 gru 2026, kod w toku)
+- [ ] Powtarzanie dowodu w CI z zapisanego pliku zadania (osobna specyfikacja)
+- [ ] `/ck:swarm`, krok 1: rój, który tylko czyta (recenzja, szukanie błędów, analiza); specyfikacja po dowodach
+- [ ] `/ck:swarm`, krok 2: rój piszący kod: podział na pliki zatwierdza człowiek, każdy agent ma własną kopię repo, zapisu poza przydziałem pilnuje hook, części łączy po kolei program z testami; na start 4–5 agentów, więcej dopiero po pomiarach
