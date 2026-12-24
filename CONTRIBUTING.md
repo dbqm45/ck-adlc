@@ -10,10 +10,12 @@
 ## Tests
 
 ```bash
-PYTHONPATH=src python -m unittest discover -s tests -v
+python scripts/verify.py test
 ```
 
-On Windows in PowerShell: `$env:PYTHONPATH="src"; python -m unittest discover -s tests -v`.
+The script runs the test classes in parallel and prints only what failed. CI uses it too, on Windows in two parts
+(`--part 1/2`). One module: `PYTHONPATH=src:tests:scripts python -m unittest test_x` (in PowerShell
+`$env:PYTHONPATH="src;tests;scripts"` first).
 
 ## Commits and versions
 
