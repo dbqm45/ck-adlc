@@ -41,7 +41,7 @@ _RANK = {ALLOW: 0, ASK: 1, DENY: 2}
 # ---------------------------------------------------------------- shell commands
 
 RM_FLAG = r"(?:-{1,2}[a-zA-Z-]+\s+)"
-SECRET_FILE_ARG = (r"(\.env(?!\.(example|sample|template|dist))\b(?![\w(])|id_rsa|id_ed25519|[\w-]\.(pem|p12|pfx|key)(?![\w.])|"
+SECRET_FILE_ARG = (r"(\.env(?!\.(example|sample|template|dist))\b(?![\w(])|id_rsa|id_ed25519|(?<![\w-])[\w-]+\.(pem|p12|pfx|key)(?![\w.])|"
                    r"\.aws/credentials|\.ssh/|\.git-credentials|\.kube/config|\.docker/config\.json|\.config/gh/hosts|"
                    r"\.netrc|\.npmrc|\.pypirc)")
 # Always refused: destructive, leaking secrets or bypassing safeguards. Does not depend on settings.

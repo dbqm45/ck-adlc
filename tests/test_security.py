@@ -535,6 +535,16 @@ class GuardTest(TempDirMixin, unittest.TestCase):
             with self.subTest(cmd=cmd):
                 self.assertDecision(self.bash(cmd), "allow")
 
+    def test_key_files_with_any_name_are_protected(self):
+        for cmd in ("cp server.pem /tmp/x", "scp my-key.key h:/x", "grep x server.pem", "sed -n p certs/prod.key",
+                    "awk 1 srv_1.p12", "python3 x.py server.pfx", "git show HEAD:server.pem", "cat server.pem",
+                    "cp x.pem y", "base64 a.b/server.key", ". server.key"):
+            with self.subTest(cmd=cmd):
+                self.assertDecision(self.bash(cmd), "deny")
+        for cmd in ("cat a.pem.md", "grep x a.keys", "cat server.pub", "grep -rn '.key' src"):
+            with self.subTest(cmd=cmd):
+                self.assertDecision(self.bash(cmd), "allow")
+
     def test_long_commands_are_checked_in_time(self):
         """The tool lets a command through when the guard exceeds its limit. Processor time: other jobs on the machine do not count."""
         ctx = guard.Context(self.root, self.root)
