@@ -403,6 +403,7 @@ def write_targets(cmd: str) -> list[str]:
 
 SHELLS = {"sh", "bash", "zsh", "dash", "ksh", "fish"}
 PWSH = {"pwsh", "powershell"}
+WHOLE = {"eval", "trap", "cmd", "ssh"} | PWSH              # takes all the words after it
 
 
 def inner_script(name: str, args: list[str]) -> str | None:
@@ -432,10 +433,12 @@ LEAD = re.compile(r"\w+=.*|[{!]|sudo|doas|env|nohup|time|timeout|command|builtin
 EMPTY = re.compile(r"\$\(\)|\$\{\w+(?::?-)?\}")           # can be nothing: `$(true)ck` runs ck
 
 
+@functools.lru_cache(maxsize=4096)            # a long command repeats its words
 def base_name(word: str) -> str:
     return re.split(r"[/\\]", EMPTY.sub("", word) if "$" in word else word)[-1].lower().removesuffix(".exe")
 
 
+@functools.lru_cache(maxsize=4096)
 def is_lead(word: str) -> bool:
     return bool(LEAD.fullmatch(word) or LEAD.fullmatch(base_name(word)))
 
@@ -564,7 +567,7 @@ def _walk(cmd: str, remote: bool = True, depth: int = 0, seen: dict | None = Non
                     texts.append(w)
                 if name in whole or name in ("eval", "trap") and i not in starts:
                     continue
-                if name in {"eval", "trap", "cmd", "ssh"} | PWSH:       # takes all the words after it
+                if name in WHOLE:
                     whole.add(name)
                 if name != "ssh":
                     texts += filter(None, [inner_script(name, words[i + 1:])])

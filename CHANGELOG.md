@@ -22,6 +22,7 @@ All notable changes to ck-adlc. Format: Keep a Changelog; versions: SemVer.
 - **paths:** a fourth form of the line `Test:`, `<code file>, tests inside the code`; the settings `paths.proof.prepare` and `paths.proof.timeout`.
 - **paths:** a change of the files after the proof, or a status written by hand, is found at the end of the turn, and the status goes back.
 - **gates:** (`module-gates` 0.7.1) `/ck:review` and the reviewer judge whether each saved break hits its requirement.
+- **guard:** long commands are checked about a fifth faster; the answers stay the same.
 - **core:** `ck info --stats` shows finished tasks and how many of them were not proven.
 ### Changed
 - **paths:** `finish` of a quick change needs `--cmd` or `--unproven`; `repro` and `verify` refuse a test that does not load (`--load` for a bug in loading itself) and a command that failed only because its script was missing. A spec in the old format finishes as `done, not proven`.

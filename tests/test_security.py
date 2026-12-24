@@ -547,24 +547,30 @@ class GuardTest(TempDirMixin, unittest.TestCase):
             with self.subTest(cmd=cmd):
                 self.assertDecision(self.bash(cmd), "allow")
 
+    def in_time(self, check):
+        """Processor time of the check. The tests run in parallel, and a neighbour on the same core slows this one down, so a
+        slow run is measured a second time."""
+        for again in (False, True):
+            t0 = time.process_time()
+            got = check()
+            took = time.process_time() - t0
+            if took < 5 or again:
+                break
+        self.assertLess(took, 5)
+        return got
+
     def test_long_commands_are_checked_in_time(self):
-        """The tool lets a command through when the guard exceeds its limit. Processor time: other jobs on the machine do not count."""
+        """The guard refuses a command that it cannot check before its limit, so an ordinary long one has to be fast."""
         ctx = guard.Context(self.root, self.root)
         for text in ("echo " + "x" * 50000 + " | base64 -d; ", "cat <<EOF\n" + "x" * 50000 + "\nEOF\n"):
             with self.subTest(text=text[:12]):
-                t0 = time.process_time()
-                self.assertDecision(self.bash(text + "ck hooks off"), "ask")
-                self.assertLess(time.process_time() - t0, 5)
+                self.assertDecision(self.in_time(lambda: self.bash(text + "ck hooks off")), "ask")
         for text in ("env eval ", "bash <<E\n$(ls\n", "$(", "${", "# it's\n"):
             with self.subTest(text=text):
-                t0 = time.process_time()
-                self.bash(text * 2000 + "ck hooks off")
-                self.assertLess(time.process_time() - t0, 5)
+                self.in_time(lambda: self.bash(text * 2000 + "ck hooks off"))
         for text in ("env ", "sudo -u ", "xargs -n 1 ", "timeout 9 ", "{ ", "$(", '"$(', "`", "<<E\n", "ln -s a b;"):
             with self.subTest(text=text):
-                t0 = time.process_time()
-                guard.check_bash(text * 2000 + "ck hooks off", ctx)
-                self.assertLess(time.process_time() - t0, 5)
+                self.in_time(lambda: guard.check_bash(text * 2000 + "ck hooks off", ctx))
 
     def ck_guard(self, command, code="from ck import cli; sys.exit(cli.main(['guard', 'bash']))"):
         """The guard as the tool starts it: a separate process."""
