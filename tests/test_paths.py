@@ -1304,7 +1304,26 @@ class ChatApprovalTest(ChatBase):
         self.assertIn("resume", skill)
 
 
-class CheckedTest(ChatBase):
+class WithCk(ChatBase):
+    """The script finds `ck` of this source, so it reads the settings also where no `ck` is installed."""
+
+    def setUp(self):
+        super().setUp()
+        self.bin = self.base / "bin"                                         # `ck` of this source for the script
+        self.bin.mkdir()
+        if os.name == "nt":
+            (self.bin / "ck.cmd").write_text(f'@"{sys.executable}" -m ck %*\r\n', encoding="utf-8")
+        else:
+            (self.bin / "ck").write_text(f'#!/bin/sh\nexec "{sys.executable}" -m ck "$@"\n', encoding="utf-8")
+            (self.bin / "ck").chmod(0o755)
+
+    def env(self):
+        user = self.base / "user"
+        return {**super().env(), "PATH": f"{self.base / 'bin'}{os.pathsep}{os.environ['PATH']}", "HOME": str(user),
+                "USERPROFILE": str(user), "CK_TOOLS_HOME": str(user), "CLAUDE_CONFIG_DIR": str(user / ".claude")}
+
+
+class CheckedTest(WithCk):
     """ADR-0022, requirement 6: a check by hand is confirmed by the human."""
     CHECKED = f"python {SCRIPT} checked"
 
@@ -1413,23 +1432,8 @@ class CheckedTest(ChatBase):
         self.assertEqual(json.loads(self.task("status").stdout), {"path": None})
 
 
-class HooksOffTest(ChatBase):
+class HooksOffTest(WithCk):
     """ADR-0020: the warning when the ck hooks do not run in the session (requirements 9, 10 and the approval in 4)."""
-
-    def setUp(self):
-        super().setUp()
-        self.bin = self.base / "bin"                                         # `ck` of this source for the script
-        self.bin.mkdir()
-        if os.name == "nt":
-            (self.bin / "ck.cmd").write_text(f'@"{sys.executable}" -m ck %*\r\n', encoding="utf-8")
-        else:
-            (self.bin / "ck").write_text(f'#!/bin/sh\nexec "{sys.executable}" -m ck "$@"\n', encoding="utf-8")
-            (self.bin / "ck").chmod(0o755)
-
-    def env(self):
-        user = self.base / "user"
-        return {**super().env(), "PATH": f"{self.base / 'bin'}{os.pathsep}{os.environ['PATH']}", "HOME": str(user),
-                "USERPROFILE": str(user), "CK_TOOLS_HOME": str(user), "CLAUDE_CONFIG_DIR": str(user / ".claude")}
 
     def in_session(self, *args, session="s1"):
         env = {**self.env(), "CLAUDECODE": "1", "CLAUDE_CODE_SESSION_ID": session}

@@ -704,6 +704,18 @@ class BreakTest(FeatureProof):
         self.finish()
         self.assertEqual(self.records()[1]["break"]["patch"], patch)
 
+    def test_other_line_ends_and_a_mark_at_the_start(self):
+        """Files with the line ends of Windows and a diff without them, or the other way round (PowerShell)."""
+        dos = [x.replace("\n", "\r\n") for x in (FIXED, BREAK, "\ufeff" + BREAK)]
+        self.approved()
+        for code, patch in ((dos[0], BREAK), (FIXED, dos[1]), (FIXED, dos[2]), (dos[0], dos[2])):
+            with self.subTest(code=code, patch=patch):
+                self.write("calc.py", code)
+                self.save()
+                self.brk(patch=patch)
+                self.assertEqual(self.records()[1]["break"]["patch"], patch)
+                self.finish()
+
     def test_a_patch_file(self):
         self.fixed()
         args = ("break", "--requirement", 1, "--expect", BROKEN, "--patch")

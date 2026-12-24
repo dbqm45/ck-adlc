@@ -237,16 +237,18 @@ class Versions:
             raise ProofError("the break changes nothing")
         with index_with(self.root, self.files.values()) as env:
             error = None
-            for option in ((), ("--recount",)):      # a diff written by hand often has wrong line counts
+            plain = patch.removeprefix("\ufeff").replace("\r\n", "\n")
+            # a diff written by hand often has wrong line counts, or the line ends of another system
+            for diff, *option in ((patch,), (patch, "--recount"), (plain, "--recount", "--ignore-whitespace")):
                 try:
                     git(self.root, "apply", "--cached", "--whitespace=nowarn", *option,
-                        given=patch.encode("utf-8", "surrogateescape"), env=env)
+                        given=diff.encode("utf-8", "surrogateescape"), env=env)
                     break
                 except ProofError as e:
                     error = error or e
             else:
                 raise ProofError(f"the break does not apply to the final version ({error}). It has to be a diff as `git "
-                                 "diff` writes it: paths with a/ and b/, the line ends of the file, no byte order mark")
+                                 "diff` writes it, with a/ and b/ before the paths")
             tree = git(self.root, "write-tree", "--missing-ok", env=env).strip()
         files = git(self.root, "diff-tree", "-r", "-z", "--name-only", "--no-renames", self.final, tree).split("\0")[:-1]
         if not files:
