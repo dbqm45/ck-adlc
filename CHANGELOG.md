@@ -40,6 +40,8 @@ All notable changes to ck-adlc. Format: Keep a Changelog; versions: SemVer.
 - **core:** `ck guard` asks before a write to the session records of the tools (`~/.claude/projects/**/*.jsonl`, `~/.codex/sessions/**`); the agent's memory there stays writable.
 - **gates:** the merge gate refuses the agent a merge into the main branch or a push to it that brings lesson files, also with `gates.merge.agent = "ff-only"`; `git push --branches` is refused like `--all`.
 - **core:** `ck guard` checks in a separate process and refuses within 8 s (16 s with `--user`) when a check does not end. Before, a command padded with repeated words, or a short one that names a big SQL file, could outlast the 10 s limit of the tools, which then let it through unchecked. Every check takes about 0.1 s longer.
+### Fixed
+- **core:** `ck guard` checks an `rm` with thousands of repeated options (`-rm`, `--rm`) in a fraction of a second; before, the time grew with the square of their number.
 
 ## [0.11.0] — 2026-12-23
 English everywhere (ADR-0016), required gates and a question before every command that cannot be undone.

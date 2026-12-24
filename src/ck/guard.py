@@ -1073,6 +1073,9 @@ def check_bash(cmd: str, ctx: Context) -> tuple[str, str] | None:
     read = normalize("\n".join(QUOTED.sub("''", value) for kind, value in _walked(cmd) if kind == "script"))
     risky_variants += (read,)
     shell_variants.append(read)
+    # Only the texts for the patterns: a repeated option of another program (`cp rm -S -S /etc/x`) can be a value.
+    variants, risky_variants, shell_variants = (list(map(destructive.shorten, v))
+                                                for v in (variants, risky_variants, shell_variants))
     for rx, reason in _DANGEROUS:
         if any(rx.search(v) for v in variants):
             return DENY, f"{reason}. If it is necessary, the human should run it"

@@ -10,6 +10,11 @@ import re
 import subprocess
 from pathlib import Path
 
+# Every pattern for `rm` starts a search at each `rm`, also at the one in an option, and `-rm` cannot be skipped: in a
+# Makefile it runs rm. So the patterns search a long list of options with only the first and the last of the same ones:
+# they ask whether an option is there, or whether it stands before another one or at the end.
+RM_OPTIONS = re.compile(r"\brm(?:[ \t]+-[\w-]+(?=[ \t])){20,}", re.I)
+
 # Looked up in the command without the content of quotes, so words in a commit message or a search do not count.
 COMMANDS = [
     (r"\b(dropdb|dropuser)\b|\bmysqladmin\b[^;&|]*\bdrop\b|\bredis-cli\b[^;&|]*\bflush(all|db)\b",
@@ -69,6 +74,15 @@ RMTREE = re.compile(r"\brmtree\s*\(|\brm(?:Sync)?\s*\([^)]*recursive")          
 CODE = re.compile(r"\b(python[\d.]*|py|node|ruby|perl|php|deno|bun)\b", re.I)
 FIND = re.compile(r"\bfind\s[^;&|]*(?:-delete\b|-exec(?:dir)?\s+(?:rm|shred|unlink)\b)")
 FIND_FILTER = re.compile(r"\s-(?:i?name|i?path|i?regex|empty|size|[acm]?newer\w*|[acm](?:time|min))\b")
+
+
+def shorten(cmd: str) -> str:
+    def keep(m: re.Match) -> str:
+        words = m.group(0).split()
+        last = {w: i for i, w in enumerate(words)}
+        first = {w: i for i, w in reversed(list(enumerate(words)))}
+        return " ".join(w for i, w in enumerate(words) if i in (first[w], last[w]))
+    return RM_OPTIONS.sub(keep, cmd)
 
 
 def destroys_data(text: str) -> bool:
