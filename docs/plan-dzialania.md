@@ -304,8 +304,9 @@ Kolejność przyjęta 24 gru 2026: najpierw dowody i pomiar, nowe funkcje dopier
    - [x] Ochrona starych testów (ADR 0023, `module-paths` 0.8.0): gdy zadanie zmienia istniejący test, harness uruchamia też jego
      wersję sprzed zmiany na nowym kodzie; czerwony wynik musi wynikać ze specyfikacji albo decyduje człowiek
 2. Raport i narzut
-   - [ ] Raport końcowy zadania: co sprawdzono, czym i co zostało „nieudowodnione”
-   - [ ] Pomiar czasu, który dokłada harness, osobno dla każdej ścieżki; szybka zmiana ma zostać szybka
+   - [x] Raport końcowy zadania: co sprawdzono, czym i co zostało „nieudowodnione” (ADR 0024, `module-paths` 0.9.0)
+   - [x] Pomiar czasu, który dokłada harness, osobno dla każdej ścieżki; szybka zmiana ma zostać szybka (`ck info --stats`,
+     `scripts/overhead.py`)
 3. Małe porządki
    - [ ] Tabela narzędzi: co w którym jest twardą blokadą, a co tylko prośbą w instrukcji
    - [ ] Instalacja z przypiętą wersją i sumą kontrolną obok `curl | sh`

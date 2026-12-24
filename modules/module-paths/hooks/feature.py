@@ -282,6 +282,9 @@ def heading_problems(text: str) -> list[str]:
         out.append("the order of the headings has to be: `## Intent`, `## Spec review`, `## Approval`")
     if "Tests" in two and "Approval" in two and two.index("Tests") < two.index("Approval"):
         out.append("the section `## Tests` belongs after the section Approval (written by `paths.py test`)")
+    if "Report" in two and "Spec review" in two and two.index("Report") < two.index("Spec review"):
+        out.append("the heading `## Report` before `## Spec review`: this is the name of the report that the harness writes at the end, "
+                   "so use another one")
     if CHANGED in two and "Spec review" in two and two.index(CHANGED) > two.index("Spec review"):
         out.append(f"the section `## {CHANGED}` after `## Spec review` is outside the approval: put it before")
     return out
@@ -1028,6 +1031,8 @@ def cmd_resume(args, root: Path) -> int:
     active = bool(old) and old.get("status") not in P.DONE
     if active and old.get("file") == rel and not args.replace:
         print(f"This task is already active here ({rel}, status {old.get('status')}); nothing to restore.")
+        import report
+        report.Clock.more = {"restored": False}                             # not a beginning for the count of the time
         return 0
     if active and not args.replace:
         return refuse(f"active task {old['file']} ({old['path']}, status {old.get('status')}). Finish it or pass --replace")
@@ -1478,6 +1483,7 @@ def cmd_finish(args, root: Path) -> int:
         return refuse("--cmd, --expect and --unproven are for a quick change: a feature is proven by `test` and `break`", 2)
     if not is_approved(state, text):
         return refuse("the spec is not approved in this version")
+    import report
     settings = P.settings_from_ck(root)
     counts, _ = P.changes(root, state["base"])
     if not P.code_files(counts, settings):
@@ -1485,12 +1491,19 @@ def cmd_finish(args, root: Path) -> int:
     if state["status"] in P.FINISHED:
         P.reopen(root, state)                        # until the new proof is made, the old one does not count
         text = read_spec(root / state["file"]) or ""
+    contracts, note = contract_files(counts, settings), ""
+    if contracts and any(contract_gaps(sections(text))):
+        names = ", ".join(f"`{f}`" for f in contracts)
+        note = (f"{CONTRACT_NOTE} the implementation changed a contract ({names}), but the approved spec "
+                "has no section Contract with all its points, so it does not say how the change behaves for its consumers.")
+    parts, more = [], [report.flat(note)] if note else []
     if old_format(text):
         tree, status, manual, records = R.final_tree(root, state["base"], settings), P.UNPROVEN, [], None
         why = "the spec is in the old format, so no test was saved and nothing was run"
         text = put(text, "Proof", f"{P.UNPROVEN[0].upper()}{P.UNPROVEN[1:]}, because {why}. {OLD_NOT_RUN}")
         message = f"Implementation finished, but not proven. Tell the human: {P.UNPROVEN}, because {why}. {OLD_NOT_RUN}"
-        old = {"result": R.NOT_RUN}
+        old = {"result": R.NOT_RUN, "reason": "the spec is in the old format"}
+        more += [*report.not_proven(why), OLD_FORMAT]
     else:
         v = versions(root, state, text, settings)
         records = prove(v, text, state.get("tests") or {})
@@ -1501,21 +1514,19 @@ def cmd_finish(args, root: Path) -> int:
         tree = v.final
         if R.final_tree(root, state["base"], settings) != tree:
             return refuse("the files changed while the tests were running: run `finish` again")
-        contracts = sorted(f for f in counts if P.contract_file(f, settings) and not P.is_task_file(f, settings))
-        note = ""
-        if contracts and any(contract_gaps(sections(text))):
-            names = ", ".join(f"`{f}`" for f in contracts)
-            note = (f"{CONTRACT_NOTE} the implementation changed a contract ({names}), but the approved spec "
-                    "has no section Contract with all its points, so it does not say how the change behaves for its consumers.")
+        if note:
             print(f"Tell the human. {note}")
         print(side_by_side(text, records) + "\n")
         print(old_report(old) + "\n")
         text = with_old_tests(with_records(text, records, note), old)
         manual = [rec for rec in records if "manual" in rec]
+        saved = {rec["requirement"]: rec for rec in records}
+        parts = [report.requirement(r, test_form(r["tests"][0])[0], saved[r["n"]]) for r in requirements(text)]
         status = "done"
         message = "Implementation finished: every requirement has its proof."
-    text, ask = close(root, state, text, settings, status, tree, old, manual)
+    text, ask = close(root, state, text, settings, status, tree, old, manual, parts, more)
     P.event(root, "finish", labels={"path": "feature", "task": state["file"]}, status=state["status"])
+    print(report.printed(root, state))
     print(f"{ask or message} Add {state['file']} to the commit; then /ck:review.")
     return 0
 
@@ -1548,12 +1559,19 @@ LISTS = {"switches": "Files that a test runner loads by itself, so they can swit
          "not approved": "Lines of `Changed tests` that do not count, because the final state of the file is another one"}
 
 
-def old_lists(old: dict) -> str:
-    """The files that the human or the reviewer has to judge."""
+def contract_files(counts: dict[str, int], settings: dict) -> list[str]:
+    return sorted(f for f in counts if P.contract_file(f, settings) and not P.is_task_file(f, settings))
+
+
+def judged(old: dict) -> list[tuple[str, list[str]]]:
+    """The files that the human or the reviewer has to judge: (what they are, files)."""
     titles = {"tests": "Changed old tests whose old content still passes: the change was not needed, or the test got weaker"
               if old["result"] == R.HOLD else "Changed old tests", **LISTS}
-    return "".join(f"\n  {titles[k]}:" + "".join(f"\n    - {shown(f)}" for f in old["lists"][k])
-                   for k in titles if old["lists"][k])
+    return [(titles[k], old["lists"][k]) for k in titles if (old.get("lists") or {}).get(k)]
+
+
+def old_lists(old: dict) -> str:
+    return "".join(f"\n  {title}:" + "".join(f"\n    - {shown(f)}" for f in files) for title, files in judged(old))
 
 
 def old_report(old: dict) -> str:
@@ -1589,9 +1607,12 @@ def in_doubt(old: dict) -> bool:
     return old["result"] not in (R.HOLD, R.NOT_RUN)
 
 
-def close(root: Path, state: dict, text: str | None, settings: dict, status: str, tree: str, old: dict, manual=()) -> tuple[str, str]:
+def close(root: Path, state: dict, text: str | None, settings: dict, status: str, tree: str, old: dict, manual=(),
+          parts=(), more=()) -> tuple[str, str]:
     """Saves the task with the status that the proof gave. When the human has something to confirm, the status is `to check`
-    until then: (the text of the task file, what the human has to do or an empty text). `text` None: there is no task file."""
+    until then: (the text of the task file, what the human has to do or an empty text). `text` None: there is no task file. `parts` and `more`
+    are what the report says about the proof (report.py)."""
+    import report
     at, ask = P.now(), ""
     approvals = load_approvals(root) or {}
     if approvals.pop("permission", None):
@@ -1608,12 +1629,13 @@ def close(root: Path, state: dict, text: str | None, settings: dict, status: str
             + ([f"- the old tests on the new code: {old['result']}, because {old['reason']}."
                 + (f"\n  Command: {shown(old['command'])}" if old["command"] else "") + old_lists(old)] if doubt else []))
         ask += f"\nUntil then the status is `{P.TO_CHECK}`, not `{status}`. {how_to_confirm(state, settings)}\n"
-        text = put(text, CHECKED, f"(waits for the human: `{checked_message(state)}`)")
+        text = put(text, CHECKED, waiting(state))
     elif text and section_at(text, CHECKED):
         text = put(text, CHECKED, "(nothing to confirm in this version)")
+    report.save(state, text, list(parts), old, list(more))
     P.save_state(root, state)
     if text is not None:
-        P.write_text(root / state["file"], P.set_status(text, state["status"]))
+        P.write_text(root / state["file"], report.with_section(P.set_status(text, state["status"]), state))
     return text, ask
 
 
@@ -1634,6 +1656,10 @@ def check_hash(state: dict, text: str, tree: str) -> str:
 
 def checked_message(state: dict) -> str:
     return f"checked {state['check']['hash']}"
+
+
+def waiting(state: dict) -> str:
+    return f"(waits for the human: `{checked_message(state)}`)"
 
 
 def how_to_confirm(state: dict, settings: dict, host: str = "claude") -> str:
@@ -1666,16 +1692,21 @@ def cmd_checked(args, root: Path) -> int:
                       f"there is no fresh permission from a message of the human. {how_to_confirm(state, settings)}")
     who, fields = use_permission(root, chat)
     at, status = P.now(), check["status"]
+    import report
     check.update({"at": at, **fields})
     state.update({"status": status, "verified" if state["path"] == "bug" else "done": at})
+    known = report.saved(state) is not None                        # False: the proof is of a version without the report
     P.save_state(root, state)
     by_hand = [r["n"] for r in requirements(text) if test_form(r["tests"][0])[0] == "manual"] if state["path"] == "feature" else []
     what = ([f"Requirements: {numbered(by_hand)}"] if by_hand else []) \
         + ([f"The old tests on the new code: {check['result']}"] if check["result"] not in (R.HOLD, R.NOT_RUN) else [])
     text = put(text, CHECKED, f"{at}, {who}, hash `{check['hash']}`\n\n" + "\n".join(what))
-    P.write_text(root / state["file"], P.set_status(text, status))
+    text = P.set_status(text, status)
+    P.write_text(root / state["file"], report.with_section(text, state) if known else report.without_section(text))
     P.event(root, "checked", labels={"path": state["path"], "task": state["file"]}, where="conversation" if chat else "terminal",
             status=P.UNPROVEN if status == P.UNPROVEN else "done")
+    if known:
+        print(report.printed(root, state))
     print(f"Confirmed by the human ({check['hash']}), the status is `{status}`. Add {state['file']} to the commit.")
     return 0
 

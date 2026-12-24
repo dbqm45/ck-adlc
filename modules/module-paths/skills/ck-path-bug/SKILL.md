@@ -27,9 +27,10 @@ before the repro is saved is rejected, and the end of the turn without verificat
    The result goes into the task file, the status changes to `verified`. After a later change run it again.
    When you changed an old test, or added a file that can switch old tests off, `verify` also runs the old tests on the new code. With any
    result other than `hold` the status is `to check`. First look for a bug in the fix; do not edit the tests or the settings to make them
-   pass. When the change is right, end the turn with the message `checked <hash>` that it printed, in a code block. After the human sends
+   pass. When the change is right, end the turn with the report (step 7) and the message `checked <hash>` that it printed, in a code block. After the human sends
    it, run `python .ck-adlc/modules/module-paths/hooks/paths.py checked` as a command of its own. You do not confirm it yourself.
-7. Finish with a report: the cause, the fix, the pair of runs (before and after) from the task file, the verifier results and the old tests that `verify` named.
+7. Show the human the report that `verify` printed as it is, translated into their language if needed, with all open points; after `checked` the one that it printed.
+   Write your own remarks apart from it: the cause, the fix and the verifier results.
    The commit with the fix contains the task file and the repro test (a hook checks this at the end of the turn).
 
 If the bug cannot be reproduced with a test, do not fix blindly: finish with a report of what you checked and propose

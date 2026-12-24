@@ -1,12 +1,12 @@
 """module-paths: the task paths quick change, bug and feature, and the router rules (ADR-0010, ADR-0012, ADR-0015,
-ADR-0018, ADR-0021, ADR-0022, ADR-0023).
+ADR-0018, ADR-0021, ADR-0022, ADR-0023, ADR-0024).
 
 One script in two roles:
 
 - **hook** (`ck hook stop|pre-tool` calls it without arguments, JSON on stdin): guards the path of the active task;
 - **command for the agent** (`python .ck-adlc/modules/module-paths/hooks/paths.py <command>`): `route`, `start`,
   `repro`, `verify`, `spec-check`, `spec-review`, `approve` (only with the human's consent), `test`, `resume`,
-  `finish`, `handoff`, `status`, `clear`.
+  `finish`, `report`, `handoff`, `status`, `clear`.
 
 The state of the active task is in `.git/ck-adlc/paths/task.json` (outside the git tree), and the task file with
 the evidence is in `paths.dir` (default `docs/ck/tasks/`, goes into the commit).
@@ -36,6 +36,7 @@ import signal
 import subprocess
 import sys
 import tempfile
+import time
 import unicodedata
 from pathlib import Path
 
@@ -120,11 +121,16 @@ def repo_root(cwd: Path) -> Path | None:
     return Path(out.strip()) if out else None
 
 
-def event(root: Path, action: str, **fields) -> None:
-    """Module event in the core hook log (`ck info --stats`); local, a write error changes nothing."""
+def log_file(root: Path) -> Path:
+    """The hook log of the core; the times of the commands are next to it (report.py)."""
     out = (git(root, "rev-parse", "--git-path", "ck-adlc/hooks/log.jsonl") or "").strip()
     p = Path(out or ".git/ck-adlc/hooks/log.jsonl")
-    p = p if p.is_absolute() else root / p
+    return p if p.is_absolute() else root / p
+
+
+def event(root: Path, action: str, **fields) -> None:
+    """Module event in the core hook log (`ck info --stats`); local, a write error changes nothing."""
+    p = log_file(root)
     try:
         p.parent.mkdir(parents=True, exist_ok=True)
         with p.open("a", encoding="utf-8") as f:
@@ -201,6 +207,15 @@ def protected_paths(root: Path) -> list[str]:
         return [p for p in value or [] if isinstance(p, str)]
     except Exception:          # noqa: BLE001 - without the core or module-gates: no protected paths
         return []
+
+
+def protected_known(root: Path) -> bool:
+    """Whether `protected_paths` could read the settings, also those from the policy of the organization."""
+    try:
+        from ck import config
+        return not any(i.kind == "org" for i in config.load(root).issues)
+    except Exception:          # noqa: BLE001 - as in protected_paths
+        return False
 
 
 def glob_match(rel: str, patterns: list[str]) -> bool:
@@ -295,6 +310,8 @@ def run_cmd(cmd: str, root: Path, timeout: float = RUN_TIMEOUT, env: dict | None
             setting: str = "paths.proof.timeout") -> tuple[int, str]:
     """(exit code or TIMED_OUT, output with `\\n` at the end of lines). Nothing that the command started stays after it on
     POSIX; on Windows this holds for a timeout and an interrupt."""
+    import report
+    began = time.monotonic()
     group = {"start_new_session": True} if os.name == "posix" else {
         "creationflags": getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0)}
     with tempfile.TemporaryFile() as out, tempfile.TemporaryFile() as err:       # not pipes: a server left behind holds them
@@ -305,6 +322,7 @@ def run_cmd(cmd: str, root: Path, timeout: float = RUN_TIMEOUT, env: dict | None
             code = TIMED_OUT
         finally:
             end_group(p)
+            report.Clock.runs += time.monotonic() - began
         text = []
         for f in (out, err):
             f.seek(0)
@@ -376,9 +394,7 @@ def route(kind: str, unclear: bool, oracle: bool, paths: list[str], lines: int, 
 
 def last_route(root: Path) -> str:
     """Path from the last `route` within the hour (to count de-escalations: a start milder than the route)."""
-    out = (git(root, "rev-parse", "--git-path", "ck-adlc/hooks/log.jsonl") or "").strip()
-    p = Path(out or ".git/ck-adlc/hooks/log.jsonl")
-    p = p if p.is_absolute() else root / p
+    p = log_file(root)
     try:
         lines = p.read_text(encoding="utf-8").splitlines()[-200:]
     except OSError:
@@ -498,7 +514,7 @@ def reopen(root: Path, state: dict) -> None:
     """The proof does not hold any more: the status from before it, in the state and in the file."""
     was = state.get("status")
     state["status"] = EARLIER[state["path"]]
-    for key in ("proof", "check"):
+    for key in ("proof", "check", "report"):
         state.pop(key, None)
     save_state(root, state)
     write_status(root, state)
@@ -506,14 +522,35 @@ def reopen(root: Path, state: dict) -> None:
 
 
 def write_status(root: Path, state: dict) -> None:
+    """The status of the state with the report and the confirmation that belong to it: the file can be an older one, e.g. from
+    git. Without records of a proof only the status: the report is always after them."""
+    import feature
+    import report
     p = root / state["file"]
     if p.is_file():
-        write_text(p, set_status(p.read_text(encoding="utf-8"), state["status"]))
+        text = set_status(p.read_text(encoding="utf-8"), state["status"])
+        if report.has_records(text):
+            if state["status"] == TO_CHECK and (state.get("check") or {}).get("hash") and feature.section_at(text, feature.CHECKED):
+                text = feature.put(text, feature.CHECKED, feature.waiting(state))
+            known = state["status"] in FINISHED and report.saved(state)
+            text = report.with_section(text, state) if known else report.without_section(text)
+        write_text(p, text)
+
+
+def drop_report(root: Path, state: dict) -> None:
+    import feature
+    import report
+    text = feature.read_spec(root / state["file"])
+    if text is not None:
+        write_text(root / state["file"], report.without_section(text))
 
 
 def set_status(text: str, status: str) -> str:
-    """One line `Status:` in the header, however the lines there were written."""
+    """One line `Status:` in the header, however the lines there were written. A status from before a proof has no report."""
     import feature
+    import report
+    if status not in FINISHED:
+        text = report.without_section(text)
     head, rest = feature.head_of(text)
     found = list(feature.STATUS_LINE.finditer(head))
     for m in reversed(found):
@@ -625,6 +662,7 @@ def cmd_verify(args, root: Path) -> int:
         return 1
     import feature
     import proof
+    import report
     if state.get("status") in FINISHED:
         reopen(root, state)                          # until the new proof is made, the old one does not count
     settings, repro = settings_from_ck(root), dict(state["repro"])
@@ -667,19 +705,24 @@ def cmd_verify(args, root: Path) -> int:
         print("the files or the task changed while the tests were running: run `verify` again", file=sys.stderr)
         return 1
     result = {"final": code, "old": old, "files": files, "tree": v.final, "at": now()}
+    contracts = [f"`{f}`" for f in feature.contract_files(changes(root, state["base"])[0], settings)]
     text = feature.read_spec(root / state["file"])
     if text is None and (feature.in_doubt(old_tests) or (root / state["file"]).exists()):
         return feature.refuse(NO_TASK_FILE.format(state["file"]))
-    state["repro"], text = repro, text or ""
-    text = feature.put(text, "After the fix", run_record(repro["cmd"], code, out)
-                       + (f"\n\n{LOAD_NOTE}" if repro.get("load") else ""))
-    text = feature.with_old_tests(feature.with_records(text, [{**repro, "result": result}]), old_tests)
-    _, ask = feature.close(root, state, text, settings, "verified", v.final, old_tests)
+    state["repro"] = repro
+    if text is not None:
+        text = feature.put(text, "After the fix", run_record(repro["cmd"], code, out)
+                           + (f"\n\n{LOAD_NOTE}" if repro.get("load") else ""))
+        text = feature.with_old_tests(feature.with_records(text, [{**repro, "result": result}]), old_tests)
+    _, ask = feature.close(root, state, text, settings, "verified", v.final, old_tests, parts=[report.bug(repro, result)], more=[
+        f"the change touches a contract ({report.flat(', '.join(contracts))}), and a bug has no section Contract, so nothing says how "
+        "it behaves for its consumers"] if contracts else [])
     # a verified bug has no status in its event: earlier versions of the core do not know `verified`
     event(root, "verify", labels={"path": "bug", "task": state["file"]}, **({"status": state["status"]} if ask else {}))
     print(feature.old_report(old_tests) + "\n")
+    print(report.printed(root, state))
     print((ask or "Verified: the test passes on the final version and fails on the old one for the reason from `repro`.")
-          + f" Add {state['file']} and the test to the commit."
+          + f" Add {state['file'] + ' and ' if (root / state['file']).is_file() else ''}the test to the commit."
           + (f"\nTell the human: {LOAD_NOTE}." if repro.get("load") else ""))
     return 0
 
@@ -713,6 +756,7 @@ def cmd_handoff(args, root: Path) -> int:
 def cmd_status(args, root: Path) -> int:
     import feature
     state = load_state(root)
+    state.pop("report", None)                        # long, and `report` prints it
     if not state or state.get("status") in DONE:
         features = feature.unfinished(root, settings_from_ck(root))
         state = {**(state or {"path": None}), **({"unfinished_features": features} if features else {})}
@@ -745,6 +789,10 @@ def quick_result(v, cmd: str, expect: str, passing: str) -> tuple[int, str]:
     return code, missing_check(new) if new else ""
 
 
+NOT_CHECKED = ("the protected paths (`gates.scope.protectedPaths`) were not checked, or not all of them, because the ck core, its "
+               "settings or the policy of the organization cannot be loaded")
+
+
 def cmd_finish(args, root: Path) -> int:
     """finish: feature after the implementation (feature.py); quick with a command that shows the change, or a reason why
     there is none."""
@@ -753,6 +801,7 @@ def cmd_finish(args, root: Path) -> int:
         return cmd_feature(args, root)
     import feature
     import proof
+    import report
     settings = settings_from_ck(root)
     counts, _ = changes(root, state["base"])
     if not [f for f in counts if not is_task_file(f, settings)]:
@@ -787,12 +836,16 @@ def cmd_finish(args, root: Path) -> int:
         text = feature.with_old_tests(feature.with_records(text, [{**rec, "result": result}]), old_tests)
     elif feature.in_doubt(old_tests):
         return feature.refuse(NO_TASK_FILE.format(state["file"]))
-    _, ask = feature.close(root, state, text, settings, UNPROVEN if unproven else "done", v.final, old_tests)
+    proof.load_core()                                # for the protected paths of module-gates
+    _, ask = feature.close(root, state, text, settings, UNPROVEN if unproven else "done", v.final, old_tests,
+                           parts=[report.quick(rec, result, unproven, over_limits(root, counts, settings))],
+                           more=[] if protected_known(root) else [NOT_CHECKED])
     event(root, "finish", labels={"path": "quick", "task": state["file"]}, status=state["status"])
     print(feature.old_report(old_tests) + "\n")
+    print(report.printed(root, state))
     print((f"Quick change finished, but not proven. Tell the human: {UNPROVEN}, because {unproven}." if unproven else
            "Quick change finished: the command passes now and failed on the old version for the given reason.")
-          + (f"\n{ask}" if ask else "") + f" Add {state['file']} to the commit.")
+          + (f"\n{ask}" if ask else "") + (f" Add {state['file']} to the commit." if (root / state["file"]).is_file() else ""))
     return 0
 
 
@@ -885,6 +938,30 @@ def outdated(root: Path, state: dict, settings: dict) -> dict:
             f"It says `{state['status']}` again. Only a proof changes it: {command}."}
 
 
+def over_limits(root: Path, counts: dict[str, int], settings: dict) -> list[str]:
+    """Why a change is too large or too risky for the quick path."""
+    max_lines, max_files = limits(settings)
+    ignore = list(settings.get("quick.ignore") or [])
+    counted = {f: n for f, n in counts.items() if not is_task_file(f, settings) and not glob_match(f, ignore)}
+    lines, files = sum(counted.values()), len(counted)
+
+    def named(found: list[str]) -> str:
+        return ", ".join(found[:5]) + (f" and {len(found) - 5} more" if len(found) > 5 else "")
+
+    risky = sorted(needs_plan(counted, settings, protected_paths(root)))
+    deps = sorted(f for f in counted if DEP_FILE.search(f))
+    why = []
+    if lines > max_lines:
+        why.append(f"{lines} changed lines (limit {max_lines})")
+    if files > max_files:
+        why.append(f"{files} files (limit {max_files})")
+    if risky:
+        why.append("paths that need a plan: " + named(risky))
+    if deps:
+        why.append("dependencies: " + named(deps))
+    return why
+
+
 def hook_stop(data: dict, root: Path, state: dict, settings: dict) -> dict:
     if state.get("status") in FINISHED and not (root / state["file"]).is_file():
         return {}                    # a branch without this task
@@ -903,25 +980,14 @@ def hook_stop(data: dict, root: Path, state: dict, settings: dict) -> dict:
     if state["path"] == "quick":
         if state.get("status") == "escalated":
             return {}
-        max_lines, max_files = limits(settings)
-        ignore = list(settings.get("quick.ignore") or [])
-        counted = {f: n for f, n in counts.items() if not is_task_file(f, settings) and not glob_match(f, ignore)}
-        lines, files = sum(counted.values()), len(counted)
-        risky = sorted(needs_plan(counted, settings, protected_paths(root)))
-        deps = sorted(f for f in counted if DEP_FILE.search(f))
-        why = []
-        if lines > max_lines:
-            why.append(f"{lines} changed lines (limit {max_lines})")
-        if files > max_files:
-            why.append(f"{files} files (limit {max_files})")
-        if risky:
-            why.append("paths that need a plan: " + ", ".join(risky[:5]))
-        if deps:
-            why.append("dependencies: " + ", ".join(deps[:5]))
+        why = over_limits(root, counts, settings)
         if why and not acked(root, state, "quick:" + "|".join(why)):
             if state.get("status") != TO_CHECK:                 # the proof and the confirmation of the human stay
-                state["status"] = "escalated"
+                finished, state["status"] = state.get("status") in FINISHED, "escalated"
+                state["limits"] = "; ".join(why)                # for `report`
                 save_state(root, state)
+                if finished:
+                    drop_report(root, state)
             return {"escalate": True, "kind": "quick-limit", "reason": "the change exceeded the quick path: " + "; ".join(why) + ". "
                     + EXIT_QUICK}
         return {}
@@ -1000,6 +1066,7 @@ def hook(raw: str) -> int:
 def main(argv: list[str]) -> int:
     if not argv:
         return hook(sys.stdin.read())
+    began = time.monotonic()
     ap = argparse.ArgumentParser(prog="paths.py", description="ck-adlc task paths (module-paths)")
     sub = ap.add_subparsers(dest="command", required=True)
     r = sub.add_parser("route", help="router rules: which path to take")
@@ -1057,6 +1124,7 @@ def main(argv: list[str]) -> int:
     f.add_argument("--unproven", metavar="REASON", help="quick: why there is no command that shows the change")
     h = sub.add_parser("handoff", help="close the phase: handoff file for a new session")
     h.add_argument("--note", default="", help="what was settled and what is left")
+    sub.add_parser("report", help="what was checked in the finished task, what is not proven, and the time of the harness")
     sub.add_parser("status", help="active task")
     sub.add_parser("clear", help="clear the active task")
     args = ap.parse_args(argv)
@@ -1068,15 +1136,25 @@ def main(argv: list[str]) -> int:
         print("not in a git repo", file=sys.stderr)
         return 1
     import proof
+    import report
+    report.begin(began)
+    before, code = load_state(root), 1
     try:
-        return {"route": cmd_route, "start": cmd_start, "repro": cmd_repro, "verify": cmd_verify,
+        code = {"route": cmd_route, "start": cmd_start, "repro": cmd_repro, "verify": cmd_verify,
                 "spec-check": cmd_feature, "spec-review": cmd_feature, "approve": cmd_feature, "test": cmd_feature,
                 "break": cmd_feature, "checked": cmd_feature,
-                "finish": cmd_finish, "resume": cmd_feature,
+                "finish": cmd_finish, "resume": cmd_feature, "report": report.cmd_report,
                 "handoff": cmd_handoff, "status": cmd_status, "clear": cmd_clear}[args.command](args, root)
     except proof.ProofError as e:
         print(f"no proof: {e}", file=sys.stderr)
-        return 1
+    except SystemExit as e:                          # an interrupted command
+        code = e.code if isinstance(e.code, int) else 1
+        raise
+    finally:
+        task = (before if args.command == "clear" else load_state(root)).get("file")
+        if task and args.command != "route":
+            report.note(root, task, args.command, code)
+    return code
 
 
 def interrupted(number, _frame) -> None:

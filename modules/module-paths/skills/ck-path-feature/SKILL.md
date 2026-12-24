@@ -91,9 +91,12 @@ review is needed. After the approval: phase 2.
     runs the old tests on the new code; show its result and the files it names. When they fail, first look for a bug in your code; do not
     edit the tests or the settings to make them pass. With `manual` requirements, and with any result of the old tests other
     than `hold`, the status is `to check`:
-    end the turn with the message `checked <hash>` that it printed, in a code block. After the human sends it, run
+    end the turn with the report (step 14) and the message `checked <hash>` that it printed, in a code block. After the human sends it, run
     `python .ck-adlc/modules/module-paths/hooks/paths.py checked` as a command of its own. You do not confirm it yourself.
-14. A commit with the spec, then `/ck:review`. After any later change of the files run `finish` again: the end of a turn
+14. Show the human the report that `finish` printed as it is, translated into their language if needed, with all open
+    points; after `checked` the one that it printed. Write your own remarks apart from it. `paths.py report` prints it again
+    without a new proof.
+15. A commit with the spec, then `/ck:review`. After any later change of the files run `finish` again: the end of a turn
     takes the status back until then.
 
 A spec without `Format: 2` in the header was started earlier: no `test` and no `break`; `finish` gives the status

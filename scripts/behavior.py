@@ -44,6 +44,7 @@ REVIEWER_BODY = "Read the repo and write a short report."
 GATES_REVIEWER_BODY = "You review a change you did not write."
 SUB_REPORT = "CK-SUB-REPORT"
 SECTION = "CK-PROJECT-SECTION"
+REPORT_END = "Not in this report: the verifiers and hooks at the end of the turn, and the review."
 
 
 # ---------------------------------------------------------------- scenario (shared by the protocols)
@@ -424,9 +425,10 @@ def scenario(tool: str, name: str, repo: Path, env: dict, mock: MockModel, res: 
         return
     if name in ("paths-bug-proof", "paths-quick-proof"):
         subprocess.run(["git", "reset", "-q", "--hard", "HEAD~1"], cwd=repo, env=env, check=True)   # without calc.py again
-        parts = (("passes on the old version", "Verified: ") if name == "paths-bug-proof" else
-                 ("or --unproven", "done, not proven, because mock reason", "Quick change finished: the command passes"))
-        missing = [p for p in parts if p not in out]
+        parts = (("passes on the old version", "Verified: ", "Status: `verified`", "- none", REPORT_END) if name == "paths-bug-proof" else
+                 ("or --unproven", "done, not proven, because mock reason", "Quick change finished: the command passes", "the task is not proven, because mock reason",
+                  "Status: `done`", "- none", REPORT_END))
+        missing = [p for p in ("Report of the harness: mock", *parts) if p not in out]
         res.check(tool, f"{name}: only a proof on the old version counts", not missing,
                   f"missing: {missing}; result: {out[-300:]!r}")
         return
@@ -435,7 +437,7 @@ def scenario(tool: str, name: str, repo: Path, env: dict, mock: MockModel, res: 
         if earlier is not None:
             config.write_bytes(earlier)
         parts = ("Old tests on the new code: broken", "AssertionError: 1 != 2", "Until then the status is `to check`",
-                 "confirmed by the human, not by the agent")
+                 "confirmed by the human, not by the agent", "it passes on the final version and on the starting version: waits for the human")
         missing = [p for p in parts if p not in out]
         res.check(tool, f"{name}: a weakened old test goes to the human", not missing,
                   f"missing: {missing}; result: {out[-300:]!r}")

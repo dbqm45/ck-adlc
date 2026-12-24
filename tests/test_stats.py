@@ -310,5 +310,104 @@ class StatsTest(unittest.TestCase):
         self.assertEqual(len(self.log.read_text().splitlines()), 1)
 
 
+
+class TaskTimeTest(unittest.TestCase):
+    """ADR-0024: the time of the harness per path, as medians of the finished tasks."""
+    setUp, tearDown, commit, write = StatsTest.setUp, StatsTest.tearDown, StatsTest.commit, StatsTest.write
+    KEYS = ("runsMsMedian", "ownMsMedian", "turnEndsMsMedian")
+
+    def task(self, name, path, start, runs, own, end, last="finish"):
+        """(records of the hook log, records of the commands) of one task."""
+        labels = {"labels": {"path": path, "task": name}}
+        log = [{"t": start, "event": "module", "action": "start", **labels},
+               {"t": start + 1, "event": "stop", "result": "block", "kind": "verify", "ms": end - 1},
+               {"t": start + 2, "event": "module", "action": last, **labels},
+               {"t": start + 3, "event": "stop", "result": "pass", "ms": 1, **labels},
+               {"t": start + 4, "event": "stop", "result": "pass", "ms": 5000, **labels}]
+        times = [{"t": start, "task": name, "command": "start", "exit": 0, "ms": own - 10, "runs": 0},
+                 {"t": start + 2, "task": name, "command": last, "exit": 0, "ms": runs + 10, "runs": runs},
+                 {"t": start + 3, "task": name, "command": "report", "exit": 0, "ms": 5000, "runs": 0}]
+        return log, times
+
+    def fill(self, *tasks, extra=()):
+        self.write(*(r for log, _ in tasks for r in log))
+        with self.log.with_name("times.jsonl").open("a", encoding="utf-8") as f:
+            f.write("".join((r if isinstance(r, str) else json.dumps(r)) + "\n" for _, times in tasks for r in (*extra, *times)))
+
+    def times(self, days=None):
+        paths = stats.collect(self.root, days)["paths"]
+        return {p: tuple(x.get(k) for k in self.KEYS) for p, x in paths.items()}
+
+    def tasks(self, now=1000):
+        return (self.task("a", "quick", now, 100, 50, 10), self.task("b", "quick", now + 10, 300, 70, 20),
+                self.task("c", "quick", now + 20, 200, 60, 90), self.task("d", "bug", now + 30, 1000, 500, 40, "verify"))
+
+    def test_two_paths(self):
+        self.fill(*self.tasks())
+        self.assertEqual(self.times(), {"quick": (200, 60, 20), "bug": (1000, 500, 40)})
+        text = "\n".join(stats.render(stats.collect(self.root)))
+        self.assertIn("time of the harness on a finished task (medians): runs of the project's commands 1.0 s, own work of paths.py 0.5 s", text)
+
+    def test_only_finished_tasks(self):
+        open_task = self.task("e", "quick", 2000, 9000, 9000, 9000)
+        self.fill(*self.tasks(), (open_task[0][:2], open_task[1][:1]))
+        self.write({"t": 3000, "event": "module", "action": "reopen", "labels": {"path": "quick", "task": "c"}})
+        self.assertEqual(self.times()["quick"], (200, 60, 15))
+
+    def test_no_file_with_times(self):
+        self.write(*(r for log, _ in self.tasks() for r in log))
+        data = stats.collect(self.root)
+        self.assertEqual({p: tuple(x.get(k, "no key") for k in self.KEYS) for p, x in data["paths"].items()},
+                         {"quick": (None,) * 3, "bug": (None,) * 3})
+        self.assertNotIn("time of the harness", "\n".join(stats.render(data)))
+
+    def test_damaged_records(self):
+        self.fill(*self.tasks(), extra=["{", "[]", "7", "\x00", json.dumps({"task": "a", "command": "finish", "exit": 0, "ms": "x", "runs": 1}),
+                                        json.dumps({"t": "x", "task": "a", "command": "start", "exit": 0, "ms": 1, "runs": 1}),
+                                        json.dumps({"task": ["a"], "command": {}, "exit": 0, "ms": 1, "runs": None})])
+        self.assertEqual(self.times(), {"quick": (200, 60, 20), "bug": (1000, 500, 40)})
+
+    def test_numbers_that_are_too_large(self):
+        big = 10 ** 400
+        self.fill(*self.tasks(), extra=[{"t": big, "task": "a", "command": "finish", "exit": 0, "ms": 1, "runs": 1},
+                                        {"t": 1, "task": "a", "command": "test", "exit": 0, "ms": big, "runs": big}])
+        self.write({"t": 1500, "event": "stop", "result": "pass", "ms": big, "labels": {"path": "quick", "task": "a"}},
+                   {"t": 1500, "event": "module", "action": "repro", "labels": {"path": "bug", "task": "z"}},
+                   {"t": big, "event": "module", "action": "verify", "labels": {"path": "bug", "task": "z"}})
+        self.assertEqual(self.times(), {"quick": (200, 60, 20), "bug": (1000, 500, 40)})
+        stats.render(stats.collect(self.root))
+
+    def test_a_start_that_was_cut_off(self):
+        now, day = int(time.time()), 86400
+        old, new = self.task("a", "quick", now - 3 * day, 100, 50, 10), self.task("b", "quick", now - 100, 300, 70, 20)
+        late = [{**r, "t": now - 50} if i else r for i, r in enumerate(old[0])], [{**r, "t": now - 50} if i else r for i, r in enumerate(old[1])]
+        self.fill(late, new)
+        self.assertEqual(self.times(1)["quick"], (300, 70, 20))
+        self.assertEqual(self.times()["quick"], (200, 60, 15))
+
+    def test_a_resumed_task_has_partial_times(self):
+        log, times = self.task("a", "feature", 1000, 100, 50, 10)
+        log[0]["action"] = times[0]["command"] = "resume"
+        self.fill((log, times))
+        self.assertEqual(self.times()["feature"], (None,) * 3)
+
+    def test_the_order_is_that_of_the_file(self):
+        self.fill(*[([{**r, "t": 5000 - i} for i, r in enumerate(log)], [{**r, "t": 5000 - i} for i, r in enumerate(times)])
+                    for log, times in self.tasks()[:1]])
+        self.assertEqual(self.times()["quick"], (100, 50, 10))
+
+    def test_the_other_metrics_stay(self):
+        self.write(*(r for log, _ in self.tasks() for r in log))
+        before = stats.collect(self.root)
+        self.fill(*((([], times)) for _, times in self.tasks()))
+        after = stats.collect(self.root)
+        for data in (before, after):
+            for x in data["paths"].values():
+                for key in self.KEYS:
+                    x.pop(key, None)
+        self.assertEqual(after, before)
+        self.assertEqual((after["records"], after["paths"]["quick"]["turns"]), (20, 9))
+
+
 if __name__ == "__main__":
     unittest.main()

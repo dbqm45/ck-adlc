@@ -8,6 +8,10 @@ Stage 5, recommendation R14. Everything stays in the user's repo: nothing is sen
   end of turn with modules, refusals before a tool and module events. A module marks a record with the label
   `labels.path`; a record without a label belongs to the most recently started task. The core does not know the paths, it groups by
   labels.
+- **Times of the commands** `.git/ck-adlc/hooks/times.jsonl` (`module-paths`, [ADR-0024](adr/0024-final-report-and-time.md)): one record for every
+  command of `paths.py` on a task except `route`, also a refused or an interrupted one: `t` (time of day), `task`, `command`, `exit`, `ms` (all of it) and `runs`
+  (milliseconds of the commands of the project in it). A `resume` of a task that is already active here has `restored: false` and is not a beginning.
+  A record whose `t` or time is not a usable number does not count. After 5 MB the file moves to `times.1.jsonl`, as the hook log does.
 - **Git history** (main pair): the task file (`labels.task`) on the main branch (`origin/HEAD`, `main`,
   `master`, first parent) and the commits after it.
 
@@ -20,6 +24,7 @@ Stage 5, recommendation R14. Everything stays in the user's repo: nothing is sen
 | blocks and escalations by kind | `kind` from the module's answer (`verify`, `verify-repeat`, `scope`, `tests`, `deps`, `sast`, `secrets`, `bug-order`, `bug-verify`, `bug-artifacts`, `quick-limit`, `feature-gate`, `feature-wait`, `feature-conflict`, `feature-artifacts`, `proof-outdated`, `proof-status`, `context`) |
 | refusals before a tool | `pre-tool` records by kind (`scope`, `merge`, `tests`, `feature-gate`, `feature-approve`, `feature-checked`, `bug-order`) |
 | hook time at the end of a turn | median `ms` of `stop` records |
+| time of the harness on a finished task: runs, own work, ends of a turn (`runsMsMedian`, `ownMsMedian`, `turnEndsMsMedian`) | medians per task; see below |
 | router assignments, started tasks, de-escalations | `route`, `start` (de-escalation: starting a lighter path than the router's assignment within an hour) |
 | abandoned tasks | `abandon` (`paths.py clear` or `start --replace` on an unfinished task); an abandoned task does not count in the main pair |
 | finished tasks, not proven | the last `finish` (`status`), `verify` or `checked` of a task; `reopen` (a change after the proof) takes it back, and `to check` (also of a bug and a quick change, ADR-0023) is not finished until `checked`, which has the status `done` or `done, not proven`. A verified bug has no status in its event. Not proven: status `done, not proven` |
@@ -34,6 +39,21 @@ Stage 5, recommendation R14. Everything stays in the user's repo: nothing is sen
 
 The main pair says whether a path gives changes that reach main quickly and do not come back. The rest explains why.
 A change from the last 14 days is still "in the window": the report gives their number.
+
+## Time of the harness on a task
+
+- **Runs:** the commands of the project that `paths.py` started (tests, builds, `prepare`). **Own work:** the rest of the time of its commands.
+  **Ends of a turn:** the hooks at the end of a turn with the verifiers that run in them (`ms` of the `stop` records).
+- **From** the last successful `start` of the task **to** its last successful `finish`, `verify` or `checked`, with the ends of a turn after it up to the
+  first that is not blocked. The order of the records counts, not their time.
+- An end of a turn without a task belongs to the task last started or resumed (a verifier blocks before `module-paths` names the task). This rule is only
+  for these times; the other metrics count as before.
+- Only finished tasks whose start is in the records that were read, so `--days` gives no partial times. A task that was only resumed here has none.
+  Without `times.jsonl` (an older module) there are no times.
+- The report of a task (`paths.py report`) shows the same three times for one task. What they do not contain:
+  [ADR-0024](adr/0024-final-report-and-time.md#limits).
+- `python scripts/overhead.py` measures the harness on a small example, without a model and free: first result in
+  [evals/2026-12-24-overhead.md](evals/2026-12-24-overhead.md).
 
 ## Repeated mistakes
 

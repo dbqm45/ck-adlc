@@ -5,7 +5,8 @@ The `/ck:work` router and three task paths: quick change, bug and feature ([ADR-
 [ADR-0018](../../docs/adr/0018-approval-in-chat-and-resume.md),
 [ADR-0021](../../docs/adr/0021-a-test-for-every-requirement.md),
 [ADR-0022](../../docs/adr/0022-done-means-proven.md),
-[ADR-0023](../../docs/adr/0023-old-tests-on-the-new-code.md), action plan, Stages 3 and 4). Requires `module-gates`: every
+[ADR-0023](../../docs/adr/0023-old-tests-on-the-new-code.md),
+[ADR-0024](../../docs/adr/0024-final-report-and-time.md), action plan, Stages 3 and 4). Requires `module-gates`: every
 path ends with the same gates (verifiers, scope, tests, review, merge by the human).
 
 ```
@@ -201,6 +202,24 @@ work already committed stays. In a shallow clone: `git fetch --unshallow` first.
 unfinished feature specs. Quick changes and bugs cannot be resumed: they have no phase boundary, and the proof of a repro
 test belongs to the machine where it ran.
 
+## The report of a finished task
+
+`finish`, `verify` and `checked` end with a report that the harness makes from the saved proof
+([ADR-0024](../../docs/adr/0024-final-report-and-time.md)): each check with its command and its results, the old tests, the time of
+the harness and the open points. `paths.py report` prints it again without a run.
+
+- **Open points** are everything that was not proven or that a program cannot judge: a task that is not proven, checks by hand (waiting, or
+  confirmed by whom and when), tests that pass before the change or are inside the code, notes of the proof (`--load`, `--with`), files for
+  the review, a changed contract without a section Contract, a quick change over its limits or without a full check of the protected paths, no readable task file at the proof, an approval despite a conflict, an old format of the spec.
+  `none` stands there only without any.
+- When the code, a test or the text of the task (with its title) changed after the proof, the report says so first and ends with
+  code 1. After a quick change went to the human because of its limits, `report` names them instead.
+- The task file has the same report without the time as its last section `## Report`. It goes when the status goes back,
+  and an older file from git gets the report of the last proof at the end of the turn. `spec-check` refuses this
+  heading before `## Spec review`.
+- The time: the runs of the project's commands, the own work of `paths.py`, and the ends of a turn
+  ([docs/telemetry.md](../../docs/telemetry.md#time-of-the-harness-on-a-task)).
+
 ## Phase boundary and effort
 
 - `paths.py handoff` works for every path: it closes the phase with a handoff file.
@@ -214,10 +233,11 @@ test belongs to the machine where it ran.
 
 | What | Where |
 | --- | --- |
-| task file: DoD, Current/Expected/Unchanged with repro, or the feature spec with the review, the approval and the records of the proof | `paths.dir` (default `docs/ck/tasks/`), to be committed |
+| task file: DoD, Current/Expected/Unchanged with repro, or the feature spec with the review, the approval, the records of the proof and the report | `paths.dir` (default `docs/ck/tasks/`), to be committed |
 | phase handoff file | next to the task file: `<task>.handoff.md` |
-| state of the active task (path, base, status, repro, fingerprints of the saved tests) | `.git/ck-adlc/paths/task.json`, local |
+| state of the active task (path, base, status, repro, fingerprints of the saved tests, what the report needs) | `.git/ck-adlc/paths/task.json`, local |
 | results `flaky` and `broken` of the old tests on the new code, and the first failure of an interrupted run; `clear` does not remove them | `.git/ck-adlc/paths/old-tests.json`, local |
+| time of every command on a task | `.git/ck-adlc/hooks/times.jsonl`, local |
 | permission for one `approve` or `checked` (two minutes) and ids of used messages | `.git/ck-adlc/paths/approval.json`, local |
 
 `paths.py status` shows the active task, `paths.py clear` clears it (the task file stays; an unfinished task goes to telemetry as abandoned, same as with `start --replace`). A new `start`
@@ -228,7 +248,7 @@ refuses until the previous task is `verified`, `done`, `done, not proven` or ref
 The hook response carries the path and task labels (`labels`) and the kind of block (`kind`), and the script commands
 (`route`, `start`, `repro`, `verify`, `spec-review`, `approve`, `test`, `break`, `checked`, `resume`, `handoff`, `finish`) append an event to
 the core's local hook log. From these `ck info --stats` counts metrics per path and the main pair (time to
-merge of the task file, reverts and fixes): [docs/telemetry.md](../../docs/telemetry.md).
+merge of the task file, reverts and fixes), and from `times.jsonl` the time of the harness: [docs/telemetry.md](../../docs/telemetry.md).
 
 ## Settings
 

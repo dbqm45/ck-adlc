@@ -9,6 +9,8 @@ Sources, both local (nothing is sent):
 - git history (main pair): time from the task start to the merge of its task file into the main branch, and the share
     of changes followed within `FIX_DAYS` days by a revert or a `fix` commit in the same files.
 
+- `.git/ck-adlc/hooks/times.jsonl` (and `times.1.jsonl`): the time of every command of module-paths on a task (ADR-0024).
+
 The core does not know the paths: it groups by the labels the modules gave.
 
 `repeats` finds repeated mistakes for the lesson loop (ADR-0017): the same module, kind and subject in at least two tasks.
@@ -32,23 +34,11 @@ FIX_SUBJECT = re.compile(r"^(fix(\([^)]*\))?!?:|Revert \")")
 GENERATED = re.compile(r"(^|/)docs/ck/|(^|/)__pycache__/|\.lock$|(^|/)(package-lock\.json|CHANGELOG\.md)$")
 
 
-def read(root: Path, days: int | None = None) -> list[dict]:
-    path = repo.git_path(root, "ck-adlc/hooks") / "log.jsonl"
-    since = time.time() - days * 86400 if days else 0
-    out: list[dict] = []
-    for p in (path.with_name("log.1.jsonl"), path):
-        try:
-            lines = p.read_text(encoding="utf-8", errors="replace").splitlines()
-        except OSError:
-            continue
-        for line in lines:
-            try:
-                rec = json.loads(line)
-            except ValueError:
-                continue
-            if isinstance(rec, dict) and isinstance(rec.get("t", 0), (int, float)) and rec.get("t", 0) >= since:
-                out.append(rec)
-    out.sort(key=lambda r: r.get("t", 0))
+def read(root: Path, days: int | None = None, name: str = "log", by_time: bool = True) -> list[dict]:
+    """The records of a log, sorted by their time or in the order in which they were written."""
+    out = records_of(repo.git_path(root, "ck-adlc/hooks") / f"{name}.jsonl", time.time() - days * 86400 if days else 0)
+    if by_time:
+        out.sort(key=lambda r: r.get("t", 0))
     return out
 
 
@@ -81,7 +71,7 @@ def summarize(records: list[dict]) -> dict:
             x = b(path)
             x["turns"] += 1
             res = r.get("result")
-            if isinstance(r.get("ms"), (int, float)):
+            if is_time(r.get("ms")):
                 x["stop_ms"].append(r["ms"])
             kind = r.get("kind") or (r.get("module") or "?")
             if res == "pass":
@@ -142,6 +132,91 @@ def summarize(records: list[dict]) -> dict:
                 if r.get("verdict") == "important":
                     x["review_vetoes"] += 1
     return by
+
+
+# ---------------------------------------------------------------- time of the harness on a task (ADR-0024)
+# The next functions are the same in `hooks/report.py` of module-paths, which does not import the core (a test compares them)
+
+
+def is_time(value) -> bool:
+    """A number that a record can have; not NaN, and not one that is too large to count with."""
+    return type(value) in (int, float) and 0 <= value < 1e12
+
+
+def records_of(path: Path, since: float = 0) -> list[dict]:
+    """The records of a log and of the one before it, in the order in which they were written, without damaged ones."""
+    out = []
+    for p in (path.with_name(f"{path.stem}.1.jsonl"), path):
+        try:
+            lines = p.read_text(encoding="utf-8", errors="replace").splitlines()
+        except OSError:
+            continue
+        for line in lines:
+            try:
+                rec = json.loads(line)
+            except (ValueError, RecursionError):
+                continue
+            if isinstance(rec, dict) and is_time(rec.get("t", 0)) and rec.get("t", 0) >= since:
+                out.append(rec)
+    return out
+
+
+def bounds(marks: list, closed: bool) -> tuple[int, int, str] | None:
+    """(first, last, name of the first) of the records of a task: from its last `start`, else its first `resume`, to its last
+    proof or, when not `closed`, to the end. `marks`: the names of the records, None for one that does not count here."""
+    starts = [i for i, m in enumerate(marks) if m == "start"]
+    first = starts[-1] if starts else next((i for i, m in enumerate(marks) if m == "resume"), None)
+    if first is None:
+        return None
+    ends = [i for i, m in enumerate(marks) if m in ("finish", "verify", "checked") and i > first]
+    if closed and not ends:
+        return None
+    return first, ends[-1] if closed else len(marks) - 1, marks[first]
+
+
+def command_time(records: list, task: str, closed: bool = True) -> tuple[float, float, str] | None:
+    """Milliseconds of (the runs, the own work) of the commands on a task, and with what the count begins."""
+    mine = [r for r in records if r.get("task") == task and is_time(r.get("ms")) and is_time(r.get("runs"))]
+    found = bounds([r.get("command") if r.get("exit") == 0 and r.get("restored") is not False else None for r in mine], closed)
+    if not found:
+        return None
+    part = mine[found[0]:found[1] + 1]
+    runs = sum(min(r["runs"], r["ms"]) for r in part)
+    return runs, sum(r["ms"] for r in part) - runs, found[2]
+
+
+def turn_time(records: list, task: str, closed: bool = True) -> tuple[float, int, str] | None:
+    """(milliseconds, number) of the ends of a turn of a task in the hook log, and with what the count begins. An end without a
+    task belongs to the task last started or resumed. After the last proof the first one that is not blocked is the last."""
+    mine, current = [], None
+    for r in records:
+        labels = r.get("labels") if isinstance(r.get("labels"), dict) else {}
+        about, action = labels.get("task"), r.get("action")
+        if r.get("event") == "module" and action in ("start", "resume", "finish", "verify", "checked"):
+            current = about if action in ("start", "resume") else current
+            if about == task:
+                mine.append((action, None, ""))
+        elif r.get("event") == "stop" and (about or current) == task and is_time(r.get("ms")):
+            mine.append((None, r["ms"], r.get("result")))
+    found = bounds([m[0] for m in mine], closed)
+    if not found:
+        return None
+    first, last, kind = found
+    while closed and last + 1 < len(mine):
+        last += 1
+        if mine[last][1] is not None and mine[last][2] != "block":
+            break
+    times = [ms for _, ms, _ in mine[first:last + 1] if ms is not None]
+    return sum(times), len(times), kind
+
+
+def harness_times(records: list[dict], log: list[dict], tasks: list[str]) -> dict:
+    """The medians per finished task, only of tasks whose start is in the records. Without records of commands (an older
+    module) there are none."""
+    commands = [x for x in (command_time(records, t) for t in tasks) if x and x[2] == "start"]
+    turns = [x for x in (turn_time(log, t) for t in tasks) if x and x[2] == "start"] if records else []
+    return {"runsMsMedian": _median([x[0] for x in commands]), "ownMsMedian": _median([x[1] for x in commands]),
+            "turnEndsMsMedian": _median([x[0] for x in turns])}
 
 
 # ---------------------------------------------------------------- main pair from git history
@@ -205,6 +280,7 @@ def pair(root: Path, tasks: list[dict]) -> dict:
 def collect(root: Path, days: int | None = None) -> dict:
     records = read(root, days)
     by = summarize(records)
+    times, log = read(root, days, "times", by_time=False), read(root, days, by_time=False)
     paths = {}
     for name, x in sorted(by.items(), key=lambda kv: (WEIGHT.get(kv[0], 9), kv[0])):
         ends = x["pass"] + x["escalate"]
@@ -220,6 +296,7 @@ def collect(root: Path, days: int | None = None) -> dict:
             "specConflicts": x["spec_conflicts"], "reviews": x["reviews"], "reviewVetoes": x["review_vetoes"],
             "handoffs": x["handoffs"], "gateWaitMinMedian": _median(x["gate_wait_min"]),
             "pair": pair(root, x["tasks"]) if x["tasks"] else None,
+            **harness_times(times, log, [t for t, proven in x["ends"].items() if t and proven is not None]),
         }
     return {"records": len(records), "days": days, "paths": paths}
 
@@ -463,6 +540,11 @@ def render(data: dict) -> list[str]:
                           if x["gateWaitMinMedian"] is not None else ""))
         if x["reviews"]:
             out.append(f"  reviews: {x['reviews']}, with Important findings {x['reviewVetoes']}")
+        spent = [f"{what} {x[key] / 1000:.1f} s" for key, what in (
+            ("runsMsMedian", "runs of the project's commands"), ("ownMsMedian", "own work of paths.py"),
+            ("turnEndsMsMedian", "ends of a turn")) if x[key] is not None]
+        if spent:
+            out.append("  time of the harness on a finished task (medians): " + ", ".join(spent))
         p = x.get("pair")
         if p:
             if not p["ref"]:
