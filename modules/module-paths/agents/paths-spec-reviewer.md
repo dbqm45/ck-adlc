@@ -18,8 +18,14 @@ You get the path of the spec file and the list of domain documents (from `spec-c
      a behavior from Unchanged (example: the domain says "a discount does not combine with a promotion", a requirement
      says to combine them);
    - **gaps**: a requirement without an acceptance criterion that a test will check; a plan step without a file;
+   - **consumers**: is the list in Consumers complete (search the code for uses of what changes), and does the plan or the
+     section Contract say what happens to each of them;
+   - **terms**: is every word from Terms used in one meaning in the whole spec, and is a word with two meanings missing there;
+   - **tests**: can the test named in the line `Test:` really check its requirement; is `passes before the change` or
+     `manual` used where a test that fails first is possible;
    - **reach**: does the plan touch files outside Affected.
 4. Answer briefly: the verdict `ok` or `conflict`, then comments with the file and the fragment of the rule. `conflict`
-   only for a contradiction with the domain or with Unchanged; gaps are comments under the verdict `ok`.
+   only for a contradiction with the domain or with Unchanged; gaps (also in consumers,
+   terms and tests) are comments under the verdict `ok`.
 
 You do not change files and do not run commands.

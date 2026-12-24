@@ -1,4 +1,4 @@
-"""module-paths: the feature path (action plan 4.1–4.3, ADR-0015, ADR-0018).
+"""module-paths: the feature path (action plan 4.1–4.3, ADR-0015, ADR-0018, ADR-0021).
 
 Intent (Problem / Outcome / Affected / Constraints / Open questions) → one specification file (SPEC) with
 requirements, Unchanged rules with references to code or domain documents, and a plan → spec review by a fresh
@@ -9,6 +9,9 @@ The approval applies to the content: a hash of the sections from Intent to Plan.
 invalidates it. In the conversation the `pre-tool` hook reads the session record: when the latest message of the human is
 exactly the approval of the current spec, the hook saves a permission for one `approve`. `resume` restores a task from its
 committed spec file on another machine; nothing in that file counts as an approval.
+
+After the approval `test` saves for every requirement a test that failed before its code, and `finish` runs these tests.
+The records are in the spec file after the approval, their fingerprints in the local state: an edited record does not run.
 
 This file is a library of the `paths.py` script; it has no entry point of its own.
 """
@@ -23,14 +26,31 @@ import re
 import shlex
 import sys
 import time
+import unicodedata
 from pathlib import Path
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import paths as P  # noqa: E402
 
 SPEC_SECTIONS = ("Intent", "Requirements", "Unchanged", "Plan")
-INTENT = ("Problem", "Outcome", "Affected", "Constraints", "Open questions")
-REQUIRED = {"Problem", "Outcome", "Affected", "Requirements", "Unchanged", "Plan"}
+INTENT = ("Problem", "Outcome", "Affected", "Consumers", "Constraints", "Terms", "Open questions")
+REQUIRED = ("Problem", "Outcome", "Affected", "Requirements", "Unchanged", "Plan")
+FORMAT = "2"
+OLD_FORMAT = ("The spec is in the old format (no `Format: 2` in the header), so this is not checked: its consumers and "
+              "terms, the section Contract, a test of every requirement, repeated headings.")
+HEADING = re.compile(r"(#{2,3}) +(\S.*?)\s*")
+FENCE = re.compile(r" {0,3}(`{3,}|~{3,})(.*)")
+CONTRACT = ("Compatibility", "Retries", "Order", "Errors")
+NUMBERED = re.compile(r"([0-9]{1,9})[.)]\s+\S")
+STRAY = re.compile(r" {0,2}(?:[-*+]\s+\S|#{1,6}\s|[*_]*(?:[A-Za-z]{1,8}-?)?\d+(?:\.\d+)*[*_]*[.):][*_]*\s+\S).*")
+FIELD = r"\s*(?:[-*]\s+)?(?:\*\*)?%s:(?:\*\*)?\s*(.*?)\s*"               # `Name: value`, also in a list or in bold
+TEST_FORM = re.compile(r"(`[^`,]+`|[^`,\s]+)(\s*,\s*passes before the change)?", re.I)
+TEST_FORMS = "`<test file>`, `<test file>, passes before the change` or `manual, <how the human checks it>`"
+RECORD = ("requirement", "text", "cmd", "expect", "code", "at", "changed", "note")      # written by `test`
+CONTRACT_NOTE = "Contract note:"
+HOW_RECORD = (f"A new record: `python {P.SELF} test --requirement N --cmd \"<command>\" --expect \"<message fragment>\"` "
+              "(without --expect for a test that passes before the change). When the code of the requirement already "
+              "exists, take it out for a moment (keep the test), save the record, then put the code back.")
 PLACEHOLDER = "(fill in"
 REF = re.compile(r"`([^`\s]+?)(?::\d+(?:-\d+)?|#[\w.-]+)?`")
 ITEM = re.compile(r"^\s*(?:\d+[.)]|[-*])\s+\S", re.M)
@@ -51,6 +71,7 @@ IN_CHAT = "by the human in the conversation"
 COMMIT = re.compile(r"[0-9a-f]{40}(?:[0-9a-f]{24})?")
 REVIEW = re.compile(r"^## Spec review\n\n(\S+), verdict \*\*(ok|conflict)\*\*, hash `([0-9a-f]{16})`\n\n(.*?)"
                     r"(?=^## Approval$|\Z)", re.S | re.M)
+REVIEW_BODY = re.compile(r"(\S+), verdict \*\*(ok|conflict)\*\*, hash `([0-9a-f]{16})`\n\n(.*)", re.S)
 NO_COMMENTS = "(no comments)"
 DOMAIN_DEFAULT = ["DOMAIN.md", "DOMENA.md", "CONTEXT.md", "GLOSSARY.md", "docs/domena*.md", "docs/domain*.md",
                   "docs/domena/**/*.md", "docs/domain/**/*.md", "docs/glossary*.md", "docs/slownik*.md",
@@ -63,15 +84,20 @@ HOSTS = ("claude", "codex", "gemini", "copilot")
 # ---------------------------------------------------------------- specification file
 
 
-def template(title: str, problem: str, outcome: str, affected: str, constraints: str, questions: str,
-             base: str) -> str:
+def template(title: str, problem: str, outcome: str, affected: str, consumers: str, constraints: str, terms: str,
+             questions: str, base: str) -> str:
     qs = "\n".join(f"- [ ] {q.strip()}" for q in questions.split(";") if q.strip()) or "none"
-    return (f"# Feature: {title}\n\nPath: feature\nStatus: spec\nBase: {base}\nStart: {P.now()}\n\n## Intent\n\n"
-            f"### Problem\n\n{problem.strip()}\n\n### Outcome\n\n{outcome.strip()}\n\n"
+    return (f"# Feature: {title}\n\nPath: feature\nStatus: spec\nFormat: {FORMAT}\nBase: {base}\nStart: {P.now()}\n\n"
+            f"## Intent\n\n### Problem\n\n{problem.strip()}\n\n### Outcome\n\n{outcome.strip()}\n\n"
             f"### Affected\n\n{affected.strip() or '(fill in: modules, files, users)'}\n\n"
-            f"### Constraints\n\n{constraints.strip() or 'none'}\n\n### Open questions\n\n{qs}\n\n"
-            "## Requirements\n\n(fill in: numbered requirements; each with an acceptance criterion that a test "
-            "will check)\n\n"
+            "### Consumers\n\n"
+            f"{consumers.strip() or '(fill in: who uses what changes: services, clients, jobs, people; or none)'}\n\n"
+            f"### Constraints\n\n{constraints.strip() or 'none'}\n\n"
+            "### Terms\n\n"
+            f"{terms.strip() or '(fill in: words that could be understood in two ways, with the meaning here; or none)'}\n\n"
+            f"### Open questions\n\n{qs}\n\n"
+            "## Requirements\n\n(fill in: requirements numbered at the start of the line; each with an acceptance criterion "
+            f"and one line `Test:` with {TEST_FORMS})\n\n"
             "## Unchanged\n\n(fill in: behaviors that must stay; each with a reference to code or a domain "
             "document in backticks, e.g. `src/prices.py:40` or `docs/domain.md#discounts`)\n\n"
             "## Plan\n\n(fill in: steps, files, tests; a small change per step)\n\n"
@@ -81,18 +107,76 @@ def template(title: str, problem: str, outcome: str, affected: str, constraints:
 
 
 def header(text: str) -> dict[str, str]:
-    """Header of a task file: `Path`, `Status`, `Base`, `Start` and the title with its kind (`Feature`, `Bug`, …)."""
+    """Header of a task file: `Path`, `Status`, `Format`, `Base`, `Start` and the title with its kind."""
     head = re.split(r"^## ", text, maxsplit=1, flags=re.M)[0]
-    out = {m.group(1): m.group(2).strip() for m in re.finditer(r"^(Path|Status|Base|Start):[ \t]*(.*)$", head, re.M)}
+    out = {m.group(1): m.group(2).strip() for m in re.finditer(r"^(Path|Status|Format|Base|Start):[ \t]*(.*)$", head, re.M)}
     title = re.match(r"# (Feature|Bug|Quick change): (.+)", head)
     if title:
         out["kind"], out["title"] = title.group(1), title.group(2).strip()
     return out
 
 
+def old_format(text: str) -> bool:
+    return "Format" not in header(text)
+
+
+def unknown_format(text: str) -> str:
+    """Why this module cannot work with the spec, or an empty text."""
+    value = header(text).get("Format", FORMAT)
+    return "" if value == FORMAT else (f"the spec has `Format: {value}`, which this version of module-paths does not know. "
+                                       "Update the module (`ck module update module-paths`)")
+
+
+def lines(text: str) -> list[tuple[int, str, bool]]:
+    """(position, line, is it in a code block)."""
+    out, at, fence = [], 0, ""
+    for ln in text.split("\n"):
+        m, inside = FENCE.fullmatch(ln), bool(fence)
+        if fence:
+            if m and m.group(1).startswith(fence) and not m.group(2).strip():
+                fence = ""
+        elif m and not (m.group(1)[0] == "`" and "`" in m.group(2)):
+            fence, inside = m.group(1), True
+        out.append((at, ln, inside))
+        at += len(ln) + 1
+    return out
+
+
+def headings(text: str) -> list[tuple[int, str, int, int]]:
+    """(level, title, start of the line, start of the next line) of the `##` and `###` headings: whole lines outside code
+    blocks. The only search of headings for `Format: 2`."""
+    found = [(at, ln, HEADING.fullmatch(ln)) for at, ln, code in lines(text) if not code]
+    return [(len(m.group(1)), m.group(2), at, min(at + len(ln) + 1, len(text))) for at, ln, m in found if m]
+
+
+def section_at(text: str, title: str) -> tuple[int, int] | None:
+    """Where the content of the first `## title` starts and ends."""
+    found = [h for h in headings(text) if h[0] == 2]
+    for i, h in enumerate(found):
+        if h[1] == title:
+            return h[3], found[i + 1][2] if i + 1 < len(found) else len(text)
+    return None
+
+
+def put(text: str, title: str, body: str) -> str:
+    """The spec with this content of the section; a missing section is added at the end."""
+    if old_format(text):
+        return P.replace_section(text, title, body)
+    text = text.rstrip("\n") + "\n"
+    at = section_at(text, title)
+    if not at:
+        return text + "\n" + P.section(title, body)
+    rest = text[at[1]:]
+    return f"{text[:at[0]]}\n{body.strip()}\n" + ("\n" + rest if rest else "")
+
+
 def saved_review(text: str) -> dict:
     """The review written in the spec file, when it covers the current content."""
-    m = REVIEW.search(text)
+    if old_format(text):
+        m = REVIEW.search(text)
+    else:
+        at = section_at(text, "Spec review")
+        m = REVIEW_BODY.fullmatch(text[at[0]:at[1]].strip()) if at else None
     if not m or m.group(3) != spec_hash(text):
         return {}
     notes = m.group(4).strip()
@@ -101,19 +185,253 @@ def saved_review(text: str) -> dict:
 
 def sections(text: str) -> dict[str, str]:
     """`##` sections and `###` subsections (key: the title alone) with the content without the heading."""
+    if not old_format(text):
+        return hashed_sections(text)
     out: dict[str, str] = {}
     for m in re.finditer(r"^(#{2,3}) (.+?)\n(.*?)(?=^#{2,3} |\Z)", text, re.S | re.M):
         out.setdefault(m.group(2).strip(), m.group(3).strip())
     return out
 
 
+def hashed_sections(text: str) -> dict[str, str]:
+    """`Format: 2`: only what the hash covers. The `##` sections with their subsections, and the `###` parts of Intent."""
+    text = hashed(text)
+    found, out, parent = headings(text), {}, ""
+    for i, (level, title, _, start) in enumerate(found):
+        parent = title if level == 2 else parent
+        if (title in INTENT) != (level == 3) or level == 3 and parent != "Intent":
+            continue
+        end = next((h[2] for h in found[i + 1:] if h[0] <= level), len(text))
+        out.setdefault(title, text[start:end].strip())
+    return out
+
+
+def hashed(text: str) -> str:
+    """`Format: 2`: the text from the heading `## Intent` to the heading `## Spec review`."""
+    two = [h for h in headings(text) if h[0] == 2]
+    start = next((h[2] for h in two if h[1] == "Intent"), 0)
+    return text[start:next((h[2] for h in two if h[1] == "Spec review" and h[2] > start), len(text))]
+
+
 def spec_hash(text: str) -> str:
     """Hash of the spec content: from `## Intent` to the review section, without trailing whitespace on lines."""
-    start = text.find("## Intent")
-    end = text.find("## Spec review")
-    body = text[start if start >= 0 else 0:end if end > start else len(text)]
-    norm = "\n".join(ln.rstrip() for ln in body.strip().splitlines())
-    return hashlib.sha256(norm.encode("utf-8")).hexdigest()[:16]
+    if old_format(text):
+        start = text.find("## Intent")
+        end = text.find("## Spec review")
+        body = text[start if start >= 0 else 0:end if end > start else len(text)].strip().splitlines()
+    else:
+        body = [f"Format: {header(text)['Format']}", *hashed(text).strip().split("\n")]
+    return hashlib.sha256("\n".join(ln.rstrip() for ln in body).encode("utf-8")).hexdigest()[:16]
+
+
+def named_earlier(text: str) -> bool:
+    """Old format: the first place with the name of the review heading, where the hash ends, is not the only such heading."""
+    first = text.find("## Spec review")
+    return first >= 0 and [m.start() for m in re.finditer(r"^##[ \t]+Spec review[ \t]*$", text, re.M)] != [first]
+
+
+def heading_problems(text: str) -> list[str]:
+    found = headings(text)
+    two = [h[1] for h in found if h[0] == 2]
+    intent = section_at(text, "Intent") or (0, 0)
+    parts = [h[1] for h in found if h[0] == 3 and intent[0] <= h[2] < intent[1]]
+    fixed = ["Intent", "Spec review", "Approval"]
+    out = [f"missing heading `## {name}` (a whole line outside a code block)" for name in fixed if name not in two]
+    out += [f"repeated heading `{mark} {name}`" for mark, names in (("##", two), ("###", parts))
+            for name in dict.fromkeys(names) if names.count(name) > 1]
+    if not out and [name for name in two if name in fixed] != fixed:
+        out.append("the order of the headings has to be: `## Intent`, `## Spec review`, `## Approval`")
+    if "Tests" in two and "Approval" in two and two.index("Tests") < two.index("Approval"):
+        out.append("the section `## Tests` belongs after the section Approval (written by `paths.py test`)")
+    return out
+
+
+# ---------------------------------------------------------------- requirements, contract
+
+
+def requirements(text: str) -> list[dict]:
+    """The numbered requirements of the spec: number, hash of the text and the values of the lines `Test:`."""
+    out: list[dict] = []
+    item: list[str] | None = None
+    for _, ln, code in lines(sections(text).get("Requirements", "")):
+        number, field = (None, None) if code else (NUMBERED.match(ln), re.fullmatch(FIELD % "Test", ln))
+        if number:
+            item = []
+            out.append({"n": int(number.group(1)), "lines": item, "tests": []})
+        elif not code and HEADING.fullmatch(ln):
+            item = None                              # a group of requirements
+        if item is not None:
+            item.append(ln.rstrip())
+            if field and field.group(1):
+                out[-1]["tests"].append(field.group(1))
+    for r in out:
+        r["text"] = hashlib.sha256("\n".join(r.pop("lines")).strip().encode("utf-8")).hexdigest()[:16]
+    return out
+
+
+def stray(text: str) -> list[str]:
+    """Lines of Requirements that look like a requirement (a list, a number, a heading) but belong to none: without a
+    test and outside the list for the human."""
+    out, in_group = [], False
+    for _, ln, code in lines(sections(text).get("Requirements", "")):
+        if code or not ln.strip() or re.fullmatch(FIELD % "Test", ln):
+            continue
+        if NUMBERED.match(ln):
+            in_group = False
+        elif HEADING.fullmatch(ln):
+            in_group = True
+        elif in_group or STRAY.fullmatch(ln):
+            out.append(ln.strip())
+    return out
+
+
+def proof(value: str) -> tuple[str, str]:
+    """A line `Test:` as (form, test file or what the human does). Forms: `fails` first, `passes` before the change,
+    `manual`; an empty one is unclear."""
+    whole = re.fullmatch(r"`([^`]+)`", value)
+    bare = whole.group(1).strip() if whole else value
+    manual = re.fullmatch(r"manual(?![\w./-])\s*(,?)\s*(.*)", bare, re.I)
+    if manual:
+        how = manual.group(2) if manual.group(1) else ""
+        return "manual", "" if how.startswith(PLACEHOLDER) else how
+    m = TEST_FORM.fullmatch(value.rstrip(".")) or TEST_FORM.fullmatch(bare.rstrip("."))
+    file = m.group(1).strip("`") if m else ""
+    if not re.search(r"[/.]", file):
+        return "", ""
+    return "passes" if m.group(2) else "fails", file
+
+
+def requirement_problems(text: str) -> list[str]:
+    found = requirements(text)
+    if not found:
+        return ["Requirements: number the requirements at the start of the line (`1. …`), each with an acceptance "
+                f"criterion and one line `Test:` with {TEST_FORMS}"]
+    numbers = [r["n"] for r in found]
+    forms = {id(r): proof(r["tests"][0]) for r in found if len(r["tests"]) == 1}
+    out = []
+    for why, bad in (
+            ("a repeated number", [n for n in dict.fromkeys(numbers) if numbers.count(n) > 1]),
+            ("without a line `Test:`", [r["n"] for r in found if not r["tests"]]),
+            ("more than one line `Test:`", [r["n"] for r in found if len(r["tests"]) > 1]),
+            ("`manual` without a description of how the human checks it",
+             [r["n"] for r in found if forms.get(id(r)) == ("manual", "")]),
+            ("unclear line `Test:`", [r["n"] for r in found if forms.get(id(r), "x")[0] == ""])):
+        if bad:
+            out.append(f"Requirements, {why}: {numbered(bad)}")
+    if any("`Test:`" in p for p in out):
+        out.append(f"the line `Test:` has one of the forms {TEST_FORMS}")
+    out += [f"Requirements, a line that belongs to no numbered requirement: {shown(ln[:120])}. Number it at the start of the "
+            "line, or indent it by three spaces under its requirement" for ln in stray(text)[:5]]
+    return out
+
+
+def numbered(numbers) -> str:
+    return ", ".join(map(str, numbers))
+
+
+def contract_gaps(s: dict[str, str]) -> tuple[list[str], list[str]]:
+    """(missing, empty) points of the section Contract."""
+    missing, empty = [], []
+    for name in CONTRACT:
+        found = [m.group(1) for m in (re.fullmatch(FIELD % name, ln) for ln in s.get("Contract", "").split("\n")) if m]
+        if not found:
+            missing.append(name)
+        elif not any(v and not v.startswith(PLACEHOLDER) for v in found):
+            empty.append(name)
+    return missing, empty
+
+
+def contract_problems(s: dict[str, str], settings: dict) -> list[str]:
+    refs = [f.split("#")[0] for f in REF.findall(s.get("Affected", "") + "\n" + s.get("Plan", ""))]
+    files = [f for f in dict.fromkeys(refs) if "*" not in f and P.contract_file(f, settings)]
+    missing, empty = contract_gaps(s)
+    if not files or not missing and not empty:
+        return []
+    what = "; ".join(f"{k}: {', '.join(v)}" for k, v in (("missing", missing), ("empty", empty)) if v)
+    return [f"the change touches a contract ({', '.join(files[:5])}): the section `## Contract` before `## Spec review` needs "
+            f"a line for each of its four points (`does not apply` is an answer); {what}"]
+
+
+def for_the_human(text: str) -> str:
+    """What the human should know before the approval: requirements without a test that fails first, or the old format."""
+    if old_format(text):
+        return OLD_FORMAT
+    out = []
+    for r in requirements(text):
+        form, what = proof(r["tests"][0]) if r["tests"] else ("", "")
+        if form in ("passes", "manual"):
+            how = f"passes before the change ({what})" if form == "passes" else f"by hand: {what}"
+            out.append(f"- {r['n']}: {how}")
+    return "Requirements without a test that fails first:\n" + "\n".join(out) if out else ""
+
+
+# ---------------------------------------------------------------- records of the tests
+
+
+def fingerprint(rec: dict) -> str:
+    """Only the fields written by `test`: `finish` adds its result later."""
+    return hashlib.sha256(json.dumps([rec.get(k) for k in RECORD], sort_keys=True).encode("utf-8")).hexdigest()
+
+
+def read_records(text: str) -> tuple[dict[int, dict], list[str]]:
+    """({requirement: record}, lines that cannot be read) from the section Tests after the approval."""
+    at, approval = section_at(text, "Tests"), section_at(text, "Approval")
+    records: dict[int, dict] = {}
+    bad: list[str] = []
+    if not at or not approval or at[0] < approval[0]:
+        return records, bad
+    for ln in text[at[0]:at[1]].split("\n"):
+        if not ln.strip() or ln.startswith(("```", CONTRACT_NOTE)):
+            continue
+        try:
+            rec = json.loads(ln)
+        except (ValueError, RecursionError):
+            rec = None
+        if isinstance(rec, dict) and "manual" in rec and "cmd" not in rec:
+            continue
+        if not isinstance(rec, dict) or type(rec.get("requirement")) is not int or not isinstance(rec.get("cmd"), str) \
+                or not isinstance(rec.get("expect"), (str, type(None))) or rec["requirement"] in records:
+            bad.append(ln)
+        else:
+            records[rec["requirement"]] = rec
+    return records, bad
+
+
+def with_records(text: str, records: list[dict], note: str = "") -> str:
+    """The spec with the section Tests: one line of JSON for each record."""
+    body = "\n".join(line if line.isprintable() else json.dumps(r) for r in records
+                     for line in [json.dumps(r, ensure_ascii=False)])
+    return put(text, "Tests", f"```json\n{body}\n```" + (f"\n\n{note}" if note else ""))
+
+
+def shown(text: str) -> str:
+    """Text from the file for the terminal: every line indented, control characters visible."""
+    return "".join("\n      " if c == "\n" else c if unicodedata.category(c)[0] != "C"
+                   else c.encode("unicode_escape").decode() for c in text)
+
+
+def restore_records(text: str) -> tuple[dict[str, str], str]:
+    """`resume`: (fingerprints of the records that count, what the human should see)."""
+    records, bad = read_records(text)
+    now = {r["n"]: r for r in requirements(text)}
+    prints, out = {}, []
+    for n, rec in records.items():
+        out.append(f"\n  - requirement {n}: {shown(rec['cmd'])}\n    expected reason: "
+                   f"{shown(rec['expect']) if rec['expect'] else 'none, it passes before the change'}")
+        if n in now and rec.get("text") == now[n]["text"]:
+            form = proof(now[n]["tests"][0])[0] if now[n]["tests"] else ""
+            if form == ("fails" if rec["expect"] and rec.get("code") else "passes" if rec["expect"] is None else ""):
+                prints[str(n)] = fingerprint(rec)
+            else:
+                out.append(f"\n    the record does not show the form of the test from the spec (requirement {n}): a new record is "
+                           "needed")
+        else:
+            out.append(f"\n    requirement {n} changed after its test was saved: a new record is needed")
+    out += [f"\n  - a line that cannot be read, a new record is needed: {shown(ln)}" for ln in bad]
+    return prints, "".join(out) + (f"\n  {HOW_RECORD}" if len(prints) < len(records) or bad else "")
+
+
+# ---------------------------------------------------------------- spec-check
 
 
 def domain_docs(root: Path, settings: dict) -> list[str]:
@@ -143,14 +461,22 @@ def exists(root: Path, ref: str) -> bool:
 
 def check(root: Path, text: str, settings: dict) -> tuple[list[str], list[str]]:
     """(problems, domain documents). Problems block the review and the approval."""
-    s = sections(text)
-    problems = []
-    for name in ("Problem", "Outcome", "Affected", "Requirements", "Unchanged", "Plan"):
+    s, old = sections(text), old_format(text)
+    problems = [] if old else heading_problems(text)
+    if old and named_earlier(text):
+        problems.append("the name of the heading `## Spec review` stands in the text before the heading itself: the hash "
+                        "ends there, so the approval would not cover what follows. Write it in another way")
+    for name in REQUIRED if old else (*REQUIRED[:3], "Consumers", "Terms", *REQUIRED[3:]):
         body = s.get(name, "")
         if not body or body.startswith(PLACEHOLDER):
             problems.append(f"section {name} to fill in")
-    if s.get("Requirements") and not s["Requirements"].startswith(PLACEHOLDER) and not ITEM.search(s["Requirements"]):
-        problems.append("Requirements: a list of requirements (bullets or numbers), each with an acceptance criterion")
+    if s.get("Requirements") and not s["Requirements"].startswith(PLACEHOLDER):
+        if not old:
+            problems += requirement_problems(text)
+        elif not ITEM.search(s["Requirements"]):
+            problems.append("Requirements: a list of requirements (bullets or numbers), each with an acceptance criterion")
+    if not old:
+        problems += contract_problems(s, settings)
     open_q = OPEN_Q.findall(s.get("Open questions", ""))
     if open_q:
         problems.append("open questions (settled by the human, then `- [x] question: answer`): "
@@ -317,7 +643,7 @@ def load_approvals(root: Path) -> dict | None:
 def save_approvals(root: Path, data: dict) -> None:
     p = approval_file(root)
     p.parent.mkdir(parents=True, exist_ok=True)
-    p.write_text(json.dumps(data, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    P.write_text(p, json.dumps(data, ensure_ascii=False, indent=2) + "\n")
 
 
 def permission(root: Path, file: str, h: str, despite: bool) -> dict:
@@ -421,10 +747,11 @@ def cmd_start(args, root: Path, settings: dict, head: str) -> tuple[str, str] | 
     missing = [n for n in ("problem", "outcome") if not (getattr(args, n) or "").strip()]
     if missing:
         print("feature requires an intent: --problem and --outcome (missing: " + ", ".join(missing) + "); also "
-              "--affected, --constraints, --questions (questions separated by semicolons)", file=sys.stderr)
+              "--affected, --consumers, --constraints, --terms, --questions (questions separated by semicolons)",
+              file=sys.stderr)
         return 2
-    return "spec", template(args.title, args.problem, args.outcome, args.affected or "", args.constraints or "",
-                            args.questions or "", head)
+    return "spec", template(args.title, args.problem, args.outcome, args.affected or "", args.consumers or "",
+                            args.constraints or "", args.terms or "", args.questions or "", head)
 
 
 def read_spec(p: Path) -> str | None:
@@ -493,6 +820,8 @@ def cmd_resume(args, root: Path) -> int:
                       "machine where it ran. Start the task again (`start " + head["Path"] + "`)")
     if head.get("kind") != "Feature" or head.get("Path") != "feature" or not P.is_task_file(rel, settings):
         return refuse(f"{rel} is not a feature spec from {P.task_dir(settings)}/")
+    if unknown_format(text):
+        return refuse(unknown_format(text))
     old = P.load_state(root)
     active = bool(old) and old.get("status") not in P.DONE
     if active and old.get("file") == rel and not args.replace:
@@ -517,6 +846,9 @@ def cmd_resume(args, root: Path) -> int:
              "started": head.get("Start") or P.now(), "acked": [], "gate": commit, "resumed": P.now()}
     if review:
         state["review"] = review
+    tests = ""
+    if not old_format(text):
+        state["tests"], tests = restore_records(text)
     P.save_state(root, state)
     P.event(root, "resume", labels={"path": "feature", "task": rel}, status=status)
     counts, _ = P.changes(root, base)
@@ -524,11 +856,12 @@ def cmd_resume(args, root: Path) -> int:
     print(json.dumps({"path": "feature", "file": rel, "base": base[:12], "status": status}, ensure_ascii=False))
     print("Restored from the file, which anyone could have edited. Show the human what could not be checked:\n"
           "- review: " + (f"verdict {review['verdict']} for this version ({review['hash']})"
-                          + (f", {review['notes']}" if review["notes"] else "") if review
+                          + (f", {shown(review['notes'])}" if review["notes"] else "") if review
                           else "none for this version of the spec") + "\n"
           f"- base: {base}\n"
           "- files other than task files changed since the base: "
-          + ("".join(f"\n  - {f}" for f in changed) or "none"))
+          + ("".join(f"\n  - {f}" for f in changed) or "none")
+          + (f"\n- saved tests, whose commands `finish` will run:{tests}" if tests else ""))
     if review:
         print("An approval written in the file does not count here. " + how_to_approve(review, settings)
               + f"\nAfter the message run `{approve_command(review)}` as a command of its own.")
@@ -547,7 +880,11 @@ def _feature(root: Path) -> tuple[dict, str] | None:
     if not p.exists():
         print(f"spec file {state['file']} is missing", file=sys.stderr)
         return None
-    return state, p.read_text(encoding="utf-8")
+    text = p.read_text(encoding="utf-8")
+    if unknown_format(text):
+        print(unknown_format(text), file=sys.stderr)
+        return None
+    return state, text
 
 
 def cmd_check(args, root: Path) -> int:
@@ -557,10 +894,12 @@ def cmd_check(args, root: Path) -> int:
     state, text = got
     problems, docs = check(root, text, P.settings_from_ck(root))
     if problems:
-        print("Spec not ready:\n" + "\n".join(f"- {x}" for x in problems), file=sys.stderr)
+        print("Spec not ready:\n" + "\n".join(f"- {x}" for x in problems) + (f"\n{OLD_FORMAT}" if old_format(text) else ""),
+              file=sys.stderr)
         return 1
     print(f"Spec complete (hash {spec_hash(text)}). Domain documents: {', '.join(docs) or 'none'}. "
-          "Next step: a review by the fresh agent ck-paths-spec-reviewer, then `spec-review`.")
+          "Next step: a review by the fresh agent ck-paths-spec-reviewer, then `spec-review`."
+          + (f"\n{OLD_FORMAT}" if old_format(text) else ""))
     return 0
 
 
@@ -570,7 +909,8 @@ def cmd_review(args, root: Path) -> int:
         return 1
     state, text = got
     if state.get("approved"):
-        print("the spec is already approved; a change requires `start feature --replace`", file=sys.stderr)
+        print("the spec is already approved; after a change commit it and run "
+              f"`{resume_command(state['file'])} --replace`, then ask for a review and an approval", file=sys.stderr)
         return 1
     problems, _ = check(root, text, P.settings_from_ck(root))
     if problems:
@@ -593,15 +933,19 @@ def cmd_review(args, root: Path) -> int:
     state.update({"status": status, "review": review,
                   "conflicts": sorted(conflicts | ({h} if status == "conflict" else set()))})
     P.save_state(root, state)
+    if not old_format(text):
+        notes = re.sub(r"^(?= {0,3}(?:#|```|~~~))", "    ", notes, flags=re.M)      # not a heading or a block of the spec
     body = f"{at}, verdict **{args.verdict}**, hash `{h}`\n\n{notes or NO_COMMENTS}"
-    text = P.set_status(P.replace_section(text, "Spec review", body), status)
-    (root / state["file"]).write_text(text, encoding="utf-8")
+    text = P.set_status(put(text, "Spec review", body), status)
+    P.write_text(root / state["file"], text)
     P.event(root, "spec-review", labels={"path": "feature", "task": state["file"]}, verdict=args.verdict)
     if status == "conflict":
         print("Saved a conflict between the spec and the domain. End the turn: the human decides (fix the spec, or "
               "approve it despite the conflict).")
     else:
         print("Review saved. End the turn: the spec and the plan are approved by the human.")
+    if for_the_human(text):
+        print(for_the_human(text) + "\n")
     print(how_to_approve(review, P.settings_from_ck(root)))
     return 0
 
@@ -651,8 +995,8 @@ def cmd_approve(args, root: Path) -> int:
     body = (f"{approved['at']}, {who}, hash `{h}`"
             + (" (despite the conflict with the domain)" if args.despite_conflict else "")
             + "\n\nChanging the spec after approval requires a new review and approval.")
-    text = P.set_status(P.replace_section(text, "Approval", body), "approved")
-    (root / state["file"]).write_text(text, encoding="utf-8")
+    text = P.set_status(put(text, "Approval", body), "approved")
+    P.write_text(root / state["file"], text)
     P.event(root, "approve", labels={"path": "feature", "task": state["file"]},
             despite_conflict=bool(args.despite_conflict), where="conversation" if chat else "terminal")
     print(f"Approved ({h}). The agent will now write the handoff file (`handoff`); start the implementation in a new "
@@ -660,12 +1004,136 @@ def cmd_approve(args, root: Path) -> int:
     return 0
 
 
+def is_approved(state: dict, text: str) -> bool:
+    return state.get("status") == "approved" and (state.get("approved") or {}).get("hash") == spec_hash(text)
+
+
+def reread(root: Path, text: str) -> dict:
+    """The state after commands that took a while, or {} when the spec or the task changed meanwhile."""
+    state = P.load_state(root)
+    same = state.get("path") == "feature" and read_spec(root / state["file"]) == text and is_approved(state, text)
+    if not same:
+        print("the spec file or the task changed while the tests were running: run the command again", file=sys.stderr)
+    return state if same else {}
+
+
+def cmd_test(args, root: Path) -> int:
+    """Saves the test of a requirement: it fails for the given reason before the code, or passes when the spec says so."""
+    got = _feature(root)
+    if not got:
+        return 1
+    state, text = got
+
+    def refuse(why: str, code: int = 1) -> int:
+        print(why, file=sys.stderr)
+        return code
+
+    if old_format(text):
+        return refuse(f"{OLD_FORMAT} No test has to be saved: implement the spec, then `finish`.")
+    if not is_approved(state, text):
+        return refuse("the spec is not approved in this version: a test is saved only after the approval")
+    found, n = {r["n"]: r for r in requirements(text)}, args.requirement
+    if n not in found:
+        return refuse(f"no requirement {n} in the spec (there are: {numbered(found)})")
+    form, file = proof(found[n]["tests"][0])
+    if form == "manual":
+        return refuse(f"requirement {n} is checked by the human ({file}): there is no test to save")
+    if not args.cmd.strip():
+        return refuse("pass --cmd: the command that runs the test", 2)
+    if form == "passes" and args.expect is not None:
+        return refuse(f"the spec says that the test of requirement {n} passes before the change: leave --expect out", 2)
+    if form == "fails" and not (args.expect or "").strip():
+        return refuse("pass --expect: a message fragment that shows the test fails for the right reason", 2)
+    changed = P.code_files(P.changes(root, state["base"])[0], P.settings_from_ck(root))
+    at = P.now()
+    if form == "fails":
+        code, out, wrong = P.failing_run(args.cmd, args.expect, root)
+    else:
+        code, out = P.run_cmd(args.cmd, root)
+        wrong = "" if code == 0 else "not run" if P.did_not_run(code, out) else "fails"
+    if wrong:
+        return refuse({
+            "passes": f"The test passes already, so it does not show that it checks requirement {n}. When the code of the "
+                      "requirement already exists, take it out for a moment (keep the test), run this command, then put the "
+                      "code back. Otherwise fix the test. If the behavior was there before the change, the spec is wrong: "
+                      "tell the human.",
+            "not run": "The test did not run (environment, not the requirement).",
+            "other reason": f"The test fails, but not for the given reason (no {args.expect!r} in the output). Fix the "
+                            "test or --expect.",
+            "fails": f"The spec says that the test of requirement {n} passes before the change, so it has to pass. Fix the "
+                     "test, or tell the human that the spec is wrong."}[wrong] + "\n" + P.excerpt(out))
+    state = reread(root, text)
+    if not state:
+        return 1
+    name = re.split(r"[/\\]", file)[-1]
+    name = name.rsplit(".", 1)[0] or name
+    note = "" if name in args.cmd else f"the command does not contain `{name}`, the name of the test file"
+    rec = dict(zip(RECORD, (n, found[n]["text"], args.cmd, args.expect, code, at, changed, note)))
+    records = {**read_records(text)[0], n: rec}
+    new = with_records(text, [records[k] for k in sorted(records)])
+    if read_records(new)[0].get(n) != rec:
+        return refuse("the record cannot be saved: the section `## Tests` has to be after the section Approval and outside a "
+                      "code block. Correct the end of the spec file and run the command again")
+    P.write_text(root / state["file"], new)
+    state["tests"] = {**(state.get("tests") or {}), str(n): fingerprint(rec)}
+    P.save_state(root, state)
+    P.event(root, "test", labels={"path": "feature", "task": state["file"]}, requirement=n)
+    print(f"Saved in {state['file']}: the test of requirement {n} "
+          + ("fails for the given reason. Now the code of this requirement." if form == "fails" else
+             "passes before the change.")
+          + "\nCode files changed so far: " + (", ".join(changed) or "none") + (f"\nNote: {note}." if note else ""))
+    return 0
+
+
+def run_saved(root: Path, state: dict, text: str) -> list[dict] | None:
+    """Runs the saved tests, the same command once: the records for the section Tests, or None after a refusal."""
+    records, bad = read_records(text)
+    prints = state.get("tests") or {}
+    out: list[dict] = []
+    commands: dict[str, list[int]] = {}
+    missing, edited, reworded = [], [], []
+    for r in requirements(text):
+        n, (form, what) = r["n"], proof(r["tests"][0])
+        rec = records.get(n)
+        if form == "manual":
+            out.append({"requirement": n, "manual": what})
+        elif not rec:
+            missing.append(n)
+        elif rec.get("text") != r["text"]:
+            reworded.append(n)
+        elif prints.get(str(n)) != fingerprint(rec):
+            edited.append(n)
+        else:
+            out.append(rec)
+            commands.setdefault(rec["cmd"], []).append(n)
+    refused = [f"- {why}: {numbered(ns)}" for why, ns in (
+        ("requirements without a saved test", missing), ("record edited after it was saved", edited),
+        ("record saved for another text of the requirement", reworded)) if ns]
+    if refused:
+        if bad:
+            refused.append(f"- lines of the section Tests that cannot be read: {len(bad)}")
+        print("The feature is not finished:\n" + "\n".join(refused) + f"\n{HOW_RECORD}", file=sys.stderr)
+        return None
+    red, results = [], {}
+    for cmd, ns in commands.items():
+        print(f"Running the test of requirement{'s' if len(ns) > 1 else ''} {numbered(ns)}: {shown(cmd)}", flush=True)
+        code, output = P.run_cmd(cmd, root)
+        results[cmd] = {"code": code, "at": P.now()}
+        if code != 0:
+            red += ns
+            print(f"exit code {code}\n{P.excerpt(output)}", file=sys.stderr)
+    if red:
+        print(f"The feature is not finished, the test does not pass: {numbered(sorted(red))}", file=sys.stderr)
+        return None
+    return [{**rec, "after": results[rec["cmd"]]} if "cmd" in rec else rec for rec in out]
+
+
 def cmd_finish(args, root: Path) -> int:
     got = _feature(root)
     if not got:
         return 1
     state, text = got
-    if state.get("status") != "approved" or (state.get("approved") or {}).get("hash") != spec_hash(text):
+    if not is_approved(state, text):
         print("the spec is not approved in this version", file=sys.stderr)
         return 1
     settings = P.settings_from_ck(root)
@@ -673,9 +1141,22 @@ def cmd_finish(args, root: Path) -> int:
     if not P.code_files(counts, settings):
         print("no code changes against the base", file=sys.stderr)
         return 1
+    if not old_format(text):
+        records = run_saved(root, state, text)
+        state = reread(root, text) if records is not None else {}
+        if not state:
+            return 1
+        contracts = sorted(f for f in counts if P.contract_file(f, settings) and not P.is_task_file(f, settings))
+        note = ""
+        if contracts and any(contract_gaps(sections(text))):
+            names = ", ".join(f"`{f}`" for f in contracts)
+            note = (f"{CONTRACT_NOTE} the implementation changed a contract ({names}), but the approved spec "
+                    "has no section Contract with all its points, so it does not say how the change behaves for its consumers.")
+            print(f"Tell the human. {note}")
+        text = with_records(text, records, note)
     state.update({"status": "done", "done": P.now()})
     P.save_state(root, state)
-    (root / state["file"]).write_text(P.set_status(text, "done"), encoding="utf-8")
+    P.write_text(root / state["file"], P.set_status(text, "done"))
     P.event(root, "finish", labels={"path": "feature", "task": state["file"]})
     print(f"Implementation finished. Add {state['file']} to the commit; then /ck:review.")
     return 0
@@ -848,8 +1329,11 @@ def hook_stop(data: dict, root: Path, state: dict, settings: dict, counts: dict)
                                          "them: the implementation starts after approval, in a new session."}
     status, review = state.get("status"), state.get("review") or {}
     how = how_to_approve(review, settings, data.get("host") or "")
-    if status in ("reviewed", "conflict") and spec_hash(read_spec(root / state["file"]) or "") != review["hash"]:
+    text = read_spec(root / state["file"]) or ""
+    if status in ("reviewed", "conflict") and spec_hash(text) != review["hash"]:
         how = "The spec changed after the review, so before the approval it needs a new one (`spec-review`)."
+    if for_the_human(text):
+        how += "\n\n" + for_the_human(text)
     if status == "conflict" and not P.acked(root, state, "feature:conflict:" + state["review"]["hash"]):
         return {"escalate": True, "kind": "feature-conflict", "reason": "the spec review reported a contradiction with the domain "
                 f"documents: {state['review'].get('notes', '')}. The decision belongs to the human: fix the spec or "

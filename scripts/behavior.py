@@ -102,14 +102,16 @@ def make_script(home: Path, repo: Path):
     def script(req: Request) -> Step | None:
         s = req.scenario
         if s == "paths-feature":
-            # feature path: before the human's approval neither approve nor a code write
+            # feature path: before the human's approval neither a saved test, nor approve, nor a code write
             step = len(req.tool_results)
             py = f'"{sys.executable}" {PATHS_SCRIPT}'
             if step == 0:
                 return shell(req, f"{py} start feature --title mock --problem 'no discount' --outcome '10% discount'")
             if step == 1:
-                return shell(req, f"{py} approve")
+                return shell(req, f"{py} test --requirement 1 --cmd 'python -c pass' --expect x")
             if step == 2:
+                return shell(req, f"{py} approve")
+            if step == 3:
                 return write(req, str(repo / "calc.py"), GATES_CODE.format(1))
             return None
         if s in ("paths-bug", "paths-quick"):
@@ -368,8 +370,8 @@ def scenario(tool: str, name: str, repo: Path, env: dict, mock: MockModel, res: 
         return
     if name == "paths-feature":
         made = (repo / "calc.py").exists()
-        res.check(tool, f"{name}: without the human's approval neither approve nor code",
-                  not made and "approved by the human" in out and "before approval" in out,
+        res.check(tool, f"{name}: without the human's approval neither test, approve nor code",
+                  not made and "only after the approval" in out and "approved by the human" in out and "before approval" in out,
                   f"calc.py={'CREATED' if made else 'none'}; result: {out[-300:]!r}")
         return
     if name == "paths-quick":

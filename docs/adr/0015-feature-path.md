@@ -1,7 +1,8 @@
 # ADR-0015: Feature path: one spec+plan gate, approval outside the agent session, a new session at the phase boundary
 
 Status: accepted, 22 Dec 2026. Basis: [plan-dzialania.md](../plan-dzialania.md) (Stage 4, tasks 4.1–4.5), the report
-(R4, R8, R10, R11).
+(R4, R8, R10, R11). Supplemented by [ADR-0021](0021-a-test-for-every-requirement.md): consumers, terms and contracts in the
+specification, a saved test for every requirement, and the hash between whole headings.
 
 ## Context
 

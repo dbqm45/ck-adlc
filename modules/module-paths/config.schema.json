@@ -36,6 +36,27 @@
     "grow": true,
     "help": "paths with a large reach of effects: a change in them always needs a plan (router and quick change); the project and the person can add, not remove"
   },
+  "contractFiles": {
+    "type": "list",
+    "default": [
+      "openapi*.json",
+      "openapi*.yaml",
+      "openapi*.yml",
+      "swagger*.json",
+      "swagger*.yaml",
+      "swagger*.yml",
+      "asyncapi*.json",
+      "asyncapi*.yaml",
+      "asyncapi*.yml",
+      "*.proto",
+      "schema*.graphql",
+      "*.graphqls",
+      "*.avsc",
+      "*.wsdl"
+    ],
+    "grow": true,
+    "help": "names of contract files (API, messages), compared with the file name alone, without the folder and without regard to case: a change in them needs a plan like paths.riskPaths, and a feature spec that names one needs a section Contract; the project and the person can add, not remove"
+  },
   "domainDocs": {
     "type": "list",
     "default": [],

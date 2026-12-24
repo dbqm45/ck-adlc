@@ -25,6 +25,7 @@ Stage 5, recommendation R14. Everything stays in the user's repo: nothing is sen
 | path escalations | a quick change exceeded the limits (`quick-limit`) |
 | spec conflicts, waiting at the gate | `spec-review` with `conflict`; from the `ok` review to `approve` (feature) or from `repro` to `verify` (bug), median in minutes. An `approve` record says where the human gave it (`where`: `conversation` or `terminal`) |
 | resumed features | `resume` in the log (a feature restored from its spec file); not counted as a started task in `ck info --stats` |
+| saved tests of requirements | `test` in the log (`requirement`: its number); not counted in `ck info --stats` |
 | reviews and reviewer vetoes | `/ck:review` records the verdict (`scope.py review --verdict ok|important`) |
 | phase handoffs | `handoff` |
 | **main pair:** time to merge | from the start of the task to the main branch commit that brought in the task file (median, hours) |

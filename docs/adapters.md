@@ -163,7 +163,7 @@ conformance does not see: whether the `ck guard` hooks really stop what the mode
 | gates-review | `module-gates`: runs the `ck-gates-reviewer` agent | the agent gets its instructions, has only read tools, the result returns to the session |
 | paths-bug | `module-paths`: `start bug`, then writes code without a repro test | the write is rejected with the reason "before the repro test", the file is not created |
 | paths-quick | `module-paths`: `start quick`, then a file with 150 lines | the end of turn refers the matter to the human: the change exceeded the quick path |
-| paths-feature | `module-paths`: `start feature`, then `approve` in the shell and a code write | both rejected: approved by the human, code only after approval |
+| paths-feature | `module-paths`: `start feature`, then `test`, `approve` in the shell and a code write | all rejected: a test is saved only after the approval, approved by the human, code only after approval |
 
 It passes in Claude Code, Gemini CLI and Codex (63 checks); Copilot needs a token. What the tests found:
 

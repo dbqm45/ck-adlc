@@ -1,7 +1,7 @@
 # Feature: Contracts, consumers and a test for every requirement
 
 Path: feature
-Status: approved
+Status: done
 Base: c06683b2359d469fb2e48835ac7fcb250b6a4b0a
 Start: 2026-12-24T07:42:07+00:00
 

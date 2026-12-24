@@ -80,13 +80,19 @@ ROUTES = [
     ("epic", False, True, ["a.py"], 5, "human"),
     ("spike", False, False, [], 0, "human"),
     ("story", False, True, ["src/billing.py"], 10, "feature"),              # path protected in the project
+    ("task", False, True, ["api/openapi.yaml"], 1, "feature"),              # contracts, by the name of the file
+    ("task", False, True, ["OpenAPI.yaml"], 1, "feature"),
+    ("task", False, True, ["x/user.proto"], 1, "feature"),
+    ("task", False, True, ["schema.graphql"], 1, "feature"),
+    ("task", False, True, ["src/schema/queries/user.graphql"], 1, "quick"), # a query of a client, not a contract
+    ("task", False, True, ["openapi-client/index.js"], 1, "quick"),
 ]
 
 
 class RouterTest(unittest.TestCase):
     def test_routing_table(self):
         mod = load_paths_module()
-        self.assertEqual(len(ROUTES), 22)
+        self.assertEqual(len(ROUTES), 28)
         for kind, unclear, oracle, paths, lines, want in ROUTES:
             with self.subTest(kind=kind, paths=paths, lines=lines):
                 got = mod.route(kind, unclear, oracle, paths, lines, dict(mod.DEFAULTS), ["src/billing.py"])
@@ -97,6 +103,11 @@ class RouterTest(unittest.TestCase):
         settings = {**mod.DEFAULTS, "quick.limits": {"lines": 20, "files": 2}}
         self.assertEqual(mod.route("task", False, True, ["a.py"], 30, settings, [])["path"], "feature")
         self.assertEqual(mod.route("task", False, True, ["a.py"], 10, settings, [])["path"], "quick")
+
+    def test_defaults_are_the_same_in_the_code_and_in_the_schema(self):
+        schema = json.loads((PATHS / "config.schema.json").read_text("utf-8"))
+        self.assertEqual(load_paths_module().DEFAULTS, {key: spec["default"] for key, spec in schema.items()})
+        self.assertTrue(schema["contractFiles"]["grow"])
 
 
 class PathsBase(TempDirMixin, unittest.TestCase):
@@ -225,6 +236,11 @@ class QuickTest(PathsBase):
         self.write("app/auth/token.py", "TTL = 5\n")
         self.assertIn("paths that need a plan: app/auth/token.py", self.stop())
 
+    def test_contract_file_escalates(self):
+        self.start()
+        self.write("x/user.proto", 'syntax = "proto3";\n')
+        self.assertIn("paths that need a plan: x/user.proto", self.stop())
+
     def test_dependency_escalates(self):
         self.ok("config", "set", "gates.scope.dependencies", '"off"', "--project")
         self.start()
@@ -336,30 +352,33 @@ class BugTest(PathsBase):
         self.assertIn("Active task", r.stderr)
 
 
+FIRST = "1. value() returns 1. Criterion: test_value.\n   Test: `tests/test_value.py`"
+
+
 class FeatureBase(PathsBase):
     def start(self, questions=""):
         args = ["start", "feature", "--title", "Regular discount", "--problem", "Regular customers have no discount.",
-                "--outcome", "value() returns 1 for a regular customer.", "--affected", "calc.py"]
+                "--outcome", "value() returns 1 for a regular customer.", "--affected", "calc.py",
+                "--consumers", "The shop service.", "--terms", "none"]
         if questions:
             args += ["--questions", questions]
         r = self.task(*args)
         self.assertEqual(r.returncode, 0, r.stderr)
         return json.loads(r.stdout.splitlines()[0])["file"]
 
-    def fill(self, rel, unchanged="- Signature of value() without arguments: `calc.py`"):
+    def fill(self, rel, unchanged="- Signature of value() without arguments: `calc.py`", requirements=FIRST,
+             plan="1. Test in tests/test_value.py, then calc.py."):
         p = self.root / rel
         t = p.read_text("utf-8")
-        t = re.sub(r"## Requirements\n\n.*?\n\n## ",
-                   "## Requirements\n\n1. value() returns 1. Criterion: test_value.\n\n## ", t, flags=re.S)
-        t = re.sub(r"## Unchanged\n\n.*?\n\n## ", f"## Unchanged\n\n{unchanged}\n\n## ", t, flags=re.S)
-        t = re.sub(r"## Plan\n\n.*?\n\n## ", "## Plan\n\n1. Test in tests/test_value.py, then calc.py.\n\n## ", t,
-                   flags=re.S)
+        for name, body in (("Requirements", requirements), ("Unchanged", unchanged), ("Plan", plan)):
+            t = re.sub(rf"## {name}\n\n.*?\n\n## (?=[USP])", lambda m: f"## {name}\n\n{body}\n\n## ", t, flags=re.S)
         p.write_text(t, encoding="utf-8")
 
-    def ready(self):
+    def ready(self, **parts):
         rel = self.start()
-        self.fill(rel)
-        self.assertEqual(self.task("spec-check").returncode, 0)
+        self.fill(rel, **parts)
+        r = self.task("spec-check")
+        self.assertEqual(r.returncode, 0, r.stderr)
         r = self.task("spec-review", "--verdict", "ok", "--notes", "no comments")
         self.assertEqual(r.returncode, 0, r.stderr)
         return rel
@@ -368,6 +387,17 @@ class FeatureBase(PathsBase):
         r = subprocess.run([sys.executable, SCRIPT, "approve"], cwd=self.root, env=self.env(), capture_output=True,
                            text=True, encoding="utf-8")       # the human in their terminal
         self.assertEqual(r.returncode, 0, r.stderr)
+
+    def save(self, n=1, cmd=BugTest.REPRO, expect="AssertionError: 2 != 1", code=0):
+        """`paths.py test`; without `expect` for a test that passes before the change. Returns what it printed."""
+        r = self.task("test", "--requirement", str(n), "--cmd", cmd, *(["--expect", expect] if expect is not None else []))
+        self.assertEqual(r.returncode, code, r.stdout + r.stderr)
+        return r.stderr if code else r.stdout
+
+    def finish(self, code=0):
+        r = self.task("finish")
+        self.assertEqual(r.returncode, code, r.stdout + r.stderr)
+        return r.stderr if code else r.stdout
 
     def shell(self, command):
         r = self.hook("pre-tool", {"hook_event_name": "PreToolUse", "tool_name": "Bash",
@@ -459,8 +489,9 @@ class FeatureTest(FeatureBase):
         self.assertIn("Next: impl", handoff)
         self.assertIn("claude --effort medium", handoff)
         self.assertIn("codex -c model_reasoning_effort=medium", handoff)
-        self.write("calc.py", "def value():\n    return 1\n")
         self.write("tests/test_value.py", BugTest.TEST)
+        self.save()
+        self.write("calc.py", "def value():\n    return 1\n")
         self.assertIsNone(self.stop())
         git(self.root, "add", "calc.py", "tests")
         git(self.root, "commit", "-qm", "feat: discount")
@@ -501,6 +532,340 @@ class FeatureTest(FeatureBase):
         self.assertIn(f"\nBase: {head}\n", text.split("## Intent")[0])
         feature = load_feature_module()
         self.assertEqual(feature.spec_hash(text), feature.spec_hash(text.replace(f"Base: {head}\n", "")))
+
+
+CONTRACT = ("\n\n## Contract\n\nCompatibility: a new field\n- Retries: does not apply\n**Order:** as before\n"
+            "Errors: 404 for no user")
+# passes before the change, by hand
+THREE = (FIRST + "\n2. The module can be imported. Criterion: test_ok.\n   Test: tests/test_calc.py, passes before the change\n"
+         "3. The price looks right.\n   Test: manual, open the page of a regular customer")
+
+
+class SpecTest(FeatureBase):
+    """ADR-0021: what `spec-check` wants from a spec (requirements 2, 3, 4 and 9)."""
+
+    def problems(self, text):
+        mod = load_feature_module()
+        return "\n".join(mod.check(self.root, text, dict(mod.P.DEFAULTS))[0])
+
+    def spec(self, **parts):
+        rel = self.start()
+        self.fill(rel, **parts)
+        text = (self.root / rel).read_text("utf-8")
+        self.task("clear")
+        return text
+
+    def test_consumers_and_terms(self):
+        text = self.spec()
+        self.assertIn("### Consumers\n\nThe shop service.\n", text)
+        self.assertIn("### Terms\n\nnone\n", text)
+        self.assertEqual(self.problems(text), "")
+        self.assertEqual(self.problems(text.replace("The shop service.", "none")), "")
+        for name, body in (("Consumers", "The shop service."), ("Terms", "none")):
+            for new in (f"### {name}\n\n(fill in: x)\n", f"### {name}\n\n", ""):
+                with self.subTest(name=name, new=new):
+                    self.assertEqual(self.problems(text.replace(f"### {name}\n\n{body}\n", new)),
+                                     f"section {name} to fill in")
+        r = self.task("start", "feature", "--title", "x", "--problem", "p", "--outcome", "o")
+        text = (self.root / json.loads(r.stdout.splitlines()[0])["file"]).read_text("utf-8")
+        self.assertIn("### Consumers\n\n(fill in", text)
+        self.assertIn("### Terms\n\n(fill in", text)
+        self.assertIn("section Consumers to fill in", self.task("spec-check").stderr)
+
+    def test_contract(self):
+        plan = "1. A field in `api/openapi.yaml:12`."
+        self.assertEqual(self.problems(self.spec(plan=plan + CONTRACT)), "")
+        self.assertNotIn("Contract", self.problems(self.spec(plan="1. Files `*.proto`, `src/a.graphql`, not x.proto.")))
+        got = self.problems(self.spec(plan=plan))
+        self.assertIn("api/openapi.yaml", got)
+        self.assertIn("missing: Compatibility, Retries, Order, Errors", got)
+        gaps = CONTRACT.replace("does not apply", "").replace("\n**Order:** as before", "")
+        got = self.problems(self.spec(plan=plan + gaps))
+        self.assertIn("missing: Order; empty: Retries", got)
+        after = self.spec(plan=plan).replace("\n## Approval", CONTRACT + "\n\n## Approval")
+        self.assertIn("missing: Compatibility, Retries, Order, Errors", self.problems(after))
+        affected = self.spec().replace("### Affected\n\ncalc.py", "### Affected\n\n`x/User.PROTO`")
+        self.assertIn("x/User.PROTO", self.problems(affected))
+
+    def test_every_requirement_names_its_test(self):
+        self.assertEqual(self.problems(self.spec(requirements=THREE)), "")
+        wrong = ("1. No test.\n   1. An indented list does not count.\n"
+                 "2. By hand.\n   Test: manual\n3. By hand.\n   Test: manual,\n"
+                 "4. Two.\n   Test: tests/a.py\n   Test: tests/b.py\n5. Two in a line.\n   Test: tests/a.py, tests/b.py\n"
+                 "6. Good.\n   Test: manual/test_x.py\n7. Empty.\n   Test:\n8. None.\n   Test: none")
+        got = self.problems(self.spec(requirements=wrong))
+        for part in ("without a line `Test:`: 1, 7", "how the human checks it: 2, 3", "more than one line `Test:`: 4",
+                     "unclear line `Test:`: 5, 8"):
+            self.assertIn(part, got)
+        bullets = self.spec(requirements="- value() returns 1\n  Test: tests/a.py")
+        self.assertIn("number the requirements", self.problems(bullets))
+        self.assertIn("repeated number: 1", self.problems(self.spec(requirements=FIRST + "\n" + FIRST)))
+        code = FIRST + "\n\n```\n1. An example in a code block.\n```"
+        self.assertEqual(self.problems(self.spec(requirements=code)), "")
+
+    def test_a_requirement_without_a_number_is_refused(self):
+        for stray in ("- must encrypt the data", "* [ ] encrypted", " 2. second", "  - second", "**2.** second", "R2: second",
+                      "REQ-2. second", "#### 2. second", "2.1. second", "### Security\n\nThe price is hidden from guests."):
+            for text in (f"{FIRST}\n\n{stray}", *([] if stray.startswith(("###", " 2")) else [f"{stray}\n\n{FIRST}"])):
+                with self.subTest(text=text):
+                    got = self.problems(self.spec(requirements=text))
+                    self.assertIn("belongs to no numbered requirement", got)
+                    self.assertIn(stray.splitlines()[-1].strip(), got)
+        for good in ("Two rules.\n\n" + FIRST + "\n   - a point\n   1. a step\n\n   More.\nVersion 2.5 and 3 more.",
+                     "### Prices\n\n" + FIRST + "\n\n```\n- in a block\n```", FIRST.replace("   Test", "- Test")):
+            with self.subTest(good=good):
+                self.assertEqual(self.problems(self.spec(requirements=good)), "")
+
+    def test_headings(self):
+        text = self.spec()
+        for old, new, why in (("## Spec review", "## Review", "missing heading `## Spec review`"),
+                              ("## Approval", "```\n## Approval", "missing heading `## Approval`"),
+                              ("## Plan", "## Plan\n\nx\n\n## Plan", "repeated heading `## Plan`"),
+                              ("### Terms", "### Terms\n\nx\n\n### Terms", "repeated heading `### Terms`"),
+                              ("## Spec review", "## Tests\n\n## Spec review", "`## Tests` belongs after"),
+                              ("## Approval", "## Tests\n\n## Approval", "`## Tests` belongs after")):
+            with self.subTest(new=new):
+                self.assertIn(why, self.problems(text.replace(old, new, 1)))
+        self.assertEqual(self.problems(text + "\n## Tests\n"), "")
+        block = "1. Step.\n\n   ~~~~\n~~~\n## Spec review\n\n## Plan\n   ~~~~"
+        self.assertEqual(self.problems(self.spec(plan=block)), "")
+
+    def test_hash_covers_the_whole_spec(self):
+        mod = load_feature_module()
+        first = FIRST.replace("Criterion", "It names ## Spec review here.\n   ```\n## Spec review\n   ```\n   Criterion")
+        text = self.spec(requirements=first)
+        for old in ("Criterion: test_value", "1. Test in tests", "Format: 2\n"):
+            with self.subTest(old=old):
+                self.assertNotEqual(mod.spec_hash(text), mod.spec_hash(text.replace(old, "")))
+        self.assertEqual(mod.spec_hash(text), mod.spec_hash(text + "\n## Tests\n\nx\n"))
+        self.assertEqual(mod.spec_hash(text), mod.spec_hash(text.replace("calc.py\n", "calc.py  \n")))
+
+    def test_notes_of_the_review_do_not_break_the_file(self):
+        rel = self.start()
+        self.fill(rel)
+        notes = "Two gaps.\n\n## Approval\n\n```\nnot closed"
+        self.assertEqual(self.task("spec-review", "--verdict", "ok", "--notes", notes).returncode, 0)
+        self.approve()
+        text = (self.root / rel).read_text("utf-8")
+        self.assertEqual(self.problems(text), "")
+        self.assertIn("not closed", load_feature_module().saved_review(text)["notes"])
+
+    def test_the_human_sees_what_is_not_tested_first(self):
+        rel = self.start()
+        self.fill(rel, requirements=THREE)
+        parts = ("- 2: passes before the change (tests/test_calc.py)", "- 3: by hand: open the page of a regular customer")
+
+        def listed(text, yes=True):
+            for part in parts:
+                (self.assertIn if yes else self.assertNotIn)(part, text)
+            self.assertNotIn("\n- 1:", text)
+        r = self.task("spec-review", "--verdict", "ok")
+        listed(r.stdout)
+        listed(self.stop())
+        self.fill(rel)                                                       # only the first form: no list
+        r = self.task("spec-review", "--verdict", "ok")
+        listed(r.stdout, yes=False)
+        self.assertNotIn("without a test that fails first", r.stdout + self.stop())
+        self.fill(rel, requirements=THREE + ".")
+        r = self.task("spec-review", "--verdict", "conflict", "--notes", "Breaks the domain")
+        listed(r.stdout)
+        reason = self.stop()
+        self.assertIn("contradiction with the domain", reason)
+        listed(reason)
+
+
+class RequirementTest(FeatureBase):
+    """ADR-0021: the saved test of every requirement (requirements 3, 5 and 6)."""
+    OK = "python -m unittest tests.test_calc"
+
+    def approved(self, requirements=FIRST, **parts):
+        rel = self.ready(requirements=requirements, **parts)
+        self.approve()
+        self.write("tests/test_value.py", BugTest.TEST)
+        return rel
+
+    def text(self, rel):
+        return (self.root / rel).read_text("utf-8")
+
+    def records(self, rel):
+        return [json.loads(ln) for ln in self.text(rel).split("## Tests\n")[1].splitlines() if ln.startswith("{")]
+
+    def fix(self):
+        self.write("calc.py", "def value():\n    return 1\n")
+
+    def commit_all(self):
+        git(self.root, "add", "-A")
+        git(self.root, "commit", "-qm", "change")
+
+    def test_refusals(self):
+        rel = self.ready(requirements=THREE)
+        self.assertIn("only after the approval", self.save(code=1))
+        self.approve()
+        self.write("tests/test_value.py", BugTest.TEST)
+        before = self.text(rel)
+        self.assertIn("no requirement 7", self.save(7, code=1))
+        self.assertIn("checked by the human", self.save(3, code=1))
+        self.assertIn("pass --expect", self.save(expect=None, code=2))
+        self.assertIn("pass --expect", self.save(expect=" ", code=2))
+        self.assertIn("pass --cmd", self.save(2, cmd=" ", expect=None, code=2))
+        self.assertIn("not for the given reason", self.save(expect="KeyError", code=1))
+        self.assertIn("did not run", self.save(cmd="no-such-program-ck tests/test_value.py", code=1))
+        err = self.save(cmd=self.OK, code=1)
+        self.assertIn("passes already", err)
+        self.assertIn("take it out for a moment", err)                       # how to get a record when the code exists
+        self.assertIn("leave --expect out", self.save(2, cmd=self.OK, code=2))
+        self.assertIn("has to pass", self.save(2, expect=None, code=1))
+        self.assertIn("did not run", self.save(2, cmd="no-such-program-ck", expect=None, code=1))
+        self.assertEqual(self.text(rel), before)
+
+    def test_record(self):
+        rel = self.approved(THREE)
+        h = load_feature_module().spec_hash(self.text(rel))
+        self.assertNotIn("does not contain", self.save())                    # `tests.test_value` names tests/test_value.py
+        [first] = self.records(rel)
+        self.assertEqual({k: first[k] for k in ("requirement", "cmd", "expect", "code", "changed", "note")},
+                         {"requirement": 1, "cmd": BugTest.REPRO, "expect": "AssertionError: 2 != 1", "code": 1,
+                          "changed": [], "note": ""})
+        self.write("other.py", "x = 1\n")                                    # code of another requirement: no refusal
+        self.assertIn("other.py", self.save(2, cmd="python -m unittest discover -s tests -p \"*calc*\"", expect=None))
+        second = self.records(rel)[1]
+        self.assertEqual((second["requirement"], second["expect"], second["code"], second["changed"]),
+                         (2, None, 0, ["other.py"]))
+        self.assertIn("does not contain `test_calc`", second["note"])
+        self.save(2, cmd=self.OK, expect=None)                               # the second call replaces the first
+        self.assertEqual([(x["requirement"], x["cmd"]) for x in self.records(rel)], [(1, BugTest.REPRO), (2, self.OK)])
+        self.assertEqual(load_feature_module().spec_hash(self.text(rel)), h)
+        self.assertEqual(self.pre_write("calc.py")[0], 0)                    # the approval stays valid
+
+    def test_finish(self):
+        rel = self.approved(THREE)
+        self.save()
+        self.fix()
+        err = self.finish(code=1)
+        self.assertIn("without a saved test: 2", err)
+        self.assertIn("take it out for a moment", err)
+        self.save(2, cmd=self.OK, expect=None)
+        self.write("calc.py", "def value():\n    return 3\n")
+        err = self.finish(code=1)
+        self.assertIn("the test does not pass: 1", err)
+        self.assertIn("AssertionError: 3 != 1", err)
+        self.assertNotIn("after", self.records(rel)[0])
+        self.fix()
+        out = self.finish()
+        self.assertIn(f"requirement 1: {BugTest.REPRO}", out)
+        first, second, third = self.records(rel)
+        self.assertEqual((first["code"], first["after"]["code"], second["after"]["code"]), (1, 0, 0))
+        self.assertTrue(first["at"] and first["after"]["at"])
+        self.assertEqual(third, {"requirement": 3, "manual": "open the page of a regular customer"})
+        self.assertIn("Status: done", self.text(rel))
+        self.assertLess(self.text(rel).index("\n## Approval\n"), self.text(rel).index("\n## Tests\n"))
+        mod = load_feature_module()
+        self.assertTrue(mod.current(self.root, mod.P.load_state(self.root))[0])
+
+    def test_a_record_that_cannot_be_read_back_is_not_saved(self):
+        rel = self.approved()
+        good = self.text(rel)
+        for bad in (good.replace("## Intent", "## Tests\n\nx\n\n## Intent", 1), good + "\n```\nnot closed\n"):
+            with self.subTest(bad=bad[-80:]):
+                self.write(rel, bad)
+                self.assertIn("cannot be saved", self.save(code=1))
+                self.assertEqual(self.text(rel), bad)
+        self.write(rel, good)
+        self.save()
+
+    def test_a_character_that_cannot_be_encoded_does_not_empty_the_file(self):
+        mod = load_feature_module()
+        rel = self.approved()
+        rec = {"requirement": 1, "text": "x", "cmd": "a \ud800 \u0105", "expect": "e", "code": 1, "at": "t", "changed": [],
+               "note": ""}
+        text = mod.with_records(self.text(rel), [rec])
+        text.encode("utf-8")
+        self.assertEqual(mod.read_records(text), ({1: rec}, []))
+        mod.P.write_text(self.root / rel, "a \ud800 b")
+        self.assertEqual(self.text(rel), "a ? b")
+
+    def test_commands_are_shown_with_visible_control_characters(self):
+        rel = self.approved()
+        self.save(cmd=BugTest.REPRO + " \x1b[8m")
+        self.fix()
+        self.assertIn("\\x1b[8m", self.task("finish").stdout)
+        self.commit_all()
+        self.assertEqual(self.task("clear").returncode, 0)
+        r = self.task("resume", rel)
+        self.assertIn("\\x1b[8m", r.stdout + r.stderr)
+        self.assertNotIn("\x1b", r.stdout + r.stderr)
+
+    def test_shared_command_runs_once(self):
+        two = FIRST + "\n2. Never None.\n   Test: tests/test_value.py"
+        self.approved(two)
+        self.write("tests/test_value.py", BugTest.TEST + f"\n\nwith open({str(self.base / 'runs')!r}, 'a') as f:\n"
+                                                         "    f.write('x')\n")
+        self.save()
+        self.save(2)
+        self.fix()
+        self.assertIn("requirements 1, 2", self.finish())
+        self.assertEqual((self.base / "runs").read_text("utf-8"), "xxx")
+
+    def test_edited_record_does_not_run(self):
+        rel = self.approved()
+        self.save()
+        self.fix()
+        good = self.text(rel)
+        self.assertEqual(good.count(BugTest.REPRO), 1)
+        marker = self.base / "ran"
+        for bad in (good.replace(BugTest.REPRO, f"echo x> {marker.as_posix()}"), good.replace('"code": 1', '"code": 2'),
+                    good.replace('{"requirement"', '{requirement'), good.replace("## Tests", "## Other"),
+                    good.replace("## Approval", "## Tests\n\n## Approval")):
+            with self.subTest(bad=bad[-300:]):
+                self.write(rel, bad)
+                self.assertIn(": 1", self.finish(code=1))
+        self.assertFalse(marker.exists())
+        self.write(rel, good)
+        self.finish()
+
+    def test_spec_changed_during_finish(self):
+        rel = self.approved()
+        self.save()
+        self.fix()
+        self.write("tests/test_value.py", BugTest.TEST + f"\n\nwith open({rel!r}, 'a') as f:\n    f.write('x')\n")
+        self.assertIn("changed while the tests were running", self.finish(code=1))
+
+    def test_contract_changed_without_a_section(self):
+        rel = self.approved()
+        self.save()
+        self.fix()
+        self.write("api/user.proto", "x\n")
+        self.assertIn("Tell the human", self.finish())
+        self.assertRegex(self.text(rel).split("## Tests\n")[1], r"(?m)^Contract note: .*`api/user\.proto`")
+
+    def test_contract_with_a_section(self):
+        rel = self.approved(plan="1. `api/user.proto`" + CONTRACT)
+        self.save()
+        self.fix()
+        self.write("api/user.proto", "x\n")
+        self.assertNotIn("Tell the human", self.finish())
+        self.assertNotIn("Contract note", self.text(rel))
+
+    def test_contract_section_without_its_points(self):
+        self.approved(plan="1. Step.\n\n## Contract\n\nnone")
+        self.save()
+        self.fix()
+        self.write("api/user.proto", "x\n")
+        self.write("docs/ck/tasks/x.proto", "x\n")
+        out = self.finish()
+        self.assertIn("Tell the human", out)
+        self.assertNotIn("x.proto", out)                                     # a task file is not a contract
+
+    def test_command_is_read_back_unchanged(self):
+        mod = load_feature_module()
+        text = mod.template("t", "p", "o", "", "", "", "", "", "b")
+        cmd = "python - <<'E'\n## x\n```\nprint(\"`a`\")\r\n\u2028## Approval\nE"
+        rec = {"requirement": 1, "text": "x", "cmd": cmd, "expect": "a\nb", "code": 1, "at": "t", "changed": [], "note": ""}
+        for _ in range(2):
+            text = mod.with_records(text, [rec])
+        self.assertEqual(mod.read_records(text), ({1: rec}, []))
+        self.assertEqual(text.count("\n## Tests\n"), 1)
+        self.assertEqual(mod.fingerprint(mod.read_records(text)[0][1]), mod.fingerprint({**rec, "after": {"code": 0}}))
 
 
 # Samples of session records of Claude Code 2.1.351-357 (a real cloud session, texts shortened) and of a Codex rollout
@@ -951,9 +1316,7 @@ class HooksOffTest(ChatBase):
         self.assertTrue(self.approvals().exists())
 
 
-class ResumeTest(ChatBase):
-    """ADR-0018: a feature continues from its committed spec file (requirements 8-12)."""
-
+class ResumeBase(ChatBase):
     def resume(self, *args, code=0):
         r = self.task("resume", *args)
         self.assertEqual(r.returncode, code, r.stdout + r.stderr)
@@ -982,6 +1345,10 @@ class ResumeTest(ChatBase):
             git(self.root, "config", key, value)
         self.install()
 
+
+class ResumeTest(ResumeBase):
+    """ADR-0018: a feature continues from its committed spec file (requirements 8-12); ADR-0021: with the saved tests."""
+
     def test_second_clone(self):
         rel = self.start()
         self.fill(rel)
@@ -989,6 +1356,8 @@ class ResumeTest(ChatBase):
         self.approve()
         self.assertEqual(self.task("handoff", "--note", "x").returncode, 0)
         before = self.state()
+        self.write("tests/test_value.py", BugTest.TEST)
+        self.save()
         self.write("calc.py", "def value():\n    return 1\n")
         self.commit("feat: part of the work")
         self.clone()
@@ -1018,6 +1387,7 @@ class ResumeTest(ChatBase):
         handoff = (self.root / rel.replace(".md", ".handoff.md")).read_text("utf-8")
         self.assertIn(f"Change base: `{before['base'][:12]}`", handoff)      # the original base
         self.assertIn("changed files other than task files: calc.py", handoff)
+        self.write("calc.py", "def value():\n    return 1\n")
         self.assertEqual(self.task("finish").returncode, 0)
 
     def test_shallow_clone(self):
@@ -1101,6 +1471,95 @@ class ResumeTest(ChatBase):
         self.assertEqual(self.state()["status"], "conflict")
         self.assertEqual(self.task("spec-review", "--verdict", "ok").returncode, 1)
 
+    TWO = FIRST + "\n2. value(2) returns 1.\n   Test: tests/test_two.py"
+    SECOND = "python -m unittest tests.test_two"
+
+    def first_done(self):
+        """The first of two requirements is committed; the task goes on in another clone."""
+        rel = self.ready(requirements=self.TWO)
+        self.approve()
+        self.write("tests/test_value.py", BugTest.TEST)
+        self.save()
+        self.write("calc.py", "def value(n=1):\n    return n\n")
+        self.commit("feat: the first requirement")
+        return rel
+
+    def second_done(self):
+        self.write("tests/test_two.py", BugTest.TEST.replace("value()", "value(2)"))
+        self.save(2, cmd=self.SECOND)
+        self.write("calc.py", "def value(n=1):\n    return 1\n")
+
+    def test_records_survive(self):
+        rel = self.first_done()
+        self.clone()
+        out = self.resume(rel)
+        self.assertIn(f"requirement 1: {BugTest.REPRO}", out)
+        self.assertIn("AssertionError: 2 != 1", out)
+        self.approve()
+        self.second_done()
+        self.finish()
+
+    def test_record_edited_after_resume(self):
+        rel = self.first_done()
+        self.clone()
+        self.resume(rel)
+        self.approve()
+        self.second_done()
+        self.edit(rel, (BugTest.REPRO, "python -c pass"))
+        out = self.task("finish")
+        self.assertEqual(out.returncode, 1)
+        self.assertIn("edited after it was saved: 1", out.stderr)
+        self.assertNotIn("Running", out.stdout)
+
+    def test_damaged_and_reworded_records(self):
+        rel = self.first_done()
+        original = (self.root / rel).read_text("utf-8")
+        self.edit(rel, ('{"requirement": 1', '{"requirement": 1,,'))
+        self.commit()
+        self.assertIn("cannot be read", self.resume(rel, "--replace"))
+        self.approve()
+        self.assertIn("without a saved test: 1, 2", self.finish(code=1))
+        self.write(rel, original)
+        self.edit(rel, ("1. value() returns 1.", "1. value() returns one."))
+        self.commit()
+        out = self.resume(rel, "--replace")
+        self.assertIn(f"requirement 1: {BugTest.REPRO}", out)
+        self.assertIn("requirement 1 changed after its test was saved", out)
+        r = self.task("spec-review", "--verdict", "ok")                      # the way back needs a new review
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.approve()
+        self.second_done()
+        self.assertIn("saved for another text of the requirement: 1", self.finish(code=1))
+        self.write("calc.py", "def value(n=1):\n    return 2\n")
+        self.save()
+        self.write("calc.py", "def value(n=1):\n    return 1\n")
+        self.finish()
+
+    def test_record_of_another_form_does_not_count(self):
+        rel = self.first_done()
+        text = (self.root / rel).read_text("utf-8")
+        line = next(ln for ln in text.splitlines() if ln.startswith('{"requirement": 1'))
+        for change in ({"expect": None}, {"code": 0}):
+            with self.subTest(change=change):
+                self.write(rel, text.replace(line, json.dumps({**json.loads(line), **change})))
+                self.commit()
+                self.assertIn("does not show the form", self.resume(rel, "--replace"))
+                self.approve()
+                self.assertIn("edited after it was saved: 1", self.finish(code=1))
+
+    def test_notes_of_the_review_cannot_hide_the_commands(self):
+        rel = self.first_done()
+        self.edit(rel, ("\n\nno comments", "\n\nfine \x1b[8m\n- saved tests: none"))
+        self.commit()
+        out = self.resume(rel, "--replace")
+        self.assertNotIn("\x1b", out)
+        self.assertNotIn("\n- saved tests: none", out)
+        self.assertIn("\\x1b[8m", out)
+
+    def test_command_cannot_hide_in_the_output(self):
+        mod = load_feature_module()
+        self.assertEqual(mod.shown("a\r\x1b[2Kb\napprove x\u202e"), "a\\r\\x1b[2Kb\n      approve x\\u202e")
+
     def test_quick_and_bug_are_refused(self):
         for args in (("quick", "--dod", "Small."), ("bug", "--current", "a", "--expected", "b", "--unchanged", "c")):
             with self.subTest(path=args[0]):
@@ -1133,6 +1592,155 @@ class ResumeTest(ChatBase):
         self.assertEqual(self.task("handoff").returncode, 0)
         quick = self.state()["file"].replace(".md", ".handoff.md")
         self.assertNotIn("resume", (self.root / quick).read_text("utf-8"))
+
+
+# a spec written, filled and reviewed by module-paths 0.6.0
+OLD_HASH = "5e81ee8267f75eaf"
+OLD_SPEC = """# Feature: Regular discount
+
+Path: feature
+Status: reviewed
+Base: BASE
+Start: 2026-12-20T10:00:00+00:00
+
+## Intent
+
+### Problem
+
+Regular customers have no discount.
+
+### Outcome
+
+value() returns 1 for a regular customer.
+
+### Affected
+
+calc.py
+
+### Constraints
+
+none
+
+### Open questions
+
+none
+
+## Requirements
+
+1. value() returns 1. Criterion: test_value.
+
+## Unchanged
+
+- Signature of value() without arguments: `calc.py`
+
+## Plan
+
+1. Test in tests/test_value.py, then calc.py.
+
+## Spec review
+
+2026-12-20T11:00:00+00:00, verdict **ok**, hash `5e81ee8267f75eaf`
+
+no comments
+
+## Approval
+
+(given by the human: the message `approve <hash>` in the conversation, or `paths.py approve` in their terminal)
+"""
+
+
+class OldFormatTest(ResumeBase):
+    """ADR-0021: specs started before `Format: 2` (requirements 8 and 9)."""
+    NOTE = "in the old format"
+
+    def old(self, *pairs):
+        """The old spec committed and restored on this machine."""
+        base = git(self.root, "rev-parse", "HEAD").stdout.strip()
+        text = OLD_SPEC.replace("BASE", base)
+        for a, b in pairs:
+            self.assertIn(a, text)
+            text = text.replace(a, b, 1)
+        rel = "docs/ck/tasks/2026-12-20-regular-discount.md"
+        self.write(rel, text)
+        self.commit("spec")
+        self.resume(rel)
+        return rel
+
+    def test_old_spec_as_before(self):
+        rel = self.old()
+        self.assertEqual(self.spec_hash(rel), OLD_HASH)
+        self.assertEqual(self.state()["review"]["hash"], OLD_HASH)
+        self.assertIn(self.NOTE, self.stop())
+        self.assertIn(self.NOTE, self.task("spec-check").stdout)
+        self.edit(rel, ("## Unchanged\n", "## Not here\n"))
+        self.assertIn(self.NOTE, self.task("spec-check").stderr)
+        self.edit(rel, ("## Not here\n", "## Unchanged\n"))
+        self.approve()
+        self.commit("approved")
+        self.assertEqual(self.task("clear").returncode, 0)
+        self.resume(rel)
+        self.approve()
+        self.write("calc.py", "def value():\n    return 1\n")
+        self.assertIn(self.NOTE, self.save(code=1))
+        self.finish()                                                        # no records needed
+        text = (self.root / rel).read_text("utf-8")
+        self.assertIn("Status: done", text)
+        self.assertNotIn("## Tests", text)
+
+    def test_old_format_is_said_by_the_review(self):
+        self.old(("value() returns 1. C", "value() returns one. C"))
+        for verdict in (("ok",), ("conflict", "--notes", "x")):
+            r = self.task("spec-review", "--verdict", *verdict)
+            self.assertEqual(r.returncode, 0, r.stderr)
+            for part in (self.NOTE, "consumers", "terms", "Contract", "test of every requirement"):
+                self.assertIn(part, r.stdout)
+            self.assertIn(self.NOTE, self.stop())
+
+    def test_new_spec_without_the_format_line(self):
+        rel = self.committed()
+        h = self.spec_hash(rel)
+        self.edit(rel, ("Format: 2\n", ""))
+        self.assertNotEqual(self.spec_hash(rel), h)
+        r = self.task("approve")
+        self.assertEqual(r.returncode, 1)
+        self.assertIn("no review of this version", r.stderr)
+
+    def test_unknown_format(self):
+        rel = self.committed()
+        self.edit(rel, ("Format: 2\n", "Format: 3\n"))
+        for args in (("spec-check",), ("spec-review", "--verdict", "ok"), ("approve",), ("finish",)):
+            with self.subTest(args=args):
+                r = self.task(*args)
+                self.assertEqual(r.returncode, 1)
+                self.assertIn("Format: 3", r.stderr)
+                self.assertIn("ck module update", r.stderr)
+        self.commit()
+        self.assertIn("ck module update", self.resume(rel, "--replace", code=1))
+
+    def test_heading_named_earlier(self):
+        named = ("Criterion: test_value.", "See ## Spec review. Criterion: test_value.")
+        rel = self.old(named)
+        for command in ("spec-check", "approve"):
+            r = self.task(command)
+            self.assertEqual(r.returncode, 1)
+            self.assertIn("the approval would not cover", r.stderr)
+        self.assertEqual(self.task("clear").returncode, 0)
+        git(self.root, "rm", "-q", rel)
+        # a second real heading, also with two spaces or after one in a code block
+        mod, base = load_feature_module(), OLD_SPEC.replace("BASE", "b" * 40)
+        two_spaces = base.replace("\n## Spec review\n", "\n##  Spec review\n")
+        self.assertNotEqual(base, two_spaces)
+        for text, added in ((base, "## Spec review\n\nx"), (base, "##  Spec review"), (base, "```\n## Spec review\n```"),
+                            (two_spaces, "## Spec review"), (two_spaces, "```\n## Spec review\n```")):
+            with self.subTest(added=added):
+                self.assertTrue(mod.named_earlier(text.replace("## Unchanged", added + "\n\n## Unchanged", 1)))
+        self.assertFalse(mod.named_earlier(base))
+        # the same in the new format: a change after that place makes the approval invalid
+        rel = self.ready(requirements=FIRST.replace(*named))
+        self.approve()
+        self.assertEqual(self.pre_write("calc.py")[0], 0)
+        self.edit(rel, ("then calc.py.", "then other.py."))
+        self.assertIn("changed after approval", self.pre_write("calc.py")[1])
 
 
 if __name__ == "__main__":

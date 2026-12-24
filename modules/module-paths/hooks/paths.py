@@ -1,26 +1,26 @@
 """module-paths: the task paths quick change, bug and feature, and the router rules (ADR-0010, ADR-0012, ADR-0015,
-ADR-0018).
+ADR-0018, ADR-0021).
 
 One script in two roles:
 
 - **hook** (`ck hook stop|pre-tool` calls it without arguments, JSON on stdin): guards the path of the active task;
 - **command for the agent** (`python .ck-adlc/modules/module-paths/hooks/paths.py <command>`): `route`, `start`,
-  `repro`, `verify`, `spec-check`, `spec-review`, `approve` (only with the human's consent), `resume`, `finish`,
-  `handoff`, `status`, `clear`.
+  `repro`, `verify`, `spec-check`, `spec-review`, `approve` (only with the human's consent), `test`, `resume`,
+  `finish`, `handoff`, `status`, `clear`.
 
 The state of the active task is in `.git/ck-adlc/paths/task.json` (outside the git tree), and the task file with
 the evidence is in `paths.dir` (default `docs/ck/tasks/`, goes into the commit).
 
 Quick change: DoD in one sentence, no plan. A change above `paths.quick.limits` (lines, files), in risk paths
-(`paths.riskPaths`, `gates.scope.protectedPaths`) or in dependencies goes to the human once: the task needs
-a plan.
+(`paths.riskPaths`, `gates.scope.protectedPaths`), in contract files (`paths.contractFiles`) or in dependencies goes to
+the human once: the task needs a plan.
 
 Bug: Current / Expected / Unchanged, then a repro test that fails for the given reason before the code changes
 (`repro` refuses when the code has already changed; the `pre-tool` hook rejects code writes before repro), the fix
 and `verify` (the same test passes). The pair of runs goes into the task file. Only status `verified` ends the path.
 
-Feature: intent, specification, review, approval by the human, handoff, implementation (`feature.py`). `resume` restores
-a feature from its committed spec file on another machine.
+Feature: intent, specification, review, approval by the human, handoff, implementation with a saved test for every
+requirement (`test`, `feature.py`). `resume` restores a feature from its committed spec file on another machine.
 """
 
 from __future__ import annotations
@@ -43,6 +43,9 @@ DEFAULTS = {
     "quick.ignore": [],
     "riskPaths": ["**/auth/**", "**/security/**", "**/migrations/**", "**/*.sql", "infra/**", "terraform/**",
                   "deploy/**", "k8s/**", "helm/**", ".github/**", "**/.env*", "**/secrets/**"],
+    "contractFiles": ["openapi*.json", "openapi*.yaml", "openapi*.yml", "swagger*.json", "swagger*.yaml", "swagger*.yml",
+                      "asyncapi*.json", "asyncapi*.yaml", "asyncapi*.yml", "*.proto", "schema*.graphql", "*.graphqls",
+                      "*.avsc", "*.wsdl"],
     "domainDocs": [],                       # empty list: default patterns from feature.DOMAIN_DEFAULT
     "effort": {},                           # empty: feature.EFFORT_DEFAULT
     "phase.warn": {"tokens": 80000},
@@ -114,7 +117,7 @@ def load_state(root: Path) -> dict:
 def save_state(root: Path, data: dict) -> None:
     p = state_file(root)
     p.parent.mkdir(parents=True, exist_ok=True)
-    p.write_text(json.dumps(data, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    write_text(p, json.dumps(data, ensure_ascii=False, indent=2) + "\n")
 
 
 def settings_from_ck(root: Path) -> dict:
@@ -173,6 +176,18 @@ def glob_match(rel: str, patterns: list[str]) -> bool:
         if fnmatch.fnmatchcase(rel, p) or (p.startswith("**/") and fnmatch.fnmatchcase(rel, p[3:])):
             return True
     return False
+
+
+def contract_file(rel: str, settings: dict) -> bool:
+    """A contract of an API or of messages, by the file name alone (`paths.contractFiles`)."""
+    name = re.split(r"[/\\]", rel)[-1].lower()
+    return any(isinstance(p, str) and fnmatch.fnmatchcase(name, p.strip().lower())
+               for p in settings.get("contractFiles") or [])
+
+
+def needs_plan(files, settings: dict, protected: list[str]) -> list[str]:
+    patterns = list(settings.get("riskPaths") or []) + protected
+    return [f for f in files if glob_match(f, patterns) or contract_file(f, settings)]
 
 
 def limits(settings: dict) -> tuple[int, int]:
@@ -265,9 +280,9 @@ def slug(text: str) -> str:
 def route(kind: str, unclear: bool, oracle: bool, paths: list[str], lines: int, settings: dict,
           protected: list[str]) -> dict:
     """Router rules (R4): the ticket type is only a starting value. Reach is checked deterministically
-    (risk paths, protected paths, dependencies); ambiguity and the oracle are judged by the agent."""
+    (risk paths, protected paths, contract files, dependencies); ambiguity and the oracle are judged by the agent."""
     max_lines, max_files = limits(settings)
-    risky = [p for p in paths if glob_match(p, list(settings.get("riskPaths") or []) + protected)]
+    risky = needs_plan(paths, settings, protected)
     deps = [p for p in paths if DEP_FILE.search(p)]
     if kind == "epic":
         return {"path": "human", "reason": "an epic is not done as a whole: split it with the human into "
@@ -334,6 +349,12 @@ def cmd_route(args, root: Path) -> int:
     return 0
 
 
+def write_text(p: Path, text: str) -> None:
+    """A character that cannot be encoded (half of a pair, a wrong byte in an argument) becomes `?`: an error would come
+    after the file has been emptied."""
+    p.write_text(text, encoding="utf-8", errors="replace")
+
+
 def section(title: str, body: str) -> str:
     return f"## {title}\n\n{body.strip() or '(fill in)'}\n"
 
@@ -387,7 +408,7 @@ def cmd_start(args, root: Path) -> int:
         rel = f"{task_dir(settings)}/{dt.date.today().isoformat()}-{slug(title)}-{n}.md"
         target, n = root / rel, n + 1
     target.parent.mkdir(parents=True, exist_ok=True)
-    target.write_text(body, encoding="utf-8")
+    write_text(target, body)
     save_state(root, {"path": args.path, "file": rel, "title": title, "base": head, "status": status,
                       "started": now(), "acked": []})
     event(root, "start", labels={"path": args.path, "task": rel}, routed=last_route(root))
@@ -397,7 +418,8 @@ def cmd_start(args, root: Path) -> int:
               f"`python {SELF} repro --cmd '<test command>' --expect '<error message fragment>'`. "
               "Do not change the code before repro.")
     if args.path == "feature":
-        print(f"Next step: complete the spec {rel} (Requirements, Unchanged with references, Plan), then "
+        print(f"Next step: complete the spec {rel} (Consumers, Terms, Requirements with a line `Test:` "
+              "each, Unchanged with references, Plan), then "
               f"`python {SELF} spec-check`. Change nothing outside the spec file before approval.")
     warn_hooks_off(root)
     return 0
@@ -418,6 +440,22 @@ def run_record(cmd: str, code: int, out: str) -> str:
     return f"{now()}, exit code {code}\n\n```\n$ {cmd}\n{excerpt(out)}\n```"
 
 
+def did_not_run(code: int, out: str, expect: str = "") -> bool:
+    """The environment failed, not the test; a message that is the expected one does not count."""
+    return code in (126, 127) or bool(ENV_PROBLEM.search(out)) and not (expect and expect in out)
+
+
+def failing_run(cmd: str, expect: str, root: Path) -> tuple[int, str, str]:
+    """Runs a test that has to fail with the expected message: (exit code, output, what is wrong). The last one is
+    `passes`, `not run`, `other reason` or empty."""
+    code, out = run_cmd(cmd, root)
+    if code == 0:
+        return code, out, "passes"
+    if did_not_run(code, out, expect):
+        return code, out, "not run"
+    return code, out, "" if expect in out else "other reason"
+
+
 def cmd_repro(args, root: Path) -> int:
     state = load_state(root)
     if state.get("path") != "bug":
@@ -434,16 +472,16 @@ def cmd_repro(args, root: Path) -> int:
         print("pass --expect: a message fragment that shows the test fails for the right reason",
               file=sys.stderr)
         return 2
-    code, out = run_cmd(args.cmd, root)
-    if code == 0:
+    code, out, wrong = failing_run(args.cmd, args.expect, root)
+    if wrong == "passes":
         print("The repro test passes on the unchanged code: it does not reproduce the bug. Fix the test.\n"
               + excerpt(out),
               file=sys.stderr)
         return 1
-    if code in (126, 127) or (ENV_PROBLEM.search(out) and args.expect not in out):
+    if wrong == "not run":
         print("The test did not run (environment, not the bug): " + excerpt(out), file=sys.stderr)
         return 1
-    if args.expect not in out:
+    if wrong:
         print(f"The test fails, but not for the given reason (no {args.expect!r} in the output). "
               "Fix the test or --expect.\n"
               + excerpt(out), file=sys.stderr)
@@ -455,7 +493,7 @@ def cmd_repro(args, root: Path) -> int:
     text = p.read_text(encoding="utf-8") if p.exists() else ""
     text = replace_section(text, "Repro", f"`{args.cmd}`; expected reason: `{args.expect}`")
     text = replace_section(text, "Before the fix", run_record(args.cmd, code, out))
-    p.write_text(set_status(text, "reproduced"), encoding="utf-8")
+    write_text(p, set_status(text, "reproduced"))
     event(root, "repro", labels={"path": "bug", "task": state["file"]})
     print(f"Repro saved in {state['file']}: the test fails for the given reason. Now fix the code and run "
           f"`python {SELF} verify`.")
@@ -485,7 +523,7 @@ def cmd_verify(args, root: Path) -> int:
     p = root / state["file"]
     text = p.read_text(encoding="utf-8") if p.exists() else ""
     text = replace_section(text, "After the fix", run_record(cmd, code, out))
-    p.write_text(set_status(text, "verified"), encoding="utf-8")
+    write_text(p, set_status(text, "verified"))
     event(root, "verify", labels={"path": "bug", "task": state["file"]})
     print(f"Verified: the same test passes. Add {state['file']} and the test to the commit.")
     return 0
@@ -494,7 +532,7 @@ def cmd_verify(args, root: Path) -> int:
 def cmd_feature(args, root: Path) -> int:
     import feature
     return {"spec-check": feature.cmd_check, "spec-review": feature.cmd_review, "approve": feature.cmd_approve,
-            "finish": feature.cmd_finish, "resume": feature.cmd_resume}[args.command](args, root)
+            "test": feature.cmd_test, "finish": feature.cmd_finish, "resume": feature.cmd_resume}[args.command](args, root)
 
 
 def cmd_handoff(args, root: Path) -> int:
@@ -507,7 +545,7 @@ def cmd_handoff(args, root: Path) -> int:
     rel, text = feature.handoff_text(root, state, settings_from_ck(root), args.note or "")
     target = root / rel
     target.parent.mkdir(parents=True, exist_ok=True)
-    target.write_text(text, encoding="utf-8")
+    write_text(target, text)
     state.setdefault("handoffs", []).append({"file": rel, "status": state.get("status"), "at": now()})
     save_state(root, state)
     event(root, "handoff", labels={"path": state["path"], "task": state["file"]}, status=state.get("status"))
@@ -545,7 +583,7 @@ def cmd_finish(args, root: Path) -> int:
     save_state(root, state)
     path = root / state["file"]
     try:
-        path.write_text(set_status(path.read_text(encoding="utf-8"), "done"), encoding="utf-8")
+        write_text(path, set_status(path.read_text(encoding="utf-8"), "done"))
     except OSError:
         pass
     event(root, "finish", labels={"path": "quick", "task": state["file"]})
@@ -617,8 +655,7 @@ def hook_stop(data: dict, root: Path, state: dict, settings: dict) -> dict:
         ignore = list(settings.get("quick.ignore") or [])
         counted = {f: n for f, n in counts.items() if not is_task_file(f, settings) and not glob_match(f, ignore)}
         lines, files = sum(counted.values()), len(counted)
-        risky = sorted(f for f in counted if glob_match(f, list(settings.get("riskPaths") or [])
-                                                        + protected_paths(root)))
+        risky = sorted(needs_plan(counted, settings, protected_paths(root)))
         deps = sorted(f for f in counted if DEP_FILE.search(f))
         why = []
         if lines > max_lines:
@@ -727,7 +764,9 @@ def main(argv: list[str]) -> int:
     s.add_argument("--problem", help="feature: problem (intent)")
     s.add_argument("--outcome", help="feature: expected outcome (intent)")
     s.add_argument("--affected", help="feature: who and what is affected")
+    s.add_argument("--consumers", help="feature: who uses the thing that changes, or none")
     s.add_argument("--constraints", help="feature: constraints")
+    s.add_argument("--terms", help="feature: words that could be understood in two ways, with their meaning, or none")
     s.add_argument("--questions", help="feature: open questions, separated by semicolons")
     s.add_argument("--replace", action="store_true", help="replace the active, unfinished task")
     p = sub.add_parser("repro", help="bug: save a repro test that fails for the given reason")
@@ -740,6 +779,10 @@ def main(argv: list[str]) -> int:
     v.add_argument("--notes", default="")
     a = sub.add_parser("approve", help="feature: approve the spec and the plan (the human's decision)")
     a.add_argument("--despite-conflict", action="store_true", help="approve despite the conflict with the domain")
+    t = sub.add_parser("test", help="feature: save the test of a requirement, before the code of this requirement")
+    t.add_argument("--requirement", type=int, required=True, help="number of the requirement")
+    t.add_argument("--cmd", required=True, help="command that runs the test")
+    t.add_argument("--expect", help="error message fragment; not for a test that passes before the change")
     m = sub.add_parser("resume", help="feature: restore the task from its committed spec file (another machine)")
     m.add_argument("file", help="spec file")
     m.add_argument("--base", default="", help="commit the task started from; only for a file without `Base:`")
@@ -750,14 +793,16 @@ def main(argv: list[str]) -> int:
     sub.add_parser("status", help="active task")
     sub.add_parser("clear", help="clear the active task")
     args = ap.parse_args(argv)
+    for stream in (sys.stdout, sys.stderr):
+        if hasattr(stream, "reconfigure"):
+            stream.reconfigure(errors="backslashreplace")       # a command or test output outside the console encoding
     root = repo_root(Path.cwd())
     if root is None:
         print("not in a git repo", file=sys.stderr)
-
         return 1
     return {"route": cmd_route, "start": cmd_start, "repro": cmd_repro, "verify": cmd_verify,
-            "spec-check": cmd_feature, "spec-review": cmd_feature, "approve": cmd_feature, "finish": cmd_finish,
-            "resume": cmd_feature,
+            "spec-check": cmd_feature, "spec-review": cmd_feature, "approve": cmd_feature, "test": cmd_feature,
+            "finish": cmd_finish, "resume": cmd_feature,
             "handoff": cmd_handoff, "status": cmd_status, "clear": cmd_clear}[args.command](args, root)
 
 

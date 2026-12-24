@@ -28,7 +28,7 @@
 </head>
 <body>
 <div class="wrap">
-<h1>Feature path (module-paths 0.5.0, ADR-0015, ADR-0018)</h1>
+<h1>Feature path (module-paths 0.7.0, ADR-0015, ADR-0018, ADR-0021)</h1>
 <p class="sub">Two agent sessions separated by one gate, approved by the human. Script: <code>.ck-adlc/modules/module-paths/hooks/paths.py</code>.</p>
 <svg viewBox="0 0 1200 860" role="img" aria-label="Feature path flow">
   <defs>
@@ -47,18 +47,18 @@
 
   <rect x="206" y="50" width="170" height="70" rx="6" class="script"/>
   <text x="218" y="74" class="t">route</text>
-  <text x="218" y="92" class="s">large, risk, dependencies,</text>
+  <text x="218" y="92" class="s">large, risk, contract, deps,</text>
   <text x="218" y="106" class="s">bug without a test → feature</text>
 
   <rect x="404" y="50" width="200" height="70" rx="6" class="agent"/>
   <text x="416" y="74" class="t">Intent → start feature</text>
-  <text x="416" y="92" class="s">Problem, Outcome, Affected,</text>
+  <text x="416" y="92" class="s">what, for whom, Consumers, Terms,</text>
   <text x="416" y="106" class="s">Constraints, Open questions</text>
 
   <rect x="632" y="50" width="250" height="70" rx="6" class="agent"/>
   <text x="644" y="74" class="t">Agent completes the specification</text>
-  <text x="644" y="92" class="s">Requirements + acceptance criteria,</text>
-  <text x="644" y="106" class="s">Unchanged with `references`, Plan</text>
+  <text x="644" y="92" class="s">Requirements + criteria + `Test:`, Plan,</text>
+  <text x="644" y="106" class="s">Unchanged with `references`, Contract</text>
 
   <rect x="910" y="50" width="262" height="70" rx="6" class="human"/>
   <text x="922" y="74" class="t">Open questions "- [ ]"</text>
@@ -70,8 +70,8 @@
 
   <rect x="632" y="150" width="250" height="78" rx="6" class="script"/>
   <text x="644" y="174" class="t">spec-check (script, no model)</text>
-  <text x="644" y="192" class="s">sections complete, no open questions,</text>
-  <text x="644" y="206" class="s">every Unchanged → existing file,</text>
+  <text x="644" y="192" class="s">sections, a test per requirement, contract,</text>
+  <text x="644" y="206" class="s">no open questions, Unchanged → a file,</text>
   <text x="644" y="220" class="s">reference to domain documents</text>
   <path d="M800 120 V146" class="ar"/>
   <path d="M700 148 V124" class="no"/>
@@ -80,7 +80,7 @@
   <rect x="910" y="150" width="262" height="78" rx="6" class="gate"/>
   <text x="922" y="174" class="t">ck-paths-spec-reviewer</text>
   <text x="922" y="192" class="s">fresh context, read-only:</text>
-  <text x="922" y="206" class="s">conflict with the domain or Unchanged?</text>
+  <text x="922" y="206" class="s">conflict? consumers, terms, tests complete?</text>
   <text x="922" y="220" class="c">spec-review --verdict ok|conflict</text>
   <path d="M882 189 H906" class="ar"/>
 
@@ -95,7 +95,7 @@
   <text x="920" y="288" class="s">human decides</text>
   <rect x="1047" y="250" width="125" height="50" rx="6" class="gate"/>
   <text x="1057" y="272" class="t">ok</text>
-  <text x="1057" y="288" class="s">end of turn: request</text>
+  <text x="1057" y="288" class="s">request, weaker tests</text>
   <path d="M1000 228 L972 246" class="ar"/><path d="M1082 228 L1110 246" class="ar"/>
 
   <!-- Gate -->
@@ -125,9 +125,9 @@
   <text x="40" y="636" class="s">change the specification</text>
 
   <rect x="256" y="580" width="230" height="74" rx="6" class="agent"/>
-  <text x="268" y="604" class="t">Plan steps</text>
-  <text x="268" y="622" class="s">test from the acceptance criterion,</text>
-  <text x="268" y="636" class="s">then code; plan is wrong → stop</text>
+  <text x="268" y="604" class="t">Each requirement: test, then code</text>
+  <text x="268" y="622" class="s">paths.py test saves a test that fails</text>
+  <text x="268" y="636" class="s">for the given reason; wrong plan → stop</text>
 
   <rect x="514" y="580" width="230" height="74" rx="6" class="gate"/>
   <text x="526" y="604" class="t">End of turn: module-gates</text>
@@ -136,8 +136,8 @@
 
   <rect x="772" y="580" width="190" height="74" rx="6" class="script"/>
   <text x="784" y="604" class="t">finish + commit</text>
-  <text x="784" y="622" class="s">commit without the</text>
-  <text x="784" y="636" class="s">specification file: block</text>
+  <text x="784" y="622" class="s">runs the saved tests; missing or</text>
+  <text x="784" y="636" class="s">red: refused; commit + spec</text>
 
   <rect x="990" y="580" width="182" height="74" rx="6" class="gate"/>
   <text x="1002" y="604" class="t">/ck:review</text>
@@ -155,8 +155,8 @@
   <path d="M1081 654 V672" class="ar"/>
 
   <text x="28" y="770" class="t">State and artifacts</text>
-  <text x="28" y="790" class="s">In the repo (to be committed): docs/ck/tasks/&lt;date&gt;-&lt;title&gt;.md (intent, requirements, Unchanged, plan, review, approval) and &lt;…&gt;.handoff.md.</text>
-  <text x="28" y="808" class="s">Local: .git/ck-adlc/paths/task.json (status spec → reviewed | conflict → approved → done, approval hash, change base). On another machine: resume &lt;spec file&gt;, then a new approval.</text>
+  <text x="28" y="790" class="s">In the repo (to be committed): docs/ck/tasks/&lt;date&gt;-&lt;title&gt;.md (intent, requirements, Unchanged, plan, review, approval, saved tests) and &lt;…&gt;.handoff.md.</text>
+  <text x="28" y="808" class="s">Local: .git/ck-adlc/paths/task.json (status spec → reviewed | conflict → approved → done, approval hash, base, fingerprints of the tests). On another machine: resume &lt;spec file&gt;, then a new approval.</text>
   <text x="28" y="826" class="s">In every session: when the context exceeds about 80k tokens (paths.phase.warn), the end of turn proposes a handoff and a new session once.</text>
   <text x="28" y="844" class="s">Limitation: the gate reads the shell command and the session record; it protects against a shortcut, not against a deliberate bypass.</text>
 </svg>

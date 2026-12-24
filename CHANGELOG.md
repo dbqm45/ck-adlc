@@ -15,7 +15,11 @@ All notable changes to ck-adlc. Format: Keep a Changelog; versions: SemVer.
 - **core:** `ck info` warns when the guard or the gates do not run in this Claude Code session, and says how to turn them on (`hooksOff` in `--json`). The record of the sessions is in `~/.ck-adlc/sessions/`.
 - **paths:** (`module-paths` 0.6.0) `start`, `resume` and a refused `approve` say when the ck hooks do not run in the session.
 - **docs:** a setup script for environments of Claude Code on the web (`docs/adapters.md`).
+- **paths:** (`module-paths` 0.7.0) a feature is finished only when every requirement has its proof (ADR-0021). Each requirement names its test in a line `Test:`; `paths.py test --requirement N` saves it when it fails for the given reason before the code, and `finish` runs the saved tests. Tests that pass before the change and checks by hand are listed for the human before the approval. The records are in the spec file and survive `resume`; an edited one does not run.
+- **paths:** a feature spec names its consumers and disputed terms (`--consumers`, `--terms`), and a spec that names a contract file needs a section `Contract` (compatibility, retries, order, errors).
+- **paths:** the setting `paths.contractFiles`: a change of a contract file (OpenAPI, AsyncAPI, proto, GraphQL schema, Avro, WSDL) needs a plan, like `paths.riskPaths`.
 ### Changed
+- **paths:** new specs have `Format: 2` in the header. Specs started earlier keep their hash and approval and finish as before; the messages before the approval say what is not checked in them.
 - **core:** `ck guard` always asks before a `gh` command that names `docs/ck/lessons/received/`, also with `safety.guards.bash = "allow"`.
 - **gates:** the merge gate refuses a `gh api` write of a lesson file that does not name a branch `lesson/…` or `ck/lesson-…`, and finds `gh` also in `$(…)`, after `timeout`, `env` or `xargs` and in `bash -c`.
 - **paths:** `spec-review --verdict ok` no longer replaces a `conflict` for the same content, and `approve` refuses in the shell of an agent tool (`CLAUDECODE`) without the human's message.
