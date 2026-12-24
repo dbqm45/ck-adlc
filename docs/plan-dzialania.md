@@ -296,7 +296,32 @@ Za raportem, sekcja 6:
 - [ ] Zgoda na płatne P0
 - [ ] Miesiąc zwykłej pracy z telemetrią (odblokowuje 6.1 i 6.2)
 - [ ] Pilotaż z ludźmi ([plan.md](plan.md), Faza 4)
-- [ ] Dowody robione przez harness (ADR 0022, specyfikacja zatwierdzona 24 gru 2026, kod w toku)
-- [ ] Powtarzanie dowodu w CI z zapisanego pliku zadania (osobna specyfikacja)
-- [ ] `/ck:swarm`, krok 1: rój, który tylko czyta (recenzja, szukanie błędów, analiza); specyfikacja po dowodach
-- [ ] `/ck:swarm`, krok 2: rój piszący kod: podział na pliki zatwierdza człowiek, każdy agent ma własną kopię repo, zapisu poza przydziałem pilnuje hook, części łączy po kolei program z testami; na start 4–5 agentów, więcej dopiero po pomiarach
+
+Kolejność przyjęta 24 gru 2026: najpierw dowody i pomiar, nowe funkcje dopiero po wynikach.
+
+1. Dowody
+   - [ ] Dowody robione przez harness (ADR 0022, specyfikacja zatwierdzona 24 gru 2026, kod w recenzji)
+   - [ ] Ochrona starych testów (osobna specyfikacja): gdy zadanie zmienia istniejący test, harness uruchamia też jego
+     wersję sprzed zmiany na nowym kodzie; czerwony wynik musi wynikać ze specyfikacji albo decyduje człowiek
+2. Raport i narzut
+   - [ ] Raport końcowy zadania: co sprawdzono, czym i co zostało „nieudowodnione”
+   - [ ] Pomiar czasu, który dokłada harness, osobno dla każdej ścieżki; szybka zmiana ma zostać szybka
+3. Małe porządki
+   - [ ] Tabela narzędzi: co w którym jest twardą blokadą, a co tylko prośbą w instrukcji
+   - [ ] Instalacja z przypiętą wersją i sumą kontrolną obok `curl | sh`
+   - [ ] `ck info` mówi, czy izolacja (sandbox) narzędzia jest włączona; `ck install` pomaga ją ustawić
+   - [ ] Dokumentacja: `gitleaks` w CI obok własnego skanu sekretów
+   - [ ] Lekcje: przegląd i wygaszanie reguł
+4. Pomiar na cudzym repo
+   - [ ] 10–15 zwykłych zadań z ck-adlc i bez: błędy, regresje, zbędne zmiany, czas, fałszywe blokady (płatne: zgoda
+     człowieka przed startem); potem 30–50 zadań
+   - [ ] Nagranie pokazowe na prawdziwym zadaniu
+5. Zależnie od wyników pomiaru
+   - [ ] Powtarzanie dowodu w CI z zapisanego pliku zadania (osobna specyfikacja)
+   - [ ] Ścieżka eksploracji: osobny worktree, luźniejsze zasady, wynikiem jest decyzja, kod nie trafia na `main`
+   - [ ] `module-jira`: tylko odczyt zadania
+   - [ ] `/ck:swarm`, krok 1: rój, który tylko czyta (recenzja, szukanie błędów, analiza)
+   - [ ] `/ck:swarm`, krok 2: rój piszący kod: podział na pliki zatwierdza człowiek, każdy agent ma własną kopię repo,
+     zapisu poza przydziałem pilnuje hook, części łączy po kolei program z testami; na start 4–5 agentów
+   - [ ] Rój: po planie harness sam ocenia, czy praca się dzieli; ustawienie `off` / `ask` (domyślne) / `auto`
+   - [ ] Automatyczne uszkodzenia kodu (mutation testing) tylko dla zmienionych linii
