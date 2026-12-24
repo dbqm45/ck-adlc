@@ -111,18 +111,21 @@ def everything(cmd: str) -> bool:
 
 
 def _uncommitted(root: Path, targets: list[Path]) -> str | None:
-    """The first directory to delete with changes or new files that git does not have (ignored files do not count)."""
+    """The reason to ask about the first directory to delete with changes or new files that git does not have
+    (ignored files do not count). A directory that git does not answer about in time counts too: the human decides."""
     for t in targets:
         if not t.is_dir() or t.is_symlink():
             continue
         try:
             rel = t.relative_to(root).as_posix()
             r = subprocess.run(["git", "status", "--porcelain", "--untracked-files=normal", "--", rel], cwd=root,
-                               capture_output=True, timeout=10)
-        except (ValueError, OSError, subprocess.TimeoutExpired):
+                               capture_output=True, timeout=4)        # less than the guard has for the whole check
+        except subprocess.TimeoutExpired:
+            return f"deleting {rel}: git did not say in time whether it has changes that are not committed"
+        except (ValueError, OSError):
             continue
         if r.returncode == 0 and r.stdout.strip():
-            return rel
+            return f"deleting {rel} with changes that are not committed (git cannot restore them)"
     return None
 
 
@@ -134,7 +137,7 @@ def check(cmd: str, bare: list[str], targets: list[Path], root: Path | None, cwd
         hits.append(SQL_REASON)
     if root is not None and (any(BULK.search(v) or (CODE.search(v) and RMTREE.search(cmd)) for v in bare)
                              or any(not FIND_FILTER.search(m.group(0)) for v in bare for m in FIND.finditer(v))):
-        rel = _uncommitted(root, targets)
-        if rel:
-            hits.append(f"deleting {rel} with changes that are not committed (git cannot restore them)")
+        reason = _uncommitted(root, targets)
+        if reason:
+            hits.append(reason)
     return hits

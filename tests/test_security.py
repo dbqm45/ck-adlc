@@ -591,6 +591,28 @@ class GuardTest(TempDirMixin, unittest.TestCase):
                            capture_output=True, timeout=60)
         self.assertEqual((r.returncode, r.stdout), (1, b""))
 
+    def test_check_reads_file_names_like_the_guard(self):
+        for mode in ("0", "1"):
+            with self.subTest(utf8=mode), mock.patch.dict(os.environ, {"PYTHONUTF8": mode}):
+                code, out, err, _s = self.ck_guard("ls", "from ck import guard; guard.CHECK = 'import json, sys; "
+                                                          "print(json.dumps([0, str(sys.flags.utf8_mode), str()]))'; "
+                                                          "sys.exit(guard.main_hook('bash', None, False))")
+                self.assertEqual((code, out.strip()), (0, mode), err)
+
+    def test_slow_git_status_asks(self):
+        (self.root / "build").mkdir()
+        run = subprocess.run
+
+        def slow(args, **kw):
+            if args[:2] == ["git", "status"]:
+                raise subprocess.TimeoutExpired(args, kw["timeout"])
+            return run(args, **kw)
+
+        with mock.patch.object(guard.destructive.subprocess, "run", slow):
+            result = self.bash("rm -r build")
+        self.assertDecision(result, "ask")
+        self.assertIn("did not say in time", result[1])
+
     def test_padded_commands_get_an_answer(self):
         (self.root / "x.sql").write_text("ALTER TABLE a " * 140000, encoding="utf-8")
         (self.root / "y.sql").write_text("DELETE FROM a " * 140000, encoding="utf-8")

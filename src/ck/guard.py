@@ -1358,11 +1358,12 @@ def run_apart(which: str, raw: bytes, host: str | None, no_human: bool, user: bo
               ) -> tuple[int, str, str]:
     """`run_hook` in a process that can be stopped: the time of some patterns grows with the square of the text, so a
     padded command, or a short one that names a big file, would outlast the limit of the tool. `-I`: no module is
-    loaded from the repo (`json.py`). `faulthandler` ends the process also when nobody waits for it any more."""
+    loaded from the repo (`json.py`); it also drops PYTHONUTF8, so the mode is passed on. `faulthandler` ends the process also when nobody waits for it any more."""
     args = [str(Path(__file__).resolve().parents[1]), which, host or "", str(int(no_human)), str(int(user)),
             str(max(seconds, 0) + 1)]
     try:
-        r = subprocess.run([sys.executable, "-I", "-c", CHECK, *args], input=raw, capture_output=True, timeout=seconds)
+        r = subprocess.run([sys.executable, "-I", "-X", f"utf8={sys.flags.utf8_mode}", "-c", CHECK, *args], input=raw,
+                           capture_output=True, timeout=seconds)
         code, out, err = json.loads(r.stdout)
         return int(code), str(out), str(err)
     except subprocess.TimeoutExpired:
