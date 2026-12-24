@@ -1,7 +1,7 @@
 # Feature: Old tests on new code
 
 Path: feature
-Status: reviewed
+Status: approved
 Format: 2
 Base: e7a0af7258824ffe1376226a8d1cfa4ce697f3aa
 Start: 2026-12-24T14:05:59+00:00
@@ -186,4 +186,6 @@ Fourth round of review (two rounds ended in a conflict, all their notes were tak
 
 ## Approval
 
-(given by the human: the message `approve <hash>` in the conversation, or `paths.py approve` in their terminal)
+2026-12-24T17:10:50+00:00, by the human in the conversation (session b15733bc-e56c-5bee-9213-20a35508bf8d), hash `cc218833238487e8`
+
+Changing the spec after approval requires a new review and approval.
