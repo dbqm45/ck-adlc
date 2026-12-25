@@ -422,6 +422,71 @@ class GuardTest(TempDirMixin, unittest.TestCase):
                                          "cwd": str(self.root)})
         self.assertEqual(json.loads(out)["permissionDecision"], "ask")
 
+    def test_powershell_is_guarded(self):
+        from ck import adapters, modhooks
+        why = "a PowerShell command passes the guard"
+        self.assertIn("PowerShell", [w for g in adapters._claude_groups() for w in g["matcher"].split("|")], why)
+        self.assertIn("PowerShell", modhooks.matcher("claude", {"shell"}).split("|"), why)
+
+        def decision(cmd, tool="PowerShell"):
+            code, out, _ = self.hook("bash", {"tool_name": tool, "tool_input": {"command": cmd}, "cwd": str(self.root)})
+            return "deny" if code == 2 else json.loads(out)["hookSpecificOutput"]["permissionDecision"] if out else "allow"
+        want = {
+            "deny": ["ri -r -fo C:\\", "Remove-Item -Recurse -Force C:\\*", "Remove-Item 'C:\\' -Recurse", "rm -r -fo D:\\", "rd /s /q C:\\",
+                     "del /s /q *", "Remove-Item -Recurse -Force .", "Remove-Item -Recurse -Force *", "Remove-Item -Recurse ~\\",
+                     "Remove-Item -Recurse -Force .git", "ri .\\.git -r -fo", "Select-String KEY .env", "sls KEY .\\.env",
+                     "[IO.File]::ReadAllText('.env')", "[System.IO.File]::ReadAllLines(\"$PWD\\.env\")", "dir env:", "ls Env:\\",
+                     "Get-ChildItem -Path Env:", "powershell -enc ZQBjAGgAbwA=", "pwsh -NoProfile -EncodedCommand ZQBjAGgAbwA=",
+                     "Get-ChildItem -Force | Remove-Item -Recurse -Force", "gci | ri -r -fo",
+                     "cpi .env x.txt", "gci | Remove-Item -Recurse -Force -ErrorAction SilentlyContinue", "gci -Force -ea 0 | ri -r -fo",
+                     "Get-ChildItem C:\\ | Remove-Item -Recurse -Force -ErrorAction SilentlyContinue", "Copy-Item x ..\\..\\out.txt -ErrorAction Stop",
+                     "Remove-Item -Recurse -Force $PWD", "Remove-Item C:\\* -Recurse -Include *.log", "$t = @'\nit's\n'@\nri -r -fo C:\\",
+                     "try { Remove-Item -Recurse -Force C:\\ } catch {}", "try { ri -r -fo .git } catch {}",
+                     "gci | % { ri -r -fo .git }", "$null = Remove-Item -Recurse -Force .git", "$x=ri .git -r -fo", "Get-ChildItem C:\\ | Remove-Item -Recurse -Force",
+                     "gci ~ | ri -r -fo", "gci $HOME -Force | ri -r -fo", "gci -Recurse | Remove-Item -Force", "Select-String -Path .env KEY",
+                     "sls -LiteralPath .env KEY", "Copy-Item x -Destination:..\\..\\out.txt", "Copy-Item -Destination x.txt -Path .env",
+                     'powershell "ri -r -fo C:\\"', "powershell Remove-Item -Recurse -Force C:\\", "powershell -ep Bypass -NoProfile -c ri .git -r -fo",
+                     "cd ..; Set-Content out.txt x", "Remove-Item src,.git -Recurse", "Remove-Item `\n  -Recurse `\n  -Force C:\\",
+                     "sc ..\\..\\out.txt x", "Remove-Item -Recurse -Force $env:SystemDrive\\", "Remove-Item -Path:C:\\ -Recurse",
+                     "if (1) { ri -r -fo C:\\ }", "powershell -Command \"ri -r -fo C:\\\"", "cmd /c rd /s /q C:\\", "gi env:*",
+                     "[Environment]::GetEnvironmentVariables()", "Out-File ..\\..\\out.txt", "'x' | Set-Content ..\\..\\out.txt",
+                     "Set-Content .env.local KEY=1"],
+            "ask": ["Set-Content adlc.config.json '{}'", "Set-Content -Value '{}' adlc.config.json", "Add-Content .husky\\pre-push x",
+                    "'x' | Out-File -Encoding utf8 .claude\\settings.json", "Set-Content -Value x -Path .husky\\pre-push",
+                    "Start-Process x -Verb RunAs", "Set-ExecutionPolicy Bypass", "New-Service -Name x", "Copy-Item x.json adlc.config.json -ErrorAction Stop", "try { Move-Item adlc.config.json x } catch {}", "try { Set-Content adlc.config.json x } catch {}", "Copy-Item x.json -Destination:adlc.config.json",
+                    "start pwsh -Verb RunAs", "Remove-Item -Recurse .claude", "try { ck update } catch {}", "Format-Volume -DriveLetter D", "sc adlc.config.json '{}'",
+                    "Set-Content -Path:adlc.config.json -Value x", "Rename-Item adlc.config.json x", "ren adlc.config.json x", "Register-ScheduledTask -TaskName x"],
+            "allow": ["Get-Content src\\a.py", "Get-ChildItem -Recurse", "npm test", "Remove-Item build\\x.txt",
+                      "Remove-Item -Recurse -Force build", "Remove-Item -Recurse -Force .\\build", "Get-Content .env.example",
+                      "$env:FOO='1'; npm test", "Set-Content src\\a.txt 'see .env'", "'x' | Out-File notes.txt -Encoding utf8",
+                      "powershell -ExecutionPolicy Bypass -File scripts\\x.ps1", "Select-String KEY src\\a.py", "del /s *.pyc",
+                      "rsync --del -r . build/", "rm -r build", "dir env",
+                      'grep -rn "process\\.env" src', "rg 'import\\.meta\\.env' src", "sed -n '/process\\.env\\.FOO/p' a.js",
+                      'powershell -Command "Set-Content a.txt x -Encoding utf8"', "pwsh -File build.ps1 -Env production1",
+                      "docker run --name pwsh -e POWERSHELL_TELEMETRY_OPTOUT=1 img", 'grep "del" -rn .', "grep del -r .",
+                      'git commit -m "fix: del .git folder"', "grep -rn del src --exclude-dir .git", "git checkout -b new-service",
+                      "mkdir -p services/new-service", "gci -Recurse -Filter bin | ri -r -fo",
+                      "gci build | ri -r -fo", "Select-String .env src\\a.py", "ls env", "sls KEY src\\a.py", "rm -r -f build",
+                      "Select-String -Path src\\a.cs -Pattern '.env'", "time grep -n del -r .", "LC_ALL=C grep -rn sc /usr/include",
+                      "timeout 60 grep -rn ac /etc", "LC_ALL=C grep -n ren adlc.config.json", 'git commit -m "fix: refuse (gci | ri -r -fo)"',
+                      "ac -f /var/log/wtmp", "try { npm test } catch { exit 1 }", "gci -Recurse | Select-String KEY",
+                      "cat > notes.txt <<'EOF'\nrd .git\nri -r -fo .\nEOF", "cd build; Set-Content out.txt x", "find . -name x -exec grep y {} +",
+                      "gci -Path build | ri -r -fo", "git commit -m @'\nfix: don't delete the repo\n\nRemove-Item .git is refused now\n'@",
+                      "Remove-Item .\\* -Recurse -Include *.pyc", "Remove-Item * -Recurse -Include *.log", "Move-Item ~\\Downloads\\logo.png assets\\",
+                      "(cd /opt && ls); rmdir build", "Push-Location C:\\x; Pop-Location; Remove-Item build",
+                      "Remove-Item build -Recurse -Force -ErrorAction SilentlyContinue"],
+        }
+        for cmd in want["allow"]:                                  # the same from the tool of bash
+            with self.subTest(bash=cmd):
+                self.assertEqual(decision(cmd, "Bash"), "allow", why)
+        for expected, commands in want.items():
+            for cmd in commands:
+                with self.subTest(cmd=cmd):
+                    self.assertEqual(decision(cmd), expected, why)
+        for given, expected in (({"dir_path": ".env"}, "deny"), ({"include_pattern": ".env"}, "deny"), ({"include_pattern": "*.py"}, "allow")):
+            self.assertDecision(self.hook("paths", {"hook_event_name": "BeforeTool", "tool_name": "grep_search", "tool_input": {
+                "pattern": "KEY", **given}, "cwd": str(self.root)}, host="gemini"), expected)
+
     def test_a_question_in_codex_is_a_refusal(self):
         """Codex runs the command after an answer `ask`: it does not support it (PreToolUse fails open)."""
         for which, tool, given in (("bash", "Bash", "git push"), ("bash", "Bash", "ck config set a b"),

@@ -190,7 +190,7 @@ class CommandTest(Base):
         hooks = self.on()["hooks"]
         entries = {(e, g.get("matcher", "")): g["hooks"][0] for e, groups in hooks.items() for g in groups}
         ck = f"'{self.exe.as_posix()}'"
-        self.assertEqual(entries[("PreToolUse", "Bash")]["command"], f"{ck} guard bash --user")
+        self.assertEqual(entries[("PreToolUse", "Bash|PowerShell")]["command"], f"{ck} guard bash --user")
         self.assertEqual(sorted(h["command"] for h in entries.values()), sorted([
             f"{ck} guard bash --user", f"{ck} guard paths --user", f"{ck} hook pre-tool --host claude --user",
             f"{ck} hook stop --host claude --user"]))

@@ -34,7 +34,7 @@ from collections.abc import Iterator
 from dataclasses import dataclass, field, replace
 from pathlib import Path
 
-from ck import config, destructive, repo, secrets
+from ck import config, destructive, powershell, repo, secrets
 
 ALLOW, ASK, DENY = "allow", "ask", "deny"
 _RANK = {ALLOW: 0, ASK: 1, DENY: 2}
@@ -64,7 +64,7 @@ DANGEROUS = [
     (r"\bbase64\s+(-d|-D|--decode)\b[^;&]*\|\s*(sudo\s+)?(sh|bash|zsh|python3?|py|node|perl)\b",
      "decoding base64 and running it in the shell (typical of ClickFix)"),
     (r"\bmshta(\.exe)?\s+\S", "mshta (typical of ClickFix)"),
-    (r"(^|[;&|]\s*)(printenv|env|export(\s+-p)?|declare\s+-[a-zA-Z]*[px][a-zA-Z]*|Get-ChildItem\s+env:|gci\s+env:)\s*($|[;&|>])",
+    (r"(^|[;&|]\s*)(printenv|env|export(\s+-p)?|declare\s+-[a-zA-Z]*[px][a-zA-Z]*|Get-ChildItem\s+env:|gci\s+env:|\[(?:System\.)?Environment\]::GetEnvironmentVariables\(.*?\))\s*($|[;&|>])",
      "printing all environment variables (they may contain secrets)"),
     (r"\b(cat|less|more|head|tail|bat|strings|xxd|od|hexdump|base64|source|type|gc|Get-Content|"
      r"vi|vim|nvim|view|nano|emacs|micro|code|subl|notepad|gedit)\s+[^;&|]*"
@@ -74,6 +74,7 @@ DANGEROUS = [
      "reading a file with secrets from git history"),
     (r"\b(cp|scp|rsync|copy|Copy-Item)\s+(?:[^;&|]*\s)?" + SECRET_FILE_ARG + r"\s+[^\s;&|]",
      "copying a file with secrets"),
+    (r"\[(?:System\.)?IO\.File\]::(?:Read|Open|Copy)\w*\([^)]*" + SECRET_FILE_ARG, "reading a file with secrets"),
     (r"\b(grep|egrep|fgrep|rg|ag|awk|gawk|sed|tac|nl|sort|cut|diff|jq)\s+[^;&|]*(^|[\s/\"'=])" + SECRET_FILE_ARG,
      "reading a file with secrets"),
     (r"\b(python3?|py|node|ruby|perl|php|deno|bun)\b[^;&|]*(^|[\s/\"'=(])" + SECRET_FILE_ARG,
@@ -398,7 +399,14 @@ def write_targets(cmd: str) -> list[str]:
     found = _write_targets(cmd)
     if "\\" in cmd:
         found += _write_targets(re.sub(r"\\(?=[^\s])", "/", cmd))
+    for name, target in powershell.targets(_powershell_text(cmd)):
+        found += [target] if name != "moved" else []
+        found += _removed("rm", [target]) if name not in powershell.WRITE | powershell.COPY | powershell.MOVE else []
     return list(dict.fromkeys(found))
+
+
+def _powershell_text(cmd: str) -> str:
+    return _shell_text(cmd) if "<<" in cmd else cmd               # the text of a heredoc is no command
 
 
 SHELLS = {"sh", "bash", "zsh", "dash", "ksh", "fish"}
@@ -429,7 +437,7 @@ def inner_script(name: str, args: list[str]) -> str | None:
 
 # What may stand before a command: an assignment, a keyword of the shell, a program that runs another one.
 LEAD = re.compile(r"\w+=.*|[{!]|sudo|doas|env|nohup|time|timeout|command|builtin|exec|nice|setsid|stdbuf|xargs|parallel|"
-                  r"watch|find|uv|uvx|if|then|else|elif|do|while|until|coproc|(?:\$\(\)|\$\w+|\$\{\w+\})+", re.S)
+                  r"watch|find|uv|uvx|if|then|else|elif|do|while|until|coproc|try|finally|(?:\$\(\)|\$\w+|\$\{\w+\})+", re.S)
 EMPTY = re.compile(r"\$\(\)|\$\{\w+(?::?-)?\}")           # can be nothing: `$(true)ck` runs ck
 
 
@@ -1079,6 +1087,10 @@ def check_bash(cmd: str, ctx: Context) -> tuple[str, str] | None:
     for rx, reason in _DANGEROUS:
         if any(rx.search(v) for v in variants):
             return DENY, f"{reason}. If it is necessary, the human should run it"
+    text = _powershell_text(cmd)
+    refused, elevated = powershell.check(text, secret_path)
+    if refused:
+        return DENY, f"{refused}. If it is necessary, the human should run it"
     if any(destructive.everything(v) for v in shell_variants):
         return DENY, "find with deletion on the whole directory. If it is necessary, the human should run it"
     if ENV_FROM_TEMPLATE.fullmatch(cmd.strip()):
@@ -1115,6 +1127,7 @@ def check_bash(cmd: str, ctx: Context) -> tuple[str, str] | None:
     hits = [reason for rx, reason in _RISKY if any(rx.search(v) for v in risky_variants)]
     if any(base_name(words[i]) in ("sudo", "doas") for words in commands(cmd) for i in runs(words)):
         hits.append("sudo")                                       # also on a new line, after `then` or `{`
+    hits += elevated
     hits += destructive.check(cmd, shell_variants, [_norm(_abs(t, ctx)) for t in targets],
                               _norm(ctx.root) if ctx.root else None, ctx.cwd)
     sends = runs_gh(cmd) and any(LESSON_SENT.search(v) for v in variants)
@@ -1133,7 +1146,7 @@ def check_bash(cmd: str, ctx: Context) -> tuple[str, str] | None:
 BASH_TOOLS = {"bash", "run_shell_command", "powershell", "shell", "local_shell", "exec_command"}
 WRITE_TOOLS = {"write", "edit", "multiedit", "notebookedit", "write_file", "replace", "create", "edit_file",
                "str_replace_editor", "str_replace_based_edit_tool", "apply_patch"}
-READ_TOOLS = {"read", "view", "read_file", "read_many_files", "grep", "glob", "search_file_content", "notebookread"}
+READ_TOOLS = {"read", "view", "read_file", "read_many_files", "grep", "glob", "search_file_content", "grep_search", "notebookread"}
 PATCH_FILE = re.compile(r"^\*\*\* (?:Add|Update|Delete) File: (.+?)\s*$|^\*\*\* Move to: (.+?)\s*$")
 
 
@@ -1191,7 +1204,7 @@ def parse_event(data: dict, host: str | None = None) -> Event:
         text = next((ti[k] for k in ("command", "input", "patch") if isinstance(ti.get(k), str)), "")
         ev.paths, ev.contents = parse_patch(text)
         return ev
-    for key in ("file_path", "notebook_path", "path", "absolute_path", "file"):
+    for key in ("file_path", "notebook_path", "path", "absolute_path", "file", "dir_path"):
         if isinstance(ti.get(key), str) and ti[key]:
             ev.paths.append(ti[key])
     for key in ("paths", "file_paths"):
@@ -1208,8 +1221,8 @@ def parse_event(data: dict, host: str | None = None) -> Event:
                 ev.contents.append((target, e["new_string"]))
     elif name in READ_TOOLS:
         ev.kind = "read"
-        for key in ("glob", "pattern"):
-            if isinstance(ti.get(key), str) and ti[key] and (name in ("glob",) or key == "glob"):
+        for key in ("glob", "pattern", "include", "include_pattern"):
+            if isinstance(ti.get(key), str) and ti[key] and (name in ("glob",) or key != "pattern"):
                 ev.paths.append(ti[key])
     return ev
 

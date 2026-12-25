@@ -48,7 +48,7 @@ MAX_SUBJECTS, SUBJECT_CHARS = 10, 120
 STOP_EVENT = {"claude": "Stop", "codex": "Stop", "gemini": "AfterAgent", "copilot": "agentStop"}
 PRE_EVENT = {"claude": "PreToolUse", "codex": "PreToolUse", "gemini": "BeforeTool", "copilot": "preToolUse"}
 MATCHERS = {
-    "claude": {"shell": "Bash", "write": "Write|Edit|MultiEdit|NotebookEdit", "read": "Read|Grep|Glob"},
+    "claude": {"shell": "Bash|PowerShell", "write": "Write|Edit|MultiEdit|NotebookEdit", "read": "Read|Grep|Glob"},
     "codex": {"shell": "Bash", "write": "apply_patch|Edit|Write"},
     "gemini": {"shell": "run_shell_command", "write": "write_file|replace",
                "read": "read_file|read_many_files|grep_search|search_file_content|glob"},

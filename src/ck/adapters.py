@@ -353,7 +353,7 @@ def add_hooks(data: dict, event: str, groups: list) -> dict:
 
 def _claude_groups() -> list:
     return [
-        {"matcher": "Bash", "hooks": [{"type": "command", "command": f"{GUARD} bash", "timeout": 10}]},
+        {"matcher": "Bash|PowerShell", "hooks": [{"type": "command", "command": f"{GUARD} bash", "timeout": 10}]},
         {"matcher": "Read|Write|Edit|MultiEdit|NotebookEdit|Grep|Glob",
          "hooks": [{"type": "command", "command": f"{GUARD} paths", "timeout": 10}]},
     ]

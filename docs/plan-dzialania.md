@@ -313,7 +313,8 @@ Kolejność przyjęta 24 gru 2026: najpierw dowody i pomiar, nowe funkcje dopier
    - [ ] `ck info` mówi, czy izolacja (sandbox) narzędzia jest włączona; `ck install` pomaga ją ustawić
    - [x] Dokumentacja: `gitleaks` w CI obok własnego skanu sekretów (`docs/security.md`)
    - [x] Codex wykonywał polecenie, o które strażnik pytał człowieka: teraz odmowa
-   - [ ] Strażnik: `grep_search` w Gemini i narzędzie `PowerShell` w Claude Code przechodzą bez kontroli
+   - [x] Strażnik: `grep_search` w Gemini i narzędzie `PowerShell` w Claude Code przechodziły bez kontroli (próby ze zbioru tf)
+   - [ ] Próba strażnika w prawdziwym Claude Code z narzędziem PowerShell (Windows albo `pwsh`)
    - [ ] Strażnik: narzędzia serwerów MCP przechodzą bez kontroli (osobna specyfikacja)
    - [ ] Copilot obok Claude Code w trybie prywatnym: sprawdzić, czy pytanie strażnika dociera (potrzebny token)
    - [ ] Codex: `onFailure` w hookach, żeby błąd hooka zatrzymywał polecenie (zmiana wymaga ponownej zgody w `/hooks`)

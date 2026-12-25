@@ -139,8 +139,13 @@ nothing stops it. State on 25 Dec 2026, with the default settings. Copilot comes
 
 - **Settings change it:** `safety.guards.bash` turns the questions about risky commands off (`allow`) or into refusals (`deny`); a change of the harness is
   always a question. `safety.guards.paths = "allow"` lets writes outside the repo through.
-- **Tools without a guard:** the tools of MCP servers in every tool, the `PowerShell` tool in Claude Code (only `Bash` is hooked) and the search
-  (`grep_search`) of Gemini, which can print lines of a file with secrets.
+- **Tools without a guard:** the tools of MCP servers in every tool. A search over the whole repo is not a read of one file, so it can print a line of
+  a file with secrets that is not in `.gitignore`.
+- **PowerShell and `cmd`:** the guard knows the usual commands and their aliases: deleting a drive, the home folder or `.git`, everything in the current
+  directory (also `gci | ri -r -fo`, but not a loop over the files), an encoded command, `env:`, reading, copying and searching a file with secrets, and the files written by `Set-Content`,
+  `Add-Content`, `Out-File` and `Rename-Item`. It asks about `Start-Process -Verb RunAs`, `Set-ExecutionPolicy`, `Register-ScheduledTask` and `New-Service`.
+  Also in a block (`try { … }`), after an assignment and in `powershell -Command`. A variable, a function or an alias of your own can hide a command. Checked on the text of the commands (Windows in CI), not yet in a session
+  of a tool with PowerShell.
 
 **When these blocks do not work:**
 
@@ -158,7 +163,7 @@ So a block is as strong as the hooks behind it. `ck info` shows what it can see 
 ### Hooking into the tools
 
 `ck install` with adapters adds these entries itself ([adapters.md](adapters.md)): Claude Code in
-`.claude/settings.local.json` (`Bash` → `ck guard bash`, `Read|Write|Edit|MultiEdit|NotebookEdit|Grep|Glob` → `ck guard paths`),
+`.claude/settings.local.json` (`Bash|PowerShell` → `ck guard bash`, `Read|Write|Edit|MultiEdit|NotebookEdit|Grep|Glob` → `ck guard paths`),
 Codex in `.codex/hooks.json` (`Bash`, `apply_patch|Edit|Write`), Gemini in `.gemini/settings.json` (`BeforeTool`:
 `^run_shell_command$`, `^(write_file|replace|read_file|read_many_files|grep_search|search_file_content|glob)$`), Copilot in `.github/hooks/ck.json` (also `grep` and `glob`).
 The human's entries stay; `ck uninstall` removes only ours. Format details: [research/adapters](research/adapters/README.md).
