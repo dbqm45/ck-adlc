@@ -1,7 +1,7 @@
 # Bug: PowerShell commands pass the guard
 
 Path: bug
-Status: to check
+Status: verified
 Format: 2
 Base: cf74466429bf92938705449d656c4d275a8f5033
 Start: 2026-12-25T09:54:39+00:00
@@ -71,13 +71,15 @@ OK
 
 ## Checked by hand
 
-(waits for the human: `checked 6cda1175fca1f435`)
+2026-12-25T13:19:13+00:00, by the human in the conversation (session b15733bc-e56c-5bee-9213-20a35508bf8d), hash `6cda1175fca1f435`
+
+The old tests on the new code: broken
 
 ## Report
 
 ```text
 Report of the harness: PowerShell commands pass the guard
-Path: bug. Status: `to check`. Proof from 2026-12-25T10:55:06+00:00.
+Path: bug. Status: `verified`. Proof from 2026-12-25T10:55:06+00:00.
 
 What was checked:
 - the bug
@@ -91,7 +93,7 @@ Open points:
 - for the review: Changed old tests:
   - tests/test_security.py (0 removed lines)
   - tests/test_userhooks.py (1 removed line)
-- old tests on the new code: broken, because the command fails twice with the old tests (exit code 1), and it passes on the final version and on the starting version: waits for the human
+- old tests on the new code: broken, because the command fails twice with the old tests (exit code 1), and it passes on the final version and on the starting version: confirmed by the human in the conversation, 2026-12-25T13:19:13+00:00
 
 Not in this report: the verifiers and hooks at the end of the turn, and the review.
 ```
