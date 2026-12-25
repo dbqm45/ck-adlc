@@ -10,7 +10,7 @@ import subprocess
 import sys
 import time
 import unittest
-from contextlib import redirect_stdout
+from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
 from unittest import mock
 
@@ -604,6 +604,92 @@ class SectionTest(OpenPoints):
         self.write(self.rel, text.replace("\n## Checked by hand\n", "\n## DoD\n\nThe page works.\n\n## Checked by hand\n"))
         self.cli("checked")
         self.assertEqual(self.state()["status"], "done")
+
+    def test_a_file_that_is_not_of_the_last_proof(self):
+        """The records of an earlier proof cannot be confirmed as the last one, and a heading after the records does not keep a
+        report that does not hold."""
+        self.git("checkout", "-qb", "feature")
+        self.approved(MANUAL)
+        self.write("calc.py", tp.FIXED)
+        self.save()
+        self.brk()
+        self.finish()
+        self.cli("checked")
+        self.commit()
+        self.write("other.py", "x = 1\n")
+        self.finish()
+        last = self.read(self.rel)
+        self.git("checkout", "--", self.rel)
+        self.assertTrue(self.stop()["block"])
+        wrong = "a file of an earlier proof passes for the last one"
+        with self.subTest("the records of an earlier proof"):
+            state, older = self.state(), self.read(self.rel)
+            err = io.StringIO()
+            with redirect_stdout(io.StringIO()), redirect_stderr(err):
+                code = tp.paths.main(["checked"])
+            out = err.getvalue()
+            self.assertEqual(code, 1, wrong)
+            self.assertIn("has no result of the last proof", out)
+            self.assertEqual((self.state(), self.read(self.rel)), (state, older))
+        for title in ("DoD", "Approval", "After the fix", "Tests", "Proof"):
+            with self.subTest(title):
+                self.write(self.rel, last)
+                self.finish()
+                self.write(self.rel, self.read(self.rel).replace("\n## Report\n", f"\n## {title}\n\nMine.\n\n## Report\n"))
+                self.write("other.py", f"# {title}\n")
+                self.assertTrue(self.stop()["block"])
+                self.assertEqual(self.section(), "", wrong)
+        self.cli("clear")
+        with self.subTest("a second DoD of a quick change"):
+            self.quick()
+            self.write(self.rel, self.read(self.rel).replace("\n## Report\n", "\n## DoD\n\nMine.\n\n## Report\n"))
+            self.write("other.py", "x = 2\n")
+            self.assertTrue(self.stop()["block"])
+            self.assertEqual(self.section(), "", wrong)
+
+    def test_the_file_of_the_last_proof_with_more_in_it(self):
+        self.approved(MANUAL)
+        self.write("calc.py", tp.FIXED)
+        self.save()
+        self.brk()
+        self.finish()
+        text, state = self.read(self.rel), self.state()
+        for title in ("DoD", "After the fix", "Tests", "Proof", "Old tests", "Notes"):
+            with self.subTest(title):
+                tp.paths.save_state(self.root, state)
+                self.write(self.rel, text + f"\n## {title}\n\nMine.\n")
+                self.cli("checked")
+                self.assertIn(f"\n## {title}\n\nMine.\n", self.read(self.rel))
+                self.assertIn("confirmed by Test", self.section())
+        with self.subTest("line ends of Windows"):
+            tp.paths.save_state(self.root, state)
+            self.write(self.rel, text.replace("\n", "\r\n"))
+            self.cli("checked")
+        with self.subTest("proven by 0.9.1"):
+            older = json.loads(json.dumps(state))
+            del older["check"]["records"]
+            tp.paths.save_state(self.root, older)
+            self.write(self.rel, text)
+            self.cli("checked")
+
+    def test_no_confirmation_of_an_earlier_proof_of_a_bug(self):
+        self.write("tests/test_old.py", tp.case("old", "self.assertEqual(value(), 2)"))
+        self.git("checkout", "-qb", "feature")
+        self.commit()
+        self.started("bug", "--current", "2", "--expected", "1", "--unchanged", "The rest.")
+        self.write("tests/test_value.py", tp.TEST)
+        self.cli("repro", "--cmd", tp.unit(), "--expect", tp.WRONG)
+        self.write("calc.py", tp.FIXED)
+        self.write("tests/test_old.py", tp.case("old", "self.assertEqual(value(), 1)"))
+        self.cli("verify")
+        earlier = self.read(self.rel).replace("Status: to check", "Status: verified")
+        self.write("other.py", "x = 1\n")
+        self.cli("verify")
+        self.write(self.rel, earlier)
+        self.assertTrue(self.stop()["block"])
+        self.refused(self.read(self.rel), "verify")
+        self.same(self.cli("verify"))
+        self.same(self.cli("checked"))
 
     def test_a_section_of_the_task_with_this_name_stays(self):
         self.spec()

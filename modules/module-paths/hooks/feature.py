@@ -1624,6 +1624,8 @@ def close(root: Path, state: dict, text: str | None, settings: dict, status: str
         state["status"] = P.TO_CHECK
         state["check"] = {"status": status, "result": old["result"], "files": old["files"]}
         state["check"]["hash"] = check_hash(state, text, tree)
+        if text is not None:
+            state["check"]["records"] = report.records_hash(text)
         ask = ("The proof of the task itself is made. " if status != P.UNPROVEN else "") + "The human has to check:\n" + "\n".join(
             [f"- {rec['requirement']}: {shown(rec['manual'])}" for rec in manual]
             + ([f"- the old tests on the new code: {old['result']}, because {old['reason']}."
@@ -1687,7 +1689,9 @@ def cmd_checked(args, root: Path) -> int:
         return refuse(f"the text of the task or the files changed after {again}, so this confirmation would be for something else. "
                       f"Run {again} again; the human then gets a new message")
     waits = section_at(text, CHECKED)                             # written by the proof itself, with the hash of this proof
-    if not waits or text[slice(*waits)].strip() != waiting(state):
+    import report
+    if not waits or text[slice(*waits)].strip() != waiting(state) \
+            or check.get("records", report.records_hash(text)) != report.records_hash(text):       # the end of a turn wrote only the line
         return refuse(f"the task file {state['file']} has no result of the last proof, for example because an older version was "
                       f"restored. Run {again} again: it makes the proof or says what is missing; the human then gets a new message")
     chat = permission(root, "checked", state["file"], check["hash"])
@@ -1696,7 +1700,6 @@ def cmd_checked(args, root: Path) -> int:
                       f"there is no fresh permission from a message of the human. {how_to_confirm(state, settings)}")
     who, fields = use_permission(root, chat)
     at, status = P.now(), check["status"]
-    import report
     check.update({"at": at, **fields})
     state.update({"status": status, "verified" if state["path"] == "bug" else "done": at})
     known = report.saved(state) is not None                        # False: the proof is of a version without the report

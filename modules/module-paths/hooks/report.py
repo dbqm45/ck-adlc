@@ -12,6 +12,7 @@ This file is a library of `paths.py` and `feature.py`; it has no entry point of 
 
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import re
@@ -26,7 +27,7 @@ import proof as R  # noqa: E402
 import feature as F  # noqa: E402
 
 TITLE = "Report"                          # section of the task file
-FIXED = ("Approval", "After the fix", "DoD")      # the last section of a new task file, for each path
+FIXED = {"feature": "Approval", "bug": "After the fix", "quick": "DoD"}      # the last section of a new task file
 RECORDS = ("Tests", "Proof")              # sections written by a proof after it; the report is always after them
 LAST = "Not in this report: the verifiers and hooks at the end of the turn, and the review."
 WAITS = "waits for the human"
@@ -196,20 +197,33 @@ def cmd_report(args, root: Path) -> int:
 # ---------------------------------------------------------------- the section in the task file
 
 
-def records_at(two: list) -> int | None:
-    """Which of these `##` headings is the last one with records of a proof; None without any after the text of the task."""
-    fixed = max((i for i, h in enumerate(two) if h[1] in FIXED), default=len(two))
-    return max((i for i, h in enumerate(two) if h[1] in RECORDS and i > fixed), default=None)
+def records_at(text: str, two: list) -> int | None:
+    """Which of these `##` headings is the first one with records of a proof; None without any after the text of the task. The
+    human may add any heading after the records, so only the first fixed section of the path of the task counts."""
+    known = FIXED.get(F.header(text).get("Path", ""))
+    titles = (known,) if known else tuple(FIXED.values())
+    fixed = next((i for i, h in enumerate(two) if h[1] in titles), len(two))
+    return next((i for i, h in enumerate(two) if h[1] in RECORDS and i > fixed), None)
 
 
 def has_records(text: str) -> bool:
-    return records_at([h for h in F.headings(text) if h[0] == 2]) is not None
+    return records_at(text, [h for h in F.headings(text) if h[0] == 2]) is not None
+
+
+def records_hash(text: str) -> str:
+    """The hash of the records that the last proof wrote, with its tree and time, to recognize a file of another proof. The
+    same for the text before it is written and after it is read."""
+    text = re.sub("\r\n?", "\n", text)
+    two = [h for h in F.headings(text) if h[0] == 2]
+    at = records_at(text, two)
+    records = "" if at is None else text[two[at][3]:two[at + 1][2] if at + 1 < len(two) else len(text)].strip()
+    return hashlib.sha256(records.encode("utf-8", "replace")).hexdigest()
 
 
 def without_section(text: str) -> str:
     """The task file without the report of the harness: a section with this name before the records is a part of the task."""
     two = [h for h in F.headings(text) if h[0] == 2]
-    after = records_at(two)
+    after = records_at(text, two)
     for i in reversed(range(len(two) if after is None else after + 1, len(two))):
         if two[i][1] == TITLE:
             rest = text[two[i + 1][2]:] if i + 1 < len(two) else ""
