@@ -318,7 +318,8 @@ REVIEW_TASKS = 20                                   # after so many tasks a rule
 
 
 def _day(t: float) -> str:
-    return dt.datetime.fromtimestamp(t, dt.timezone.utc).date().isoformat()
+    # not fromtimestamp: on Windows it fails after the year 3000
+    return (dt.datetime(1970, 1, 1) + dt.timedelta(seconds=t)).date().isoformat()
 
 
 def _mistakes(records: list[dict]) -> tuple[dict[str, dict], dict[tuple, float]]:

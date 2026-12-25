@@ -1,6 +1,7 @@
 """Telemetry: `ck info --stats` from the hook log and git history (Stage 5)."""
 from __future__ import annotations
 
+import datetime as dt
 import json
 import os
 import subprocess
@@ -9,6 +10,7 @@ import tempfile
 import time
 import unittest
 from pathlib import Path
+from unittest import mock
 
 from ck import stats
 
@@ -18,6 +20,26 @@ ROOT = Path(__file__).resolve().parents[1]
 def git(root: Path, *args: str, env: dict | None = None) -> str:
     return subprocess.run(["git", "-C", str(root), *args], capture_output=True, text=True, check=True,
                           env=env).stdout
+
+
+class DayTest(unittest.TestCase):
+    def test_a_far_day_as_on_windows(self):
+        """fromtimestamp of Windows ends in the year 3000; a lesson edited by hand can have a later date."""
+        class Windows(dt.datetime):
+            @classmethod
+            def fromtimestamp(cls, t, tz=None):
+                if t > 32536850399:
+                    raise OSError(22, "Invalid argument")
+                return super().fromtimestamp(t, tz)
+
+        with mock.patch.object(stats.dt, "datetime", Windows):
+            for t, day in ((0, "1970-01-01"), (86399.9, "1970-01-01"), (1766684431, "2025-12-25"), (1e11 - 1, "5138-11-16"),
+                           (253402300799, "9999-12-31")):
+                try:
+                    found = stats._day(t)
+                except OSError as e:
+                    found = str(e)
+                self.assertEqual(found, day, "wrong day")
 
 
 class StatsTest(unittest.TestCase):
