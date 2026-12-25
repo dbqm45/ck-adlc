@@ -96,7 +96,7 @@ Commands are also checked after removing quotes and backslashes (`r''m -rf /`, `
 ### The guard's answer
 
 - **refusal:** code `2` and the reason on stderr; this is how all four tools block;
-- **question:** JSON in the tool's format (`permissionDecision: "ask"`, in Gemini `decision: "ask"`);
+- **question:** JSON in the tool's format (`permissionDecision: "ask"`, in Gemini `decision: "ask"`). **Codex cannot ask**: it reports `ask` as unsupported and runs the command, so for Codex a question is a refusal, and the human does it in their own terminal;
 - **no objections:** code `0` with no output, i.e. the tool's usual permissions (the guard approves nothing for the human).
 
 Without a human (`--headless`, the variable `CK_GUARD_HEADLESS=1` or `CI`) a question becomes a refusal, because in a mode without a window `ask` hangs the session (Gemini) or is rejected anyway. Every guard error (broken input, exception) is a refusal: the guard fails closed. So is a check that takes too long: the tools wait 10 s for the guard and then let the command through, so it checks in a separate process that can be stopped, and refuses by itself within 8 s (16 s with `--user`). A refusal with "took too long" means: split the command or write the text to a file with the file tool. Broken settings or an organization policy that cannot be loaded (missing copy, broken `adlc.lock.json`) do not loosen the guard: risky commands are then rejected (`deny`), and writing outside the repo is forbidden.

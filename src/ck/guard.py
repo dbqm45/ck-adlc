@@ -8,7 +8,7 @@ Input (stdin, JSON) in the form of:
 
 Decisions:
 - refusal: code 2 and the reason on stderr; this blocks in each of the four tools;
-- question to the human: JSON in the tool's format; without a human (`--headless`, `CK_GUARD_HEADLESS=1`, `CI`) it
+- question to the human: JSON in the tool's format, in Codex a refusal, because it does not support `ask`; without a human (`--headless`, `CK_GUARD_HEADLESS=1`, `CI`) it
   becomes a refusal, because in headless mode `ask` hangs the session (Gemini) or is rejected anyway;
 - no objections: code 0 without output (the tool's normal permissions; `allow` would skip the tool's questions).
 Every exception is a refusal (the guard fails closed).
@@ -1169,7 +1169,7 @@ def parse_event(data: dict, host: str | None = None) -> Event:
         tool, ti = data.get("toolName"), data.get("toolArgs")
     else:
         if not host:
-            host = "gemini" if data.get("hook_event_name") == "BeforeTool" else "claude"
+            host = "gemini" if data.get("hook_event_name") == "BeforeTool" else "codex" if "turn_id" in data else "claude"
         tool, ti = data.get("tool_name"), data.get("tool_input")
     if isinstance(ti, str):
         try:
@@ -1296,6 +1296,9 @@ def respond(host: str, decision: str, reason: str, no_human: bool) -> tuple[int,
     """(code, stdout, stderr) in the tool's format."""
     if decision == ASK and no_human:
         decision, reason = DENY, f"{reason} (no human to approve, so refused)"
+    if decision == ASK and host == "codex":              # Codex reports `ask` as unsupported and runs the command
+        decision, reason = DENY, (f"{reason} (Codex cannot ask the human, so refused. A yes in the conversation does not change this and "
+                                  "another form of the command is no way out: give the human the exact command or change to make themself)")
     msg = f"ck guard: {reason}"
     if decision == DENY:
         return 2, "", msg + "\n"

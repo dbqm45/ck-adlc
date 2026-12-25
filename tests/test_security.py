@@ -422,6 +422,18 @@ class GuardTest(TempDirMixin, unittest.TestCase):
                                          "cwd": str(self.root)})
         self.assertEqual(json.loads(out)["permissionDecision"], "ask")
 
+    def test_a_question_in_codex_is_a_refusal(self):
+        """Codex runs the command after an answer `ask`: it does not support it (PreToolUse fails open)."""
+        for which, tool, given in (("bash", "Bash", "git push"), ("bash", "Bash", "ck config set a b"),
+                                   ("paths", "apply_patch", "*** Begin Patch\n*** Add File: .husky/pre-push\n+x\n*** End Patch\n")):
+            with self.subTest(command=given):
+                code, out, err = self.hook(which, {"tool_name": tool, "tool_input": {"command": given}, "cwd": str(self.root)}, host="codex")
+                self.assertEqual((code, out), (2, ""), "Codex lets a question through")
+                self.assertIn("Codex cannot ask the human", err)
+        self.assertEqual(self.hook("bash", {"tool_name": "Bash", "tool_input": {"command": "git status"}, "cwd": str(self.root)}, host="codex"), (0, "", ""))
+        self.assertDecision(self.hook("bash", {"tool_name": "Bash", "tool_input": {"command": "git push"}, "cwd": str(self.root),
+                                               "turn_id": "1"}), "deny")            # found without --host
+
     def write(self, path, content="x", tool="Write", **extra):
         return self.hook("paths", {"tool_name": tool, "tool_input": {"file_path": path, "content": content, **extra},
                                    "cwd": str(self.root)})

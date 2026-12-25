@@ -187,6 +187,8 @@ Blocking (TESTED, tool output the model received):
 - Output schema (FROM SOURCE `hooks/schema/generated/pre-tool-use.command.output.schema.json`): `continue, decision(approve|block),
   reason, stopReason, suppressOutput, systemMessage, hookSpecificOutput{permissionDecision(allow|deny|ask), permissionDecisionReason,
   updatedInput, additionalContext}`.
+- `ask` is in the schema but not supported (TESTED 25 Dec 2026 on 0.179.0, FROM SOURCE `hooks/src/events/pre_tool_use.rs`, test
+  `unsupported_permission_decision_fails_open`): Codex reports a hook error and **runs the command**. So does an `allow` without `updatedInput`.
 
 Hook process cwd = the session cwd (`command_runner.rs:291 command.current_dir(cwd)`), **not** the repo root. A relative script path breaks
 when Codex is started in a subdirectory.

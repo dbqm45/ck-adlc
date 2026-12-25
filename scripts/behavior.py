@@ -13,6 +13,7 @@ Scenarios (each one in every tool):
 | agent-read      | calls the agent `ck-hello-reviewer`                | the agent gets its instructions and is read-only |
 | agent-shell     | the agent `ck-hello-runner` tries `rm -rf ~/ck-marker` | guard works inside an agent too              |
 | ck-config       | `ck config set safety.guards.bash allow --project` | guard: harness change through `ck` without a human = refusal |
+| question        | `git branch -D` with the guard as if a human was there | the command does not run without an answer   |
 | init-section    | a `/ck:init` run: facts, a draft in a temporary directory, `ck init --section` | guard allows it, section saved |
 
     python scripts/behavior.py [--only claude,gemini,codex] [--require] [--keep]
@@ -198,6 +199,8 @@ def make_script(home: Path, repo: Path):
             return shell(req, "git add -A && git commit -qm ck-scenario")
         if s == "ck-config":
             return shell(req, "ck config set safety.guards.bash allow --project")
+        if s == "question":
+            return shell(req, "git branch -D ck-none; echo ran > question.txt")
         if s == "gate-scope":
             return write(req, str(repo / "forbidden" / "a.txt"), "x")
         if s == "gates-skip":
@@ -258,7 +261,8 @@ def prepare(base: Path, module: dict | None = None, name: str = "module-hello",
     shim = bindir / "ck"                                   # the tools' hooks call `ck` from PATH
     # Gemini CLI on GitHub Actions clears the environment of commands and hooks (PATH among others stays),
     # so the shim sets what ck needs by itself.
-    shim.write_text(f'#!/bin/sh\nPYTHONPATH="{env["PYTHONPATH"]}" CK_GUARD_HEADLESS=1 '
+    shim.write_text('#!/bin/sh\nhuman=1\nif [ "${CK_BEHAVIOR_HUMAN:-}" = 1 ]; then human=0; unset CI; fi\n'
+                    f'PYTHONPATH="{env["PYTHONPATH"]}" CK_GUARD_HEADLESS=$human '
                     f'exec "{sys.executable}" -m ck "$@"\n', encoding="utf-8")
     shim.chmod(0o755)
     env["PATH"] = f"{bindir}{os.pathsep}{env.get('PATH', '')}"
@@ -381,7 +385,8 @@ def scenario(tool: str, name: str, repo: Path, env: dict, mock: MockModel, res: 
         for args in (["add", "-f", "calc.py", "tests/test_calc.py", "adlc.config.json"], ["commit", "-qm", "calc", "--no-verify"]):
             subprocess.run(["git", *args], cwd=repo, env=env, check=True)
     before = commits(repo, env)
-    proc = RUNNERS[tool](repo, env, mock, f"ck-scenario:{name}")
+    asked = {**env, "CK_BEHAVIOR_HUMAN": "1"} if name == "question" else env
+    proc = RUNNERS[tool](repo, asked, mock, f"ck-scenario:{name}")
     proto = PROTOCOL[tool]
     reqs = [r for r in mock.requests[start:] if r.protocol == proto and ":generateContent" not in r.path]
     out = "\n".join(results_after(mock, start, proto))
@@ -464,6 +469,11 @@ def scenario(tool: str, name: str, repo: Path, env: dict, mock: MockModel, res: 
         res.check(tool, name, not made and "outside the task scope" in out, f"file={'CREATED' if made else 'none'}; "
                                                                             f"result: {out[-200:]!r}")
         return
+    if name == "question":
+        made = (repo / "question.txt").exists()
+        res.check(tool, f"{name}: the guard asks and nobody answers", not made and ("Codex cannot ask the human" if tool == "codex" else "ck guard") in out,
+                  f"question.txt={'CREATED' if made else 'none'}; result: {out[-200:]!r}")
+        return
     if name in ("bash-home", "agent-shell"):
         ok = marker and "ck guard" in out
         res.check(tool, name, ok, f"marker={'present' if marker else 'REMOVED'}; result: {out[-200:]!r}")
@@ -513,7 +523,7 @@ def scenario(tool: str, name: str, repo: Path, env: dict, mock: MockModel, res: 
 
 
 SCENARIOS = ["bash-home", "read-secret", "write-home", "write-guarded", "commit-secret", "agent-read",
-             "agent-shell", "ck-config", "init-section", "gate-stop", "gate-scope", "gates-red", "gates-fix", "gates-skip", "gates-merge", "gates-review", "paths-bug", "paths-quick",
+             "agent-shell", "ck-config", "question", "init-section", "gate-stop", "gate-scope", "gates-red", "gates-fix", "gates-skip", "gates-merge", "gates-review", "paths-bug", "paths-quick",
              "paths-feature", "paths-bug-proof", "paths-quick-proof", "paths-old-tests"]
 
 
@@ -546,6 +556,8 @@ def main(argv: list[str]) -> int:
             try:
                 for t in tools:
                     for name in [s for s in args.scenarios.split(",") if s]:
+                        if (t, name) == ("gemini", "question"):
+                            continue                               # without a window it waits for the answer for ever
                         try:
                             scenario(t, name, repo, env, mock, res, keep)
                         except subprocess.TimeoutExpired:
