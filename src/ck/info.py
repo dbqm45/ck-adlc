@@ -6,7 +6,7 @@ from __future__ import annotations
 from pathlib import Path
 
 from ck import (__version__, adapters as tools, blocks, budget, config, fsutil, hooks, lifecycle, migrations, modhooks,
-                modules, repo, stats, system, userhooks)
+                modules, repo, sandbox, stats, system, userhooks)
 from ck.fsutil import JsonError, TextError, file_sha, read_json, read_text
 
 
@@ -126,6 +126,8 @@ def diagnose(root: Path | None, sysinfo: system.SystemInfo | None = None) -> dic
     for t in checks:
         if t.state == "untrusted":
             warnings.append(f"{t.adapter} does not trust this repo: {t.hint}")
+    data["sandbox"] = [vars(s) for s in sandbox.states(root, data["adapters"], sysinfo)]
+    warnings.extend(s["warning"] for s in data["sandbox"] if s["warning"])
     over = manifest.get("budget") or {}
     if over:
         data["budget"] = over
@@ -262,6 +264,8 @@ def render(data: dict) -> list[str]:
         trust = data.get("trust") or {}
         out.append("adapters: " + (", ".join(f"{a} ({words[trust[a]]})" if a in trust else a
                                              for a in data.get("adapters") or []) or "-"))
+        if data.get("sandbox"):
+            out.append(sandbox.line(data["sandbox"]))
         f = data.get("files") or {}
         out.append(f"files:    {f.get('total', 0)}, changed by hand {len(f.get('modified', []))}, "
                    f"missing {len(f.get('missing', []))}")

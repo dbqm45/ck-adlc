@@ -95,6 +95,9 @@ ck info
 Expected: `trusted` next to each tool and `✓ no problems` at the end. Every problem comes with
 the command that fixes it.
 
+The line `sandbox:` says whether the sandbox of each tool is on in its settings. ck does not turn it on; `ck install` says how you do it, and
+[security.md](security.md#4-the-sandbox-of-the-tools) what it stops.
+
 ## 5. First command (about 2 min)
 
 In the tool run `/ck:init` (in Codex `$ck:init`, in Copilot `/ck-init`). The agent gathers facts about the repo

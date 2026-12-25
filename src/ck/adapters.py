@@ -620,6 +620,13 @@ def gemini_unacknowledged(root: Path) -> list[str]:
 
 
 def trust(root: Path, adapters: list[str]) -> list[Trust]:
-    """Whether each tool trusts the repo. Only reads files in the home directory; no file = unknown."""
-    home = tool_home()
-    return [TRUST[a](root, home) for a in adapters if a in TRUST]
+    """Whether each tool trusts the repo. Only reads files in the home directory; no file or one with content of another
+    shape = unknown."""
+    home, out = tool_home(), []
+    for a in adapters:
+        if a in TRUST:
+            try:
+                out.append(TRUST[a](root, home))
+            except (AttributeError, TypeError, ValueError, RecursionError):
+                out.append(Trust(a, "unknown"))
+    return out

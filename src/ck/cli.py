@@ -11,7 +11,7 @@ import sys
 from pathlib import Path
 
 from ck import __version__
-from ck import adapters, blocks, config, facts, info, lifecycle, migrations, modules, repo, selfver, system
+from ck import adapters, blocks, config, facts, info, lifecycle, migrations, modules, repo, sandbox, selfver, system
 from ck.fsutil import JsonError, TextError
 
 EXIT_OK, EXIT_PROBLEM, EXIT_USAGE = 0, 1, 2
@@ -143,6 +143,9 @@ def cmd_install(args: argparse.Namespace, input_fn=input, interactive: bool | No
     if mode == "shared" and pending:
         out.say(f"Shared mode: add {', '.join(pending)} to a commit (ck does not commit by itself).")
         out.data["commit"] = pending
+    found = sandbox.states(root, adapters, sysinfo)
+    out.data["sandbox"] = [vars(s) for s in found]
+    out.say(*sandbox.hints(found))
     if result.plan.conflicts:
         out.err("conflicting files were left unchanged (above); --force overwrites them after a backup")
         return out.done(EXIT_PROBLEM)

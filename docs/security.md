@@ -203,8 +203,59 @@ adds the same hooks to the settings of the person ([ADR-0020](adr/0020-hooks-in-
   the name of the command has to be visible. Bash syntax is read; in PowerShell and `cmd` a quote or an escape can be read
   differently.
 
-- **A script run from a file** (`./deploy.sh`, `npm run x`) is not checked before execution: the guard sees only the command. The tool's sandbox protects against this. The same goes for a delete inside a program or a migration that the project runs. The real protection for a database is an account without the right to delete, a separate development database and a backup: do not give the agent production credentials.
+- **A script run from a file** (`./deploy.sh`, `npm run x`) is not checked before execution: the guard sees only the command. The tool's sandbox limits what such a script can do, when it is on ([section 4](#4-the-sandbox-of-the-tools)). The same goes for a delete inside a program or a migration that the project runs. The real protection for a database is an account without the right to delete, a separate development database and a backup: do not give the agent production credentials.
 - **A developer's machine is not a trust boundary**: a human can change files and skip the hook. The repo gives the guarantee: review, CODEOWNERS and the scan in CI (`--since`).
 - **The approval of a spec** (`module-paths`) stops a mistake and a shortcut, not an agent that deliberately evades it, e.g. with a script that writes the task state or the session record ([ADR-0018](adr/0018-approval-in-chat-and-resume.md)). The commands of the saved tests are in the spec file; `finish` runs only those whose fingerprint is in the local state, and after `resume` the human sees them, with the breaks, before the approval ([ADR-0021](adr/0021-a-test-for-every-requirement.md)).
 - **A proof is not a sandbox** ([ADR-0022](adr/0022-done-means-proven.md)): `test`, `break`, `finish`, `repro`, `verify` and the setting `paths.proof.prepare` run commands of the project with the rights of the user. The copy protects the files of the repo from the proof, nothing more: linked dependency folders, databases and services are shared. The check by hand (`checked <hash>`) has the same limits as the approval of a spec. The run of the old tests on the new code ([ADR-0023](adr/0023-old-tests-on-the-new-code.md)) takes its command and settings from the commit the task started from, so the task cannot choose them, but a script that this command starts comes from the current files.
 - **The patterns are a heuristic**: they recognize typical secrets and commands, not every possible one. False alarms are removed with exceptions, and the rules in `AGENTS.md` tell the agent what not to do, also when the guard does not recognize something.
+
+## 4. The sandbox of the tools
+
+The guard reads the text of a command before it runs. It does not see what a script, a program or an alias does afterwards. The sandbox of a
+tool works while the command runs: the operating system or a container limits it, whatever its text was, so it also covers a script run from a
+file. The two do not replace each other: the guard asks the human and knows secrets, the sandbox does not read the intent of a command.
+
+`ck info` shows for each installed tool what its settings say, and `ck install` says how to turn the sandbox on. **ck changes no setting of a
+tool for it**: the human does.
+
+| Tool | How to turn it on | Default | Where it works | What stays outside |
+| --- | --- | --- | --- | --- |
+| Claude Code | `/sandbox` (this project), or `"sandbox": {"enabled": true}` in `~/.claude/settings.json` | off | macOS (nothing to install), Linux and WSL2 (need bubblewrap and socat); not on native Windows | the tools Read, Edit, Write, WebFetch and WebSearch, command hooks, local MCP servers. Inside are the commands of Bash, PowerShell and Monitor and what they start |
+| Codex | `sandbox_mode = "workspace-write"` (or `"read-only"`) in `~/.codex/config.toml` | on in a trusted repo on Linux ([tested](research/adapters/codex.md)); elsewhere ck does not know it | Linux; ck has not checked other systems | not checked by ck |
+| Gemini CLI | `"tools": {"sandbox": true}` in `~/.gemini/settings.json`, or the variable `GEMINI_SANDBOX` | off | with Docker or Podman, which have to run; macOS with `sandbox-exec`; `runsc` and `lxc` only on Linux | not checked by ck |
+| Copilot CLI | `/sandbox enable`, stored in `~/.copilot/settings.json`; an enterprise can force it, a file in the repo cannot set it (search) | off | not checked by ck | not checked by ck |
+
+- **It is no full protection.** The documentation of Claude Code says that its sandbox "isn't a security boundary". By default the agent may ask
+  to run a command outside it (`sandbox.allowUnsandboxedCommands` is `true`). When the sandbox cannot start, Claude Code runs the commands
+  without it, unless `sandbox.failIfUnavailable` is `true`; then it does not start. `ck info` warns when the sandbox is on in the settings, but
+  this is Windows outside WSL or `bwrap` or `socat` is missing.
+- **Side effects.** A command that needs the network or a folder outside the project can ask or fail: `git push`, installing packages, a tool with
+  its cache in the home directory. In Codex `.git`, `.agents` and `.codex` are read-only in the mode `workspace-write`
+  ([research](research/adapters/codex.md)).
+
+### What `ck info` says
+
+- **on in the settings**: a file or a variable asks for the sandbox, or it is the default of the tool. ck does not see whether it really started.
+- **off in the settings**: a file or a variable turns it off, or nothing that ck can read turns it on and the default is off.
+- **unknown**: ck cannot say, and the reason is next to it: a file that cannot be read, a value ck does not know, a `profile` or
+  `default_permissions` of Codex, which can change the mode, Codex without any setting outside a trusted repo on Linux, or a settings file in a
+  repo that the tool does not trust or whose trust ck does not know. For Codex only an entry of the repo itself counts as trust.
+
+It does not see:
+
+- flags of the command line;
+- settings from a server, from MDM or from the Windows registry;
+- layers of Codex from the cloud, from parent folders and from an administrator (except `/etc/codex/config.toml` on Linux and macOS);
+- a `.env` file, the system defaults of Gemini CLI and its system file moved to another place;
+- settings files in a subfolder in which the tool was started: ck reads those in the main folder of the repo;
+- WSL1, which ck does not tell from WSL2;
+- in a linked git worktree the `.claude/settings.local.json` of the main checkout, which Claude Code uses there: ck reads the one in the worktree.
+
+In these cases the state in `ck info` can be wrong, also `on` for a sandbox that is off.
+
+Sources, read on 25 Dec 2026: Claude Code [overview](https://code.claude.com/docs/en/sandboxing),
+[setup](https://code.claude.com/docs/en/sandbox-setup) and [reference](https://code.claude.com/docs/en/sandbox-reference);
+[Gemini CLI](https://github.com/google-gemini/gemini-cli/blob/main/docs/cli/sandbox.md). Known only through a web search, the pages themselves
+were not read: Codex [security](https://developers.openai.com/codex/agent-approvals-security) and
+[settings](https://developers.openai.com/codex/config-reference);
+[Copilot CLI](https://docs.github.com/en/copilot/how-tos/cloud-and-local-sandboxes/configuring-local-sandbox-settings).

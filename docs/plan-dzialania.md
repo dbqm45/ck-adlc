@@ -310,7 +310,8 @@ Kolejność przyjęta 24 gru 2026: najpierw dowody i pomiar, nowe funkcje dopier
 3. Małe porządki
    - [x] Tabela narzędzi: co w którym jest twardą blokadą, a co tylko prośbą w instrukcji (`docs/security.md`)
    - [x] Instalacja z przypiętą wersją i sumą kontrolną obok `curl | sh` (`docs/installation.md`)
-   - [ ] `ck info` mówi, czy izolacja (sandbox) narzędzia jest włączona; `ck install` pomaga ją ustawić
+   - [x] `ck info` mówi, czy izolacja (sandbox) narzędzia jest włączona w ustawieniach; `ck install` podpowiada, jak ją włączyć,
+     i niczego nie zmienia (`docs/security.md`)
    - [x] Dokumentacja: `gitleaks` w CI obok własnego skanu sekretów (`docs/security.md`)
    - [x] Codex wykonywał polecenie, o które strażnik pytał człowieka: teraz odmowa
    - [x] Strażnik: `grep_search` w Gemini i narzędzie `PowerShell` w Claude Code przechodziły bez kontroli (próby ze zbioru tf)

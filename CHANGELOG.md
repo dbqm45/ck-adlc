@@ -32,6 +32,7 @@ All notable changes to ck-adlc. Format: Keep a Changelog; versions: SemVer.
 - **evals:** `scripts/overhead.py` measures the hooks and the commands of the three paths on a small example, without a model.
 - **guard:** long commands are checked about a fifth faster; the answers stay the same.
 - **core:** `ck info --stats` shows finished tasks and how many of them were not proven.
+- **core:** `ck info` shows for each installed tool whether its own sandbox is on in the settings, off or unknown, and which file or variable says so (`sandbox` in `--json`). It warns when the sandbox of Claude Code is on, but cannot start here (Windows outside WSL, no `bwrap` or `socat`). `ck install` says how to turn it on; ck changes no setting of a tool for it ([docs/security.md](docs/security.md#4-the-sandbox-of-the-tools)).
 ### Changed
 - **paths:** `finish` of a quick change needs `--cmd` or `--unproven`; `repro` and `verify` refuse a test that does not load (`--load` for a bug in loading itself) and a command that failed only because its script was missing. A spec in the old format finishes as `done, not proven`.
 - **paths:** new task files have `Format: 2` and `Base:` in the header, and their proofs are lines of JSON. Specs started earlier keep their hash and approval and finish as before; the messages before the approval say what is not checked in them.

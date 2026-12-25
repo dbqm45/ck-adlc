@@ -10,8 +10,9 @@ SRC = Path(__file__).resolve().parents[1] / "src"
 if str(SRC) not in sys.path:
     sys.path.insert(0, str(SRC))
 
-# the tests may themselves run in the shell of Claude Code: its session and settings must not reach them
-for _k in ("CLAUDECODE", "CLAUDE_CODE_SESSION_ID", "CLAUDE_PROJECT_DIR", "CLAUDE_CONFIG_DIR"):
+# the tests may themselves run in the shell of a tool: its session and settings must not reach them
+for _k in ("CLAUDECODE", "CLAUDE_CODE_SESSION_ID", "CLAUDE_PROJECT_DIR", "CLAUDE_CONFIG_DIR",
+           "CODEX_HOME", "GEMINI_CLI_HOME", "GEMINI_SANDBOX", "COPILOT_HOME"):
     os.environ.pop(_k, None)
 
 

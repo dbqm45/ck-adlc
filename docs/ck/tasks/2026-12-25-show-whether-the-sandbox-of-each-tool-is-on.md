@@ -1,7 +1,7 @@
 # Feature: Show whether the sandbox of each tool is on
 
 Path: feature
-Status: approved
+Status: to check
 Format: 2
 Base: c6cd1f37dadeca3e84c6c057562b7f807f8ab03f
 Start: 2026-12-25T13:57:28+00:00
@@ -125,3 +125,63 @@ Three rounds, the first one ended with a conflict (a project file in a repo that
 2026-12-25T14:48:11+00:00, by the human in the conversation (session b15733bc-e56c-5bee-9213-20a35508bf8d), hash `1f0fba6cabe76a42`
 
 Changing the spec after approval requires a new review and approval.
+
+## Old tests
+
+```json
+{"files": ["tests/helpers.py"], "command": "python scripts/verify.py test", "result": "hold", "reason": "the command passes on the new code with the old tests in place"}
+```
+
+## Tests
+
+```json
+{"requirement": 1, "text": "529006a5e7d301aa", "cmd": "PYTHONPATH=src:tests:scripts python3 -m unittest test_sandbox.StateTest test_sandbox.ManagedPathsTest", "expect": "ck does not know the state of the sandbox", "code": 1, "files": "all", "with": [], "note": "", "at": "2026-12-25T14:53:36+00:00", "break": {"patch": "--- a/src/ck/sandbox.py\n+++ b/src/ck/sandbox.py\n@@ -112,7 +112,7 @@\n         if p.value is DAMAGED:\n             return State(adapter, \"unknown\", p.source, f\"{p.source} cannot be read or parsed\")\n         trust = _trust(root, adapter) if p.project else \"trusted\"\n-        if trust != \"trusted\":\n+        if trust == \"unknown\":\n             return State(adapter, \"unknown\", p.source, \"the repo is not trusted\" if trust == \"untrusted\"\n                          else \"ck does not know whether the repo is trusted\")\n         state = words.get(p.value) if isinstance(p.value, (bool, str)) else None\n", "expect": "('on', '.claude/settings.local.json') != ('unknown', '.claude/settings.local.json')", "at": "2026-12-25T14:53:39+00:00", "code": 1}, "result": {"final": 0, "old": 1, "files": "all", "break": 1, "tree": "a897c9e895c622cc89b43228fc2e060a537c281c", "at": "2026-12-25T15:14:13+00:00"}}
+{"requirement": 2, "text": "60ce59109e870e1d", "cmd": "PYTHONPATH=src:tests:scripts python3 -m unittest test_sandbox.StartTest", "expect": "ck does not know the state of the sandbox", "code": 1, "files": "all", "with": [], "note": "", "at": "2026-12-25T14:53:36+00:00", "break": {"patch": "--- a/src/ck/sandbox.py\n+++ b/src/ck/sandbox.py\n@@ -160,7 +160,7 @@\n     if sysinfo.os == \"windows\":\n         why, fix = \"it does not work on Windows outside WSL2\", \"run Claude Code in WSL2\"\n     elif sysinfo.os == \"linux\":\n-        lacking = [p for p in (\"bwrap\", \"socat\") if not shutil.which(p)]\n+        lacking = [p for p in (\"bwrap\",) if not shutil.which(p)]\n         if not lacking:\n             return \"\"\n         why = f\"{' and '.join(lacking)} {'is' if len(lacking) == 1 else 'are'} not in PATH\"\n", "expect": "no warning about the missing program", "at": "2026-12-25T14:53:44+00:00", "code": 1}, "result": {"final": 0, "old": 1, "files": "all", "break": 1, "tree": "a897c9e895c622cc89b43228fc2e060a537c281c", "at": "2026-12-25T15:14:13+00:00"}}
+{"requirement": 3, "text": "14565da59aad741f", "cmd": "PYTHONPATH=src:tests:scripts python3 -m unittest test_sandbox.InfoTest", "expect": "ck does not know the state of the sandbox", "code": 1, "files": "all", "with": [], "note": "", "at": "2026-12-25T14:53:37+00:00", "break": {"patch": "--- a/src/ck/info.py\n+++ b/src/ck/info.py\n@@ -264,7 +264,7 @@\n         trust = data.get(\"trust\") or {}\n         out.append(\"adapters: \" + (\", \".join(f\"{a} ({words[trust[a]]})\" if a in trust else a\n                                              for a in data.get(\"adapters\") or []) or \"-\"))\n-        if data.get(\"sandbox\"):\n+        if data.get(\"sandbox\") and data[\"problems\"]:\n             out.append(sandbox.line(data[\"sandbox\"]))\n         f = data.get(\"files\") or {}\n         out.append(f\"files:    {f.get('total', 0)}, changed by hand {len(f.get('modified', []))}, \"\n", "expect": "no line about the sandbox in ck info", "at": "2026-12-25T14:53:47+00:00", "code": 1}, "result": {"final": 0, "old": 1, "files": "all", "break": 1, "tree": "a897c9e895c622cc89b43228fc2e060a537c281c", "at": "2026-12-25T15:14:13+00:00"}}
+{"requirement": 4, "text": "fa14321f2f1c968b", "cmd": "PYTHONPATH=src:tests:scripts python3 -m unittest test_sandbox.InstallTest", "expect": "ck does not know the state of the sandbox", "code": 1, "files": "all", "with": [], "note": "", "at": "2026-12-25T14:53:38+00:00", "break": {"patch": "--- a/src/ck/sandbox.py\n+++ b/src/ck/sandbox.py\n@@ -226,7 +226,7 @@\n     \"\"\"For `ck install`: what the human does for each tool whose sandbox is not on, and a link to the docs.\"\"\"\n     out = []\n     for s in found:\n-        if s.state == \"on\":\n+        if s.state != \"unknown\":\n             continue\n         if s.state == \"unknown\":\n             text = f\"unknown ({s.reason})\"\n", "expect": "ck install does not say how to turn the sandbox on", "at": "2026-12-25T14:53:51+00:00", "code": 1}, "result": {"final": 0, "old": 1, "files": "all", "break": 1, "tree": "a897c9e895c622cc89b43228fc2e060a537c281c", "at": "2026-12-25T15:14:13+00:00"}}
+{"requirement": 5, "manual": "the human reads the section on the sandbox in docs/security.md", "result": {"tree": "a897c9e895c622cc89b43228fc2e060a537c281c", "at": "2026-12-25T15:14:13+00:00"}}
+```
+
+## Checked by hand
+
+(waits for the human: `checked a4da61912a8fc96c`)
+
+## Report
+
+```text
+Report of the harness: Show whether the sandbox of each tool is on
+Path: feature. Status: `to check`. Proof from 2026-12-25T15:20:46+00:00.
+
+What was checked:
+- requirement 1: **The state of each installed tool.** A new `src/ck/sandbox.py` gives for a tool `on`, `off` or `unknown`, the source (a…
+  command: PYTHONPATH=src:tests:scripts python3 -m unittest test_sandbox.StateTest test_sandbox.ManagedPathsTest
+  on the old version: fails with the expected message `ck does not know the state of the sandbox` (exit code 1)
+  on the final version: passes
+  with the break: fails with the expected message `('on', '.claude/settings.local.json') != ('unknown', '.claude/settings.local.json')` (exit code 1)
+- requirement 2: **On in the settings, but it cannot start here.** When the state of Claude Code is `on`, `ck info` checks what can be ch…
+  command: PYTHONPATH=src:tests:scripts python3 -m unittest test_sandbox.StartTest
+  on the old version: fails with the expected message `ck does not know the state of the sandbox` (exit code 1)
+  on the final version: passes
+  with the break: fails with the expected message `no warning about the missing program` (exit code 1)
+- requirement 3: **`ck info` shows it.** In a repo with ck one line `sandbox:` for the installed tools, for example
+  command: PYTHONPATH=src:tests:scripts python3 -m unittest test_sandbox.InfoTest
+  on the old version: fails with the expected message `ck does not know the state of the sandbox` (exit code 1)
+  on the final version: passes
+  with the break: fails with the expected message `no line about the sandbox in ck info` (exit code 1)
+- requirement 4: **`ck install` says how to turn it on.** When the installation was written, also with files left unchanged, there is one…
+  command: PYTHONPATH=src:tests:scripts python3 -m unittest test_sandbox.InstallTest
+  on the old version: fails with the expected message `ck does not know the state of the sandbox` (exit code 1)
+  on the final version: passes
+  with the break: fails with the expected message `ck install does not say how to turn the sandbox on` (exit code 1)
+- requirement 5: **The documentation says what it means.** `docs/security.md` gets a section with: what the sandbox stops and the guard d…
+  no command: it is checked by hand
+- old tests on the new code: hold, because the command passes on the new code with the old tests in place
+  command: python scripts/verify.py test
+
+Open points:
+- for the review: Changed old tests whose old content still passes: the change was not needed, or the test got weaker:
+  - tests/helpers.py (2 removed lines)
+- requirement 5 is checked by hand (the human reads the section on the sandbox in docs/security.md): waits for the human
+
+Not in this report: the verifiers and hooks at the end of the turn, and the review.
+```
