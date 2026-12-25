@@ -957,10 +957,10 @@ class TimeTest(Base):
             stat = Path(f"/proc/{pid}/stat")
             try:
                 os.kill(pid, 0)
-            except ProcessLookupError:
+                if stat.parent.parent.is_dir() and stat.read_text().rsplit(")", 1)[1].split()[0] == "Z":
+                    return                                              # ended, waits only for its parent
+            except (ProcessLookupError, FileNotFoundError):             # also between the two lines
                 return
-            if stat.exists() and stat.read_text().rsplit(")", 1)[1].split()[0] == "Z":
-                return                                                  # ended, waits only for its parent
             time.sleep(0.1)
         os.kill(pid, 9)
         self.fail("the verifier still runs")
