@@ -1,7 +1,7 @@
 # Feature: Show whether the sandbox of each tool is on
 
 Path: feature
-Status: to check
+Status: done
 Format: 2
 Base: c6cd1f37dadeca3e84c6c057562b7f807f8ab03f
 Start: 2026-12-25T13:57:28+00:00
@@ -144,13 +144,15 @@ Changing the spec after approval requires a new review and approval.
 
 ## Checked by hand
 
-(waits for the human: `checked a4da61912a8fc96c`)
+2026-12-25T16:50:12+00:00, by the human in the conversation (session b15733bc-e56c-5bee-9213-20a35508bf8d), hash `a4da61912a8fc96c`
+
+Requirements: 5
 
 ## Report
 
 ```text
 Report of the harness: Show whether the sandbox of each tool is on
-Path: feature. Status: `to check`. Proof from 2026-12-25T15:20:46+00:00.
+Path: feature. Status: `done`. Proof from 2026-12-25T15:20:46+00:00.
 
 What was checked:
 - requirement 1: **The state of each installed tool.** A new `src/ck/sandbox.py` gives for a tool `on`, `off` or `unknown`, the source (a…
@@ -181,7 +183,7 @@ What was checked:
 Open points:
 - for the review: Changed old tests whose old content still passes: the change was not needed, or the test got weaker:
   - tests/helpers.py (2 removed lines)
-- requirement 5 is checked by hand (the human reads the section on the sandbox in docs/security.md): waits for the human
+- requirement 5 is checked by hand (the human reads the section on the sandbox in docs/security.md): confirmed by the human in the conversation, 2026-12-25T16:50:12+00:00
 
 Not in this report: the verifiers and hooks at the end of the turn, and the review.
 ```
