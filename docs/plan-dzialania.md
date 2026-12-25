@@ -308,10 +308,17 @@ Kolejność przyjęta 24 gru 2026: najpierw dowody i pomiar, nowe funkcje dopier
    - [x] Pomiar czasu, który dokłada harness, osobno dla każdej ścieżki; szybka zmiana ma zostać szybka (`ck info --stats`,
      `scripts/overhead.py`)
 3. Małe porządki
-   - [ ] Tabela narzędzi: co w którym jest twardą blokadą, a co tylko prośbą w instrukcji
-   - [ ] Instalacja z przypiętą wersją i sumą kontrolną obok `curl | sh`
+   - [x] Tabela narzędzi: co w którym jest twardą blokadą, a co tylko prośbą w instrukcji (`docs/security.md`)
+   - [x] Instalacja z przypiętą wersją i sumą kontrolną obok `curl | sh` (`docs/installation.md`)
    - [ ] `ck info` mówi, czy izolacja (sandbox) narzędzia jest włączona; `ck install` pomaga ją ustawić
-   - [ ] Dokumentacja: `gitleaks` w CI obok własnego skanu sekretów
+   - [x] Dokumentacja: `gitleaks` w CI obok własnego skanu sekretów (`docs/security.md`)
+   - [x] Codex wykonywał polecenie, o które strażnik pytał człowieka: teraz odmowa
+   - [ ] Strażnik: `grep_search` w Gemini i narzędzie `PowerShell` w Claude Code przechodzą bez kontroli
+   - [ ] Strażnik: narzędzia serwerów MCP przechodzą bez kontroli (osobna specyfikacja)
+   - [ ] Copilot obok Claude Code w trybie prywatnym: sprawdzić, czy pytanie strażnika dociera (potrzebny token)
+   - [ ] Codex: `onFailure` w hookach, żeby błąd hooka zatrzymywał polecenie (zmiana wymaga ponownej zgody w `/hooks`)
+   - [ ] `/ck:lessons` w Codex: `git push` podać człowiekowi do uruchomienia
+   - [ ] `module-paths`: plik zadania z poprzedniego dowodu i własna sekcja `## DoD` po wynikach (rzadkie, z recenzji 0.9.1)
    - [ ] Lekcje: przegląd i wygaszanie reguł
 4. Pomiar na cudzym repo
    - [ ] 10–15 zwykłych zadań z ck-adlc i bez: błędy, regresje, zbędne zmiany, czas, fałszywe blokady (płatne: zgoda

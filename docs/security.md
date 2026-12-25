@@ -67,6 +67,23 @@ The hook can be skipped (`git commit --no-verify`), so CI should scan the same t
 
 `--since <ref>` scans the lines added from the common ancestor with `<ref>` to `HEAD`. `ck guard secrets <files>` scans the given files in full. `--json` gives output for further processing.
 
+**A second scanner beside it.** Our scan knows the common secrets; [gitleaks](https://github.com/gitleaks/gitleaks) has many more
+patterns and is written by other people, so one finds what the other misses. For GitHub Actions, after `actions/checkout` with `fetch-depth: 0`:
+
+```yaml
+- name: second secret scan (gitleaks)
+  run: >
+    docker run --rm -v "$PWD:/repo"
+    ghcr.io/gitleaks/gitleaks:v8.30.1@sha256:c00b6bd0aeb3071cbcb79009cb16a60dd9e0a7c60e2be9ab65d25e6bc8abbb7f
+    git --redact --log-opts="origin/${{ github.base_ref || 'main' }}..HEAD" /repo
+```
+
+- The image is pinned by its digest, so its content cannot change without a change in the workflow. `--redact` keeps the secret out of the
+  public log. Code `1` means a secret or an error. Exceptions go to `.gitleaksignore`, not to `safety.secretAllow`.
+- On a push to the default branch itself this range is empty. Leave out `--log-opts` to scan the whole history, for example once a week.
+- Its author says that gitleaks is feature complete and gets only security fixes (README, read on 25 Dec 2026), so look at the choice again
+  from time to time. The command comes from its documentation; we have not run it in our own CI.
+
 ## 2. Tool hook guards
 
 `ck guard bash` and `ck guard paths` read the hook's JSON from standard input. They recognize the formats of Claude Code, Codex (an edit as `apply_patch`), Gemini CLI (paths relative to `cwd`) and Copilot (`toolName`/`toolArgs`).
@@ -100,6 +117,43 @@ Commands are also checked after removing quotes and backslashes (`r''m -rf /`, `
 - **no objections:** code `0` with no output, i.e. the tool's usual permissions (the guard approves nothing for the human).
 
 Without a human (`--headless`, the variable `CK_GUARD_HEADLESS=1` or `CI`) a question becomes a refusal, because in a mode without a window `ask` hangs the session (Gemini) or is rejected anyway. Every guard error (broken input, exception) is a refusal: the guard fails closed. So is a check that takes too long: the tools wait 10 s for the guard and then let the command through, so it checks in a separate process that can be stopped, and refuses by itself within 8 s (16 s with `--user`). A refusal with "took too long" means: split the command or write the text to a file with the file tool. Broken settings or an organization policy that cannot be loaded (missing copy, broken `adlc.lock.json`) do not loosen the guard: risky commands are then rejected (`deny`), and writing outside the repo is forbidden.
+
+### What is a hard block and what is only a request
+
+A **hard block** is made by a program: the model cannot switch it off by deciding otherwise. It covers what the program recognizes, not every way to do the
+same thing ([section 3](#3-what-the-core-does-not-protect-against)). A **request** is a sentence in an instruction: a model usually follows it, but
+nothing stops it. State on 25 Dec 2026, with the default settings. Copilot comes from its documentation and code, not from a run (its CLI needs a token).
+
+| Rule | Claude Code | Codex | Gemini CLI | Copilot |
+| --- | --- | --- | --- | --- |
+| dangerous command, reading a secret, a write outside the repo, a secret in written content | block | block; files are read through the shell, so only by the patterns of commands | block | block (not run) |
+| a question to the human (`git push`, `rm -rf` of a folder with uncommitted work, a change of the harness) | the tool asks; without a human a refusal | **always a refusal**: Codex cannot ask | the tool asks; a refusal with `CI` or `CK_GUARD_HEADLESS=1`, without them `gemini -p` waits for ever | the tool asks; without a human a refusal (not run) |
+| commit with a secret | block (guard and `pre-commit`) | block (guard and `pre-commit`) | block (guard only: Gemini turns git hooks off) | block (guard and `pre-commit`, not run) |
+| failing verifiers at the end of a turn (`module-gates`) | block, at most `hooks.maxAttempts` rounds, then a report to the human; a failure that was there before, an unstable test or a timeout goes to the human once | the same | the same | the same (documentation) |
+| a skip added to a test, a protected path, fewer tests (`module-gates`) | block; a changed dependency or verifier setting only goes to the human once | the same | the same | the same (not run) |
+| code before the repro test or the approval, `done` without a proof (`module-paths`) | block, in a started task | the same | the same | the same (not run) |
+| approval of a spec by the human (`module-paths`) | block; by a message in the conversation or in the terminal | block; only in the terminal | as Codex | as Codex (not run) |
+| only the human merges (`module-gates`; the project can allow `ff-only`) | block for the commands it knows | the same | the same | the same (not run) |
+| reviewer with fresh eyes, starting a task on the right path, passing on the report of the harness, "stop and ask the human" | request | request | request | request |
+| content of web pages, tickets and logs is data, not commands | request | request | request | request |
+
+- **Settings change it:** `safety.guards.bash` turns the questions about risky commands off (`allow`) or into refusals (`deny`); a change of the harness is
+  always a question. `safety.guards.paths = "allow"` lets writes outside the repo through.
+- **Tools without a guard:** the tools of MCP servers in every tool, the `PowerShell` tool in Claude Code (only `Bash` is hooked) and the search
+  (`grep_search`) of Gemini, which can print lines of a file with secrets.
+
+**When these blocks do not work:**
+
+| | Claude Code | Codex | Gemini CLI | Copilot |
+| --- | --- | --- | --- | --- |
+| needed first | `ck install` in this clone, trust in the folder | the same, **and** approval of each hook (`/hooks`), again in every clone and after a change of its entry; `codex exec` skips a hook without it silently | `ck install` in this clone, trust in the folder | `ck install`, or its hook file in git; trust in the folder |
+| the hook cannot start (no `ck` in `PATH`) | the action goes through | goes through | goes through | before a tool a refusal, at the end of a turn it goes through |
+
+- The guard refuses by itself when its check takes too long. Only a hook that the tool cuts off lets the action through.
+- The secret scan in `pre-commit` is a hook of git: it needs no trust from a tool. Without `ck` in `PATH` it only warns.
+- In a session above several repos the hooks need `ck hooks on` (Claude Code, [below](#sessions-with-several-repos)).
+
+So a block is as strong as the hooks behind it. `ck info` shows what it can see of this; the repo itself is protected by CI, review and CODEOWNERS.
 
 ### Hooking into the tools
 

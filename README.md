@@ -20,6 +20,8 @@ irm https://raw.githubusercontent.com/dbqm45/ck-adlc/main/install.ps1 | iex
 
 The script installs `uv` if it is missing (`uv` downloads Python itself), and then the `ck` command from the latest release (tag `vX.Y.Z`; [CHANGELOG](CHANGELOG.md)). Another package source: the `CK_SOURCE` variable or a script argument, e.g. `CK_SOURCE=git+https://github.com/dbqm45/ck-adlc@v0.1.0`.
 
+A pinned version with a checksum, without `curl | sh`: [docs/installation.md](docs/installation.md#a-pinned-version-without-curl--sh).
+
 Then in the project repository:
 
 ```bash
