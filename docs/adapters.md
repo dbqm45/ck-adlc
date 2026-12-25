@@ -69,7 +69,7 @@ release that has `ck hooks`:
 
 ```bash
 # ck-adlc setup: an error does not stop the session
-CK_VERSION="vX.Y.Z"
+CK_VERSION="v0.12.0"
 export PATH="$HOME/.local/bin:$PATH"
 uv tool install "git+https://github.com/dbqm45/ck-adlc@$CK_VERSION" || echo "ck-adlc: ck is not installed"
 repos=0

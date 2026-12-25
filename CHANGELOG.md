@@ -2,7 +2,13 @@
 
 All notable changes to ck-adlc. Format: Keep a Changelog; versions: SemVer.
 
-## [Unreleased]
+## [0.12.0] — 2026-12-25
+A finished task has a proof that the harness made itself, repeated mistakes become reviewed rules, and the guard reads commands the way the shell does.
+### After the update
+- `ck update --self` in each repo, then `ck module update`: the modules have versions of their own, and the lessons need the new `ck`.
+- Codex: the hooks changed, so approve them again with `/hooks`; without it Codex does not run them.
+- Claude Code sessions that start above several repos do not run the guard and the gates by themselves: `ck hooks on` turns them on (new in this version).
+- A feature or a bug in progress can be finished: a spec in the old format ends as `done, not proven`.
 ### Added
 - **gates:** (`module-gates` 0.6.0) lesson loop, stage 1 (ADR-0017): `/ck:lessons` turns a mistake repeated in two tasks into a pull request with a rule in `AGENTS.md` or a fix of the harness, after the human's confirmation. `lessons.py list|propose|reject|rule|pr` writes the lesson files in `docs/ck/lessons/`; the setting `gates.lessons.protections` adds paths whose change gets a warning in the pull request.
 - **gates:** `/ck:review` saves the reviewer's "Important" comments with a category (`scope.py review --comment "category|file|short note"`).
