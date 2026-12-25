@@ -26,6 +26,10 @@ WRITERS = ("keep", "retire")
 class ReviewBase(LessonBase):
     """A repo with lessons that have a rule; no tests."""
 
+    def setUp(self):
+        super().setUp()
+        git(self.root, "config", "maintenance.auto", "false")            # after a commit it writes to .git in the background
+
     def path(self, slug):
         return self.root / "docs/ck/lessons" / f"{slug}.md"
 
