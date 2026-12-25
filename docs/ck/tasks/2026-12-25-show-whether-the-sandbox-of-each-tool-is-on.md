@@ -1,7 +1,7 @@
 # Feature: Show whether the sandbox of each tool is on
 
 Path: feature
-Status: reviewed
+Status: approved
 Format: 2
 Base: c6cd1f37dadeca3e84c6c057562b7f807f8ab03f
 Start: 2026-12-25T13:57:28+00:00
@@ -122,4 +122,6 @@ Three rounds, the first one ended with a conflict (a project file in a repo that
 
 ## Approval
 
-(given by the human: the message `approve <hash>` in the conversation, or `paths.py approve` in their terminal)
+2026-12-25T14:48:11+00:00, by the human in the conversation (session b15733bc-e56c-5bee-9213-20a35508bf8d), hash `1f0fba6cabe76a42`
+
+Changing the spec after approval requires a new review and approval.
