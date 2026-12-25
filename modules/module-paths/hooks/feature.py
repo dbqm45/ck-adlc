@@ -1686,6 +1686,10 @@ def cmd_checked(args, root: Path) -> int:
             or check_hash(state, text, R.final_tree(root, state["base"], settings)) != check["hash"]:
         return refuse(f"the text of the task or the files changed after {again}, so this confirmation would be for something else. "
                       f"Run {again} again; the human then gets a new message")
+    waits = section_at(text, CHECKED)                             # written by the proof itself, with the hash of this proof
+    if not waits or text[slice(*waits)].strip() != waiting(state):
+        return refuse(f"the task file {state['file']} has no result of the last proof, for example because an older version was "
+                      f"restored. Run {again} again: it makes the proof or says what is missing; the human then gets a new message")
     chat = permission(root, "checked", state["file"], check["hash"])
     if not chat and without_permission(root):
         return refuse("this check is confirmed by the human, not by the agent: this is the shell of an agent tool and "
@@ -1702,7 +1706,8 @@ def cmd_checked(args, root: Path) -> int:
         + ([f"The old tests on the new code: {check['result']}"] if check["result"] not in (R.HOLD, R.NOT_RUN) else [])
     text = put(text, CHECKED, f"{at}, {who}, hash `{check['hash']}`\n\n" + "\n".join(what))
     text = P.set_status(text, status)
-    P.write_text(root / state["file"], report.with_section(text, state) if known else report.without_section(text))
+    P.write_text(root / state["file"], report.with_section(text, state) if known and report.has_records(text)
+                 else report.without_section(text))
     P.event(root, "checked", labels={"path": state["path"], "task": state["file"]}, where="conversation" if chat else "terminal",
             status=P.UNPROVEN if status == P.UNPROVEN else "done")
     if known:

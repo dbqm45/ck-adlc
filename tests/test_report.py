@@ -549,6 +549,62 @@ class SectionTest(OpenPoints):
         self.assertEqual(self.section(), "")
         self.same(self.quick())
 
+    def refused(self, older, again):
+        """`checked` for this older task file: nothing changes."""
+        state = self.state()
+        self.write(self.rel, older)
+        out = self.cli("checked", code=1)
+        self.assertIn("has no result of the last proof", out)
+        self.assertIn(f"Run `{again}` again", out)
+        self.assertEqual(self.read(self.rel), older)
+        self.assertEqual(self.state(), state)
+
+    def test_no_confirmation_of_a_file_without_records(self):
+        """The human would confirm a file that does not show the proof, and its report could not be removed later."""
+        self.approved(MANUAL)
+        approved = self.read(self.rel)
+        self.write("calc.py", tp.FIXED)
+        self.save()
+        self.brk()
+        saved = self.read(self.rel)
+        self.finish()
+        self.refused(saved, "finish")
+        self.same(self.finish())
+        self.refused(approved, "finish")
+        self.assertIn("no saved test", self.finish(code=1))
+        self.save()
+        self.brk()
+        self.same(self.finish())
+        self.same(self.cli("checked"))
+
+    def test_no_confirmation_of_an_older_file_of_a_bug(self):
+        self.write("tests/test_old.py", tp.case("old", "self.assertEqual(value(), 2)"))
+        self.commit()
+        self.started("bug", "--current", "2", "--expected", "1", "--unchanged", "The rest.")
+        started = self.read(self.rel)
+        self.write("tests/test_value.py", tp.TEST)
+        self.cli("repro", "--cmd", tp.unit(), "--expect", tp.WRONG)
+        reproduced = self.read(self.rel)
+        self.write("calc.py", tp.FIXED)
+        self.write("tests/test_old.py", tp.case("old", "self.assertEqual(value(), 1)"))
+        self.cli("verify")
+        self.assertEqual(self.state()["status"], "to check")          # no command for the old tests, so the human checks them
+        for older in (started, reproduced):
+            self.refused(older, "verify")
+            self.same(self.cli("verify"))
+        self.same(self.cli("checked"))
+
+    def test_a_heading_after_the_records_does_not_stop_the_confirmation(self):
+        self.approved(MANUAL)
+        self.write("calc.py", tp.FIXED)
+        self.save()
+        self.brk()
+        self.finish()
+        text = self.read(self.rel)
+        self.write(self.rel, text.replace("\n## Checked by hand\n", "\n## DoD\n\nThe page works.\n\n## Checked by hand\n"))
+        self.cli("checked")
+        self.assertEqual(self.state()["status"], "done")
+
     def test_a_section_of_the_task_with_this_name_stays(self):
         self.spec()
         text = self.read(self.rel)

@@ -45,6 +45,7 @@ All notable changes to ck-adlc. Format: Keep a Changelog; versions: SemVer.
 - **gates:** the merge gate refuses the agent a merge into the main branch or a push to it that brings lesson files, also with `gates.merge.agent = "ff-only"`; `git push --branches` is refused like `--all`.
 - **core:** `ck guard` checks in a separate process and refuses within 8 s (16 s with `--user`) when a check does not end. Before, a command padded with repeated words, or a short one that names a big SQL file, could outlast the 10 s limit of the tools, which then let it through unchecked. Every check takes about 0.1 s longer.
 ### Fixed
+- **paths:** (`module-paths` 0.9.1) `checked` refuses a task file without the result of the last proof, for example an older version restored while the task waits for the human. Before, it accepted the confirmation, and an older report could stay in the file for good.
 - **core:** `ck guard` checks an `rm` with thousands of repeated options (`-rm`, `--rm`) in a fraction of a second; before, the time grew with the square of their number.
 
 ## [0.11.0] — 2026-12-23

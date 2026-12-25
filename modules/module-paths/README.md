@@ -125,6 +125,7 @@ commit from the start of the task with the test files of the final version. Each
   changed and the spec has no section Contract, it says so for the human and writes it down; it does not refuse.
 - With `manual` requirements, or a result of the old tests other than `hold` (next section), the status is `to check`. The human sends `checked <hash>`, or runs `paths.py checked` in the
   terminal, with the same rules as the approval below; then it is `done`.
+  `checked` refuses a task file without the result of the last proof, for example a restored older version.
 - When files change after `finish` or `verify`, the end of the turn takes the status back and asks for a new proof. It also
   corrects a status written by hand. After the merge of the task file it checks nothing.
 - The records are in the section `## Tests` after the approval, one line of JSON for each requirement, outside the hash.
