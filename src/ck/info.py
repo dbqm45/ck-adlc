@@ -178,8 +178,10 @@ def diagnose(root: Path | None, sysinfo: system.SystemInfo | None = None) -> dic
             warnings.append(f"{GATES}: no verifier commands (ck init --facts did not detect any); set them: "
                             "ck config set gates.verify.commands '{\"test\": \"…\"}' --project")
     if GATES in (manifest.get("modules") or {}):
-        found = stats.repeats(root)
-        data["lessons"] = {"new": len(found["new"]), "damaged": found["damaged"]}
+        state = stats.lesson_state(root)
+        found = stats.repeats(root, state)
+        due = [e for e in stats.reviews(root, state, found["new"]) if e["due"]]
+        data["lessons"] = {"new": len(found["new"]), "review": len(due), "damaged": found["damaged"]}
         for rel in found["damaged"]:
             warnings.append(f"damaged lesson file {rel}: it decides nothing until it is fixed by hand")
     if "gemini" in data["adapters"]:
@@ -296,9 +298,11 @@ def render(data: dict) -> list[str]:
                        + (f" @ {o['commit'][:12]}" if o.get("commit") else "")
                        + (" [file in the repo, editable]" if o.get("source") == "repo" else "")
                        + (f"; enforced: {', '.join(c['enforced'])}" if c["enforced"] else ""))
-    n = (data.get("lessons") or {}).get("new")
-    if n:
-        out.append(f"lessons:  {n} repeated mistake{'s' if n > 1 else ''} without a decision (/ck:lessons)")
+    n, due = ((data.get("lessons") or {}).get(k) for k in ("new", "review"))
+    waiting = [f"{n} repeated mistake{'s' if n > 1 else ''} without a decision"] if n else []
+    waiting += [f"{due} rule{'s' if due > 1 else ''} to review"] if due else []
+    if waiting:
+        out.append(f"lessons:  {', '.join(waiting)} (/ck:lessons)")
     for p in data["problems"]:
         out.append(f"✗ {p}")
     for w in data["warnings"]:

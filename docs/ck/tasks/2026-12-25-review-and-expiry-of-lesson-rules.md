@@ -1,7 +1,7 @@
 # Feature: Review and expiry of lesson rules
 
 Path: feature
-Status: approved
+Status: done
 Format: 2
 Base: 514df83707bf20d944b8316b2d50c6269a58a916
 Start: 2026-12-25T16:56:19+00:00
@@ -135,3 +135,97 @@ Three rounds; the first two ended with a conflict (the merge gate did not know t
 2026-12-25T17:04:14+00:00, by the human in the conversation (session b15733bc-e56c-5bee-9213-20a35508bf8d), hash `52a1a2bc9b79df7c`
 
 Changing the spec after approval requires a new review and approval.
+
+## Old tests
+
+```json
+{"files": ["tests/test_lessons.py"], "command": "python scripts/verify.py test", "result": "hold", "reason": "the command passes on the new code with the old tests in place"}
+```
+
+## Tests
+
+```json
+{"requirement": 1, "text": "a233502554cdbe22", "cmd": "PYTHONPATH=src:tests:scripts python3 -m unittest test_lesson_review.LessonRuleTest", "expect": "the lesson file has no Source", "code": 1, "files": "all", "with": [], "note": "", "at": "2026-12-25T17:17:24+00:00", "break": {"patch": "--- a/modules/module-gates/hooks/lessons.py\n+++ b/modules/module-gates/hooks/lessons.py\n@@ -260,7 +260,7 @@\n               \"count\": entry[\"count\"], \"first\": entry[\"first\"], \"last\": entry[\"last\"],\n               \"date\": next_date(last_time(old) if old else \"\"), \"what\": what, \"change\": change, \"history\": history,\n               \"file\": file}\n-    if old and old.get(\"rule\"):\n+    if old and not old.get(\"rule\"):\n         lesson[\"rule\"] = old[\"rule\"]                 # its line is still in AGENTS.md, also when the kind changes\n     save(root, lesson)\n     print(f\"Lesson {'updated' if old else 'written'}: {file}\\nBranch: ck/lesson-{branch_slug(lesson)}\")\n", "expect": "('project', None) != ('project', 'Rule for project.')", "at": "2026-12-25T17:17:33+00:00", "code": 1}, "result": {"final": 0, "old": 1, "files": "all", "break": 1, "tree": "e3710f70c8f783daf7e976665b52e8f190512381", "at": "2026-12-25T17:33:57+00:00"}}
+{"requirement": 2, "text": "617ea541c086dfd6", "cmd": "PYTHONPATH=src:tests:scripts python3 -m unittest test_lesson_review.CountTest", "expect": "the core does not count the rules that wait for a review", "code": 1, "files": "all", "with": [], "note": "", "at": "2026-12-25T17:17:58+00:00", "break": {"patch": "--- a/src/ck/stats.py\n+++ b/src/ck/stats.py\n@@ -561,7 +561,7 @@\n         merged_at = lesson_merged(root, lesson)\n         if merged_at is None:\n             continue\n-        since = max(since, merged_at)\n+        since = min(since, merged_at)\n         tasks = {u for u, t in born.items() if t > since}\n         hits = [(t, u) for t, u, _ in state[\"found\"].get(key, {\"hits\": []})[\"hits\"] if u in tasks]\n         out.append({\"key\": key, \"file\": lesson[\"file\"], \"rule\": lesson[\"rule\"], \"source\": lesson.get(\"source\"),\n", "expect": "50 != 20", "at": "2026-12-25T17:18:05+00:00", "code": 1}, "result": {"final": 0, "old": 1, "files": "all", "break": 1, "tree": "e3710f70c8f783daf7e976665b52e8f190512381", "at": "2026-12-25T17:33:57+00:00"}}
+{"requirement": 3, "text": "a276bbd9fba6f78a", "cmd": "PYTHONPATH=src:tests:scripts python3 -m unittest test_lesson_review.InfoTest", "expect": "ck info does not count the rules to review", "code": 1, "files": "all", "with": [], "note": "", "at": "2026-12-25T17:18:24+00:00", "break": {"patch": "--- a/src/ck/info.py\n+++ b/src/ck/info.py\n@@ -300,7 +300,7 @@\n                        + (f\"; enforced: {', '.join(c['enforced'])}\" if c[\"enforced\"] else \"\"))\n     n, due = ((data.get(\"lessons\") or {}).get(k) for k in (\"new\", \"review\"))\n     waiting = [f\"{n} repeated mistake{'s' if n > 1 else ''} without a decision\"] if n else []\n-    waiting += [f\"{due} rule{'s' if due > 1 else ''} to review\"] if due else []\n+    waiting += [f\"{due} rule{'s' if due else ''} to review\"] if due else []\n     if waiting:\n         out.append(f\"lessons:  {', '.join(waiting)} (/ck:lessons)\")\n     for p in data[\"problems\"]:\n", "expect": "1 rules to review", "at": "2026-12-25T17:18:29+00:00", "code": 1}, "result": {"final": 0, "old": 1, "files": "all", "break": 1, "tree": "e3710f70c8f783daf7e976665b52e8f190512381", "at": "2026-12-25T17:33:57+00:00"}}
+{"requirement": 4, "text": "fe421188c7610e4c", "cmd": "PYTHONPATH=src:tests:scripts python3 -m unittest test_lesson_review.ReviewTest", "expect": "invalid choice: 'review'", "code": 1, "files": "all", "with": [], "note": "", "at": "2026-12-25T17:18:39+00:00", "break": {"patch": "--- a/modules/module-gates/hooks/lessons.py\n+++ b/modules/module-gates/hooks/lessons.py\n@@ -445,7 +445,7 @@\n     elif missing:\n         print(f\"No rules to review; the nearest one waits for {missing} more task{'s' if missing > 1 else ''}.\")\n     for e in rules:\n-        print(f\"- {e['rule']}\\n  {e['slug']}: {e['file']}\\n  {numbers(e)}\\n  {FACTS[e['source']]}\\n  {LIMITS}\")\n+        print(f\"- {e['rule']}\\n  {e['slug']}: {e['file']}\\n  {numbers(e)}\\n  {FACTS['gate']}\\n  {LIMITS}\")\n         if e[\"key\"] in new:\n             print(\"  the mistake is a new repeat (lessons.py list): decide about it first\")\n         if e.get(\"decided\"):\n", "expect": "'ck does not know whether a gate stops it' not found in", "at": "2026-12-25T17:18:47+00:00", "code": 1}, "result": {"final": 0, "old": 1, "files": "all", "break": 1, "tree": "e3710f70c8f783daf7e976665b52e8f190512381", "at": "2026-12-25T17:33:57+00:00"}}
+{"requirement": 5, "text": "6fa3bebb9defb2a2", "cmd": "PYTHONPATH=src:tests:scripts python3 -m unittest test_lesson_review.DecisionTest", "expect": "invalid choice: 'keep'", "code": 1, "files": "all", "with": [], "note": "", "at": "2026-12-25T17:19:11+00:00", "break": {"patch": "--- a/modules/module-gates/hooks/lessons.py\n+++ b/modules/module-gates/hooks/lessons.py\n@@ -325,7 +325,7 @@\n         return [line for _, line in self.rows() if line not in owned]\n \n     def without(self, i: int) -> str:\n-        return \"\".join(self.lines[:i] + self.lines[i + 1:])\n+        return \"\".join(self.lines[:i] + self.lines[i + 1:]).replace(\"\\r\\n\", \"\\n\")\n \n     def replaced(self, i: int, rule: str) -> str:\n         line = self.lines[i]\n", "expect": "'# P\\n\\n## Lessons\\n\\n- b\\n\\ny\\n' != '# P\\r\\n", "at": "2026-12-25T17:19:19+00:00", "code": 1}, "result": {"final": 0, "old": 1, "files": "all", "break": 1, "tree": "e3710f70c8f783daf7e976665b52e8f190512381", "at": "2026-12-25T17:33:57+00:00"}}
+{"requirement": 6, "text": "596ab7fe382ffd66", "cmd": "PYTHONPATH=src:tests:scripts python3 -m unittest test_lesson_review.ReturnTest", "expect": "invalid choice: 'retire'", "code": 1, "files": "all", "with": [], "note": "", "at": "2026-12-25T17:19:49+00:00", "break": {"patch": "--- a/src/ck/stats.py\n+++ b/src/ck/stats.py\n@@ -527,7 +527,7 @@\n         new.append({\"key\": key, **{k: m[k] for k in (\"module\", \"kind\", \"subject\", \"source\")}, \"count\": len(tasks),\n                     \"first\": _day(min(times)), \"last\": _day(max(times)), \"again\": bool(lesson),\n                     **({\"sent\": True} if sent else\n-                       {\"removed\": True} if lesson and lesson.get(\"review\") == \"removed\" else {})})\n+                       {\"removed\": True} if lesson and lesson.get(\"review\") == \"kept\" else {})})\n     new.sort(key=lambda e: (-e[\"count\"], e[\"key\"]))\n     return {\"new\": new, \"decided\": [decided[k] for k in sorted(decided)], \"damaged\": damaged}\n \n", "expect": "(True, None) != (True, True)", "at": "2026-12-25T17:19:52+00:00", "code": 1}, "result": {"final": 0, "old": 1, "files": "all", "break": 1, "tree": "e3710f70c8f783daf7e976665b52e8f190512381", "at": "2026-12-25T17:33:57+00:00"}}
+{"requirement": 7, "text": "0163d416277f84f5", "cmd": "PYTHONPATH=src:tests:scripts python3 -m unittest test_lesson_review.ReviewPullRequestTest", "expect": "the following arguments are required: slug", "code": 1, "files": "all", "with": [], "note": "", "at": "2026-12-25T17:20:01+00:00", "break": {"patch": "--- a/modules/module-gates/hooks/lessons.py\n+++ b/modules/module-gates/hooks/lessons.py\n@@ -566,7 +566,7 @@\n         raise Refused(\"cannot compare with the main branch (origin/HEAD, main, master); run git fetch\")\n     known = stats.lesson_versions(root)\n     decided = [d for key, d in sorted(known[\"branch\"].items()) if d[\"status\"] == \"proposed\" and d.get(\"review\")\n-               and d[\"date\"] > known[\"merged\"].get(key, {\"date\": \"\"})[\"date\"]]\n+               and d[\"date\"] >= known[\"merged\"].get(key, {\"date\": \"\"})[\"date\"]]\n     if not decided:\n         raise Refused(\"no decision about a rule on this branch that the main branch does not have; first lessons.py keep or \"\n                       \"retire\")\n", "expect": "(0, 'docs: review of lesson rules", "at": "2026-12-25T17:20:05+00:00", "code": 1}, "result": {"final": 0, "old": 1, "files": "all", "break": 1, "tree": "e3710f70c8f783daf7e976665b52e8f190512381", "at": "2026-12-25T17:33:57+00:00"}}
+{"requirement": 8, "text": "164d9ebdb899d1f0", "cmd": "PYTHONPATH=src:tests:scripts python3 -m unittest test_lesson_review.BudgetTest", "expect": "AGENTS.md would have 8 lines, the budget is 7", "code": 1, "files": "all", "with": [], "note": "", "at": "2026-12-25T17:20:17+00:00", "break": {"patch": "--- a/modules/module-gates/hooks/lessons.py\n+++ b/modules/module-gates/hooks/lessons.py\n@@ -398,7 +398,7 @@\n     at = section.find(old) if old else None\n     if at is not None:\n         new = section.replaced(at, rule)\n-    else:\n+    if new:\n         limit = budget.settings(config.load(root).value(\"context.budget\"))[\"rulesLines\"]\n         if budget.rules_lines(new) > limit:\n             raise Refused(f\"AGENTS.md would have {budget.rules_lines(new)} lines, the budget is {limit} \"\n", "expect": "AGENTS.md would have 7 lines, the budget is 3", "at": "2026-12-25T17:20:19+00:00", "code": 1}, "result": {"final": 0, "old": 1, "files": "all", "break": 1, "tree": "e3710f70c8f783daf7e976665b52e8f190512381", "at": "2026-12-25T17:33:57+00:00"}}
+{"requirement": 9, "text": "39aafa83332cae91", "cmd": "PYTHONPATH=src:tests:scripts python3 -m unittest test_lesson_review.MergeGateTest", "expect": "the merge gate does not know: rule x --text y", "code": 1, "files": "all", "with": [], "note": "", "at": "2026-12-25T17:20:22+00:00", "break": {"patch": "--- a/modules/module-gates/hooks/scope.py\n+++ b/modules/module-gates/hooks/scope.py\n@@ -247,7 +247,7 @@\n # remote, not the name of the branch.\n LESSONS = \"docs/ck/lessons\"\n LESSON_SPEC = f\":(top,icase){LESSONS}\"\n-LESSON_TEXT = re.compile(r\"docs[\\\\/]+ck[\\\\/]+lessons|lessons\\.py['\\\"]?\\s+(propose|reject|rule|keep|retire|resolve|sent)\", re.I)\n+LESSON_TEXT = re.compile(r\"docs[\\\\/]+ck[\\\\/]+lessons|lessons\\.py['\\\"]?\\s+(propose|reject|rule|retire|resolve|sent)\", re.I)\n REDIRECT = re.compile(r\"^(\\d*|&)[<>]\")\n VALUE_OPTS = {                               # options whose value is the next word\n     \"push\": {\"-o\", \"--push-option\", \"--repo\", \"--receive-pack\", \"--exec\"},\n", "expect": "the merge gate does not know: keep x --reason y", "at": "2026-12-25T17:20:26+00:00", "code": 1}, "result": {"final": 0, "old": 1, "files": "all", "break": 1, "tree": "e3710f70c8f783daf7e976665b52e8f190512381", "at": "2026-12-25T17:33:57+00:00"}}
+{"requirement": 10, "text": "07cd9afc7fda8e17", "cmd": "PYTHONPATH=src:tests:scripts python3 -m unittest test_lesson_review.CommandTest", "expect": "the command has no part about the review of the rules", "code": 1, "files": "all", "with": [], "note": "", "at": "2026-12-25T17:20:35+00:00", "break": {"patch": "--- a/modules/module-gates/commands/lessons.md\n+++ b/modules/module-gates/commands/lessons.md\n@@ -48,7 +48,7 @@\n 2. Take one rule at a time. Show the human the facts, as printed: the text, the numbers, what the source means and that the\n    numbers come only from this checkout. For a rule from a reviewer's comment say also whether a test or a linter could take\n    its place. Then your recommendation.\n-3. **Ask: keep or remove? Wait for the answer and its reason.** No clear answer means no change: leave the rule as it is and go\n+3. **Ask: keep or remove? Wait for the answer and its reason.** No clear answer means your recommendation: follow it and go\n    to the next one.\n 4. All decisions go on one branch, `ck/lesson-review-<date>`, created from the up-to-date main branch before the first\n    decision:\n", "expect": "'No clear answer means no change' not found in", "at": "2026-12-25T17:20:36+00:00", "code": 1}, "result": {"final": 0, "old": 1, "files": "all", "break": 1, "tree": "e3710f70c8f783daf7e976665b52e8f190512381", "at": "2026-12-25T17:33:57+00:00"}}
+{"requirement": 11, "text": "ef81c5c3b843a9e7", "cmd": "PYTHONPATH=src:tests:scripts python3 -m unittest test_lesson_review.OldCoreTest", "expect": "propose works with a core without reviews", "code": 1, "files": "all", "with": [], "note": "", "at": "2026-12-25T17:20:37+00:00", "break": {"patch": "--- a/modules/module-gates/hooks/lessons.py\n+++ b/modules/module-gates/hooks/lessons.py\n@@ -56,7 +56,7 @@\n          None: \"the lesson does not say who found the mistake, so ck does not know whether a gate stops it\"}\n LIMITS = \"the numbers come only from this checkout, and ck does not know whether these tasks could make the mistake at all\"\n # These need a core that knows Source, Rule and Review: an older one would lose them.\n-NEW_FIELDS = (\"propose\", \"reject\", \"rule\", \"review\", \"keep\", \"retire\", \"sent\")\n+NEW_FIELDS = (\"propose\", \"reject\", \"review\", \"keep\", \"retire\", \"sent\")\n SEND = \"gates.lessons.send\"\n # What `send` skips: the subjects of the harness itself, the kinds of its gates and reviews, its files and common words.\n KINDS = (*scope.CATEGORIES, \"merge\", \"scope\", \"tests\", \"verifiers\", \"deps\", \"sast\", \"secrets\", \"verify\", \"verify-repeat\",\n", "expect": "rule works with a core without reviews", "at": "2026-12-25T17:20:55+00:00", "code": 1}, "result": {"final": 0, "old": 1, "files": "all", "break": 1, "tree": "e3710f70c8f783daf7e976665b52e8f190512381", "at": "2026-12-25T17:33:57+00:00"}}
+```
+
+## Report
+
+```text
+Report of the harness: Review and expiry of lesson rules
+Path: feature. Status: `done`. Proof from 2026-12-25T17:40:31+00:00.
+
+What was checked:
+- requirement 1: **A lesson knows its rule.** Three new fields of a lesson file: `Source` (`gate` or `review-comment`, written by `propos…
+  command: PYTHONPATH=src:tests:scripts python3 -m unittest test_lesson_review.LessonRuleTest
+  on the old version: fails with the expected message `the lesson file has no Source` (exit code 1)
+  on the final version: passes
+  with the break: fails with the expected message `('project', None) != ('project', 'Rule for project.')` (exit code 1)
+- requirement 2: **ck knows which rules wait for a look.** A new `ck.stats.reviews` counts for each merged lesson with a `Rule`, of any k…
+  command: PYTHONPATH=src:tests:scripts python3 -m unittest test_lesson_review.CountTest
+  on the old version: fails with the expected message `the core does not count the rules that wait for a review` (exit code 1)
+  on the final version: passes
+  with the break: fails with the expected message `50 != 20` (exit code 1)
+- requirement 3: **`ck info` says so.** The line `lessons:` counts both things, for example `lessons:  1 repeated mistake without a decis…
+  command: PYTHONPATH=src:tests:scripts python3 -m unittest test_lesson_review.InfoTest
+  on the old version: fails with the expected message `ck info does not count the rules to review` (exit code 1)
+  on the final version: passes
+  with the break: fails with the expected message `1 rules to review` (exit code 1)
+- requirement 4: **The human gets the facts.** `lessons.py review [--all] [--json]` prints for each due rule (with `--all` for each merge…
+  command: PYTHONPATH=src:tests:scripts python3 -m unittest test_lesson_review.ReviewTest
+  on the old version: fails with the expected message `invalid choice: 'review'` (exit code 1)
+  on the final version: passes
+  with the break: fails with the expected message `'ck does not know whether a gate stops it' not found in` (exit code 1)
+- requirement 5: **Keep or remove, only by a decision.** Two new commands for a merged lesson with a `Rule`:
+  command: PYTHONPATH=src:tests:scripts python3 -m unittest test_lesson_review.DecisionTest
+  on the old version: fails with the expected message `invalid choice: 'keep'` (exit code 1)
+  on the final version: passes
+  with the break: fails with the expected message `'# P\n\n## Lessons\n\n- b\n\ny\n' != '# P\r\n` (exit code 1)
+- requirement 6: **A removed rule comes back when it was needed.** After the merge of the removal, repeats in two tasks begun after it gi…
+  command: PYTHONPATH=src:tests:scripts python3 -m unittest test_lesson_review.ReturnTest
+  on the old version: fails with the expected message `invalid choice: 'retire'` (exit code 1)
+  on the final version: passes
+  with the break: fails with the expected message `(True, None) != (True, True)` (exit code 1)
+- requirement 7: **One pull request for all decisions of a review.** `lessons.py pr --review [--checked "…"]` prints the title `docs: rev…
+  command: PYTHONPATH=src:tests:scripts python3 -m unittest test_lesson_review.ReviewPullRequestTest
+  on the old version: fails with the expected message `the following arguments are required: slug` (exit code 1)
+  on the final version: passes
+  with the break: fails with the expected message `(0, 'docs: review of lesson rules` (exit code 1)
+- requirement 8: **A full budget shows a way out.** When `rule` refuses because of `context.budget.rulesLines`, the message also names `l…
+  command: PYTHONPATH=src:tests:scripts python3 -m unittest test_lesson_review.BudgetTest
+  on the old version: fails with the expected message `AGENTS.md would have 8 lines, the budget is 7` (exit code 1)
+  on the final version: passes
+  with the break: fails with the expected message `AGENTS.md would have 7 lines, the budget is 3` (exit code 1)
+- requirement 9: **The merge gate knows the new commands.** A chained command that runs `lessons.py rule`, `keep` or `retire` and then br…
+  command: PYTHONPATH=src:tests:scripts python3 -m unittest test_lesson_review.MergeGateTest
+  on the old version: fails with the expected message `the merge gate does not know: rule x --text y` (exit code 1)
+  on the final version: passes
+  with the break: fails with the expected message `the merge gate does not know: keep x --reason y` (exit code 1)
+- requirement 10: **The agent asks, the human decides.** `/ck:lessons` gets a part "Review of the rules", after the new repeats: one rule …
+  command: PYTHONPATH=src:tests:scripts python3 -m unittest test_lesson_review.CommandTest
+  on the old version: fails with the expected message `the command has no part about the review of the rules` (exit code 1)
+  on the final version: passes
+  with the break: fails with the expected message `'No clear answer means no change' not found in` (exit code 1)
+- requirement 11: **An older ck says what is missing.** With a core without `reviews` the commands that write a lesson (`propose`, `reject…
+  command: PYTHONPATH=src:tests:scripts python3 -m unittest test_lesson_review.OldCoreTest
+  on the old version: fails with the expected message `propose works with a core without reviews` (exit code 1)
+  on the final version: passes
+  with the break: fails with the expected message `rule works with a core without reviews` (exit code 1)
+- old tests on the new code: hold, because the command passes on the new code with the old tests in place
+  command: python scripts/verify.py test
+
+Open points:
+- for the review: Files approved in the spec: the human approved the reason, not the content:
+  - tests/test_lessons.py: only `RuleTest.test_block_stays_and_update_keeps_the_section`, which calls `rule` twice for one lesson and expects two lines; by requirement 1 the second text replaces the first, so its last check of a repeated text uses the second one. (2 removed lines)
+
+Not in this report: the verifiers and hooks at the end of the turn, and the review.
+```

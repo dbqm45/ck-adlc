@@ -14,7 +14,8 @@ Sources, both local (nothing is sent):
 The core does not know the paths: it groups by the labels the modules gave.
 
 `repeats` finds repeated mistakes for the lesson loop (ADR-0017): the same module, kind and subject in at least two tasks.
-Which records count is decided by the module, which gives a record `subjects`; the core knows no kinds.
+Which records count is decided by the module, which gives a record `subjects`; the core knows no kinds. `reviews` counts what
+the log says about the rules of merged lessons, so that a human can keep or remove them (ADR-0025).
 """
 from __future__ import annotations
 
@@ -306,12 +307,14 @@ def collect(root: Path, days: int | None = None) -> dict:
 LESSONS = "docs/ck/lessons"                         # lesson files, written by the module
 DECISIONS = "ck-adlc/lessons.json"                  # decisions of this checkout, in the git directory
 LESSON_KEY = re.compile(r"[\w.-]+:[\w.-]+:[\w./-]+")
-LESSON_FIELD = re.compile(r"- (Key|Kind|Status|Count|First|Last|Date|What|Change|Reason|Sent): (.*)")
+LESSON_FIELD = re.compile(r"- (Key|Kind|Status|Count|First|Last|Date|What|Change|Reason|Sent|Source|Rule|Review): (.*)")
 LESSON_DATE = re.compile(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\+00:00")
 DAY = re.compile(r"\d{4}-\d\d-\d\d")
 # When a harness lesson was sent to ck-adlc, the version of its module then, and where to (ADR-0019).
 SENT = re.compile(rf"({LESSON_DATE.pattern}), (\d{{1,5}}\.\d{{1,5}}\.\d{{1,5}}), "
                   r"(https://[A-Za-z0-9][A-Za-z0-9.-]*(?::\d+)?/[\w./~#%+-]{1,300}|by hand)", re.A)
+RULE_CHARS = 200                                    # a rule is one line of AGENTS.md
+REVIEW_TASKS = 20                                   # after so many tasks a rule waits for a review (ADR-0025)
 
 
 def _day(t: float) -> str:
@@ -380,6 +383,11 @@ def check_lesson(data) -> dict | None:
         return None
     if "sent" in d and parse_sent(d["sent"]) is None:
         return None
+    if d.get("source", "gate") not in ("gate", "review-comment") or d.get("review", "kept") not in ("kept", "removed"):
+        return None
+    rule = d.get("rule", "-")
+    if not isinstance(rule, str) or len(rule) > RULE_CHARS or rule.splitlines() != [rule.strip()]:
+        return None
     history = d.get("history", [])
     if not isinstance(history, list) or not all(isinstance(h, str) for h in history):
         return None
@@ -412,29 +420,31 @@ def _main_lessons(root: Path, ref: str) -> dict[str, str]:
             if p.endswith(".md") and p.rsplit("/", 1)[0] == LESSONS}
 
 
-def lessons(root: Path) -> tuple[dict[str, dict], list[str]]:
-    """({key: lesson}, damaged files). A lesson is read from the working tree, from the git directory (it holds on every
-    branch of this checkout) and from the main branch. A rejection anywhere wins, otherwise the newest version does;
-    `main` says whether the main branch already has that version. `sent` from any copy counts when it is not older than
-    the newest version, so a new proposal can be sent again. A damaged file is reported and decides nothing."""
+def lesson_versions(root: Path) -> dict:
+    """The lessons as they are known here: `lessons` and `damaged` as in `lessons()`, and the newest version of each lesson
+    file on this branch (`branch`) and on the main branch (`merged`), by key."""
     versions: dict[str, list[dict]] = {}
+    sides: dict[str, dict[str, dict]] = {"branch": {}, "merged": {}}
     damaged = []
 
-    def add(where: str, file: str, lesson: dict | None) -> None:
+    def add(where: str, file: str, lesson: dict | None, side: str = "") -> None:
         if lesson is None:
             damaged.append(where)
-        else:
-            versions.setdefault(lesson["key"], []).append({**lesson, "file": file, "main": where != file})
+            return
+        lesson = {**lesson, "file": file, "main": side == "merged"}
+        versions.setdefault(lesson["key"], []).append(lesson)
+        if side and lesson["date"] > sides[side].get(lesson["key"], {"date": ""})["date"]:
+            sides[side][lesson["key"]] = lesson
 
     for p in sorted((root / LESSONS).glob("*.md")):
         rel = f"{LESSONS}/{p.name}"
         try:
-            add(rel, rel, parse_lesson(p.read_text(encoding="utf-8-sig")))
+            add(rel, rel, parse_lesson(p.read_text(encoding="utf-8-sig")), "branch")
         except (OSError, UnicodeDecodeError):
             damaged.append(rel)
     ref = main_ref(root)
     for rel, text in _main_lessons(root, ref).items():
-        add(f"{ref}:{rel}", rel, parse_lesson(text))
+        add(f"{ref}:{rel}", rel, parse_lesson(text), "merged")
     path = repo.git_path(root, DECISIONS)
     try:
         saved = json.loads(path.read_text(encoding="utf-8"))
@@ -459,7 +469,16 @@ def lessons(root: Path) -> tuple[dict[str, dict], list[str]]:
         out[key].pop("sent", None)
         if sent[:len(newest["date"])] >= newest["date"]:
             out[key]["sent"] = sent
-    return out, damaged
+    return {"lessons": out, "damaged": damaged, **sides}
+
+
+def lessons(root: Path) -> tuple[dict[str, dict], list[str]]:
+    """({key: lesson}, damaged files). A lesson is read from the working tree, from the git directory (it holds on every
+    branch of this checkout) and from the main branch. A rejection anywhere wins, otherwise the newest version does;
+    `main` says whether the main branch already has that version. `sent` from any copy counts when it is not older than
+    the newest version, so a new proposal can be sent again. A damaged file is reported and decides nothing."""
+    known = lesson_versions(root)
+    return known["lessons"], known["damaged"]
 
 
 def lesson_merged(root: Path, lesson: dict) -> int | None:
@@ -476,13 +495,20 @@ def lesson_merged(root: Path, lesson: dict) -> int | None:
     return at
 
 
-def repeats(root: Path) -> dict:
+def lesson_state(root: Path) -> dict:
+    """Everything `repeats` and `reviews` count from; read once for both."""
+    found, born = _mistakes(read(root))
+    return {**lesson_versions(root), "found": found, "born": born}
+
+
+def repeats(root: Path, state: dict | None = None) -> dict:
     """Mistakes repeated in at least two tasks that wait for a decision (`new`, most frequent first), the lessons already
     proposed or rejected (`decided`) and damaged lesson files. A merged lesson comes back (`again`) only after repeats in
     two tasks that began after the merge. For a lesson sent to ck-adlc (`sent`) an update of the harness takes the place of
-    the merge: only repeats made with a newer version of the module count."""
-    decided, damaged = lessons(root)
-    found, born = _mistakes(read(root))
+    the merge: only repeats made with a newer version of the module count. After a merged removal of the rule the entry has
+    `removed`, because then the change did not fail: it was not there."""
+    state = state or lesson_state(root)
+    decided, damaged, found, born = (state[k] for k in ("lessons", "damaged", "found", "born"))
     new = []
     for key, m in found.items():
         hits, lesson = m["hits"], decided.get(key)
@@ -500,9 +526,51 @@ def repeats(root: Path) -> dict:
         times = [t for t, _, _ in hits]
         new.append({"key": key, **{k: m[k] for k in ("module", "kind", "subject", "source")}, "count": len(tasks),
                     "first": _day(min(times)), "last": _day(max(times)), "again": bool(lesson),
-                    **({"sent": True} if sent else {})})
+                    **({"sent": True} if sent else
+                       {"removed": True} if lesson and lesson.get("review") == "removed" else {})})
     new.sort(key=lambda e: (-e["count"], e["key"]))
     return {"new": new, "decided": [decided[k] for k in sorted(decided)], "damaged": damaged}
+
+
+def _seconds(date: str) -> float:
+    """The time of a lesson. A date that does not exist, edited by hand, does not count: the merge does."""
+    try:
+        return dt.datetime.fromisoformat(date).timestamp()
+    except ValueError:
+        return 0
+
+
+def reviews(root: Path, state: dict | None = None, new: list[dict] | None = None, every: bool = False) -> list[dict]:
+    """What this checkout knows about the rules of merged lessons: the tasks begun after the lesson and its merge
+    (`tasks`), in how many of them the mistake appeared (`count`) and when the last time. `due`: the rule waits for a review;
+    never one whose mistake is a new repeat (`new`, from `repeats`), because that is decided first. A lesson with too few
+    tasks since its date cannot be due and is left out before git is asked about its merge; `every` gives all of them, also
+    those this branch already decided about (`decided`), with the numbers of the version on the main branch."""
+    state = state or lesson_state(root)
+    new = repeats(root, state)["new"] if new is None else new
+    again, born = {e["key"] for e in new}, state["born"]
+    first, out = min(born.values(), default=0), []
+    for key, newest in sorted(state["lessons"].items()):
+        decided = newest.get("review") if not newest["main"] else None
+        lesson = state["merged"].get(key) if decided and every else newest
+        if newest["status"] != "proposed" or not lesson or not lesson["main"] or not lesson.get("rule"):
+            continue
+        since = _seconds(lesson["date"])
+        if not every and sum(t > since for t in born.values()) < REVIEW_TASKS:
+            continue
+        merged_at = lesson_merged(root, lesson)
+        if merged_at is None:
+            continue
+        since = max(since, merged_at)
+        tasks = {u for u, t in born.items() if t > since}
+        hits = [(t, u) for t, u, _ in state["found"].get(key, {"hits": []})["hits"] if u in tasks]
+        out.append({"key": key, "file": lesson["file"], "rule": lesson["rule"], "source": lesson.get("source"),
+                    "since": _day(since), "tasks": len(tasks), "count": len({u for _, u in hits}),
+                    "last": _day(max(t for t, _ in hits)) if hits else None,
+                    "logFrom": _day(first) if first > since else None,
+                    "due": len(tasks) >= REVIEW_TASKS and key not in again and not decided,
+                    **({"decided": decided} if decided else {})})
+    return out
 
 
 def _kinds(d: dict) -> str:

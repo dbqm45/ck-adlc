@@ -321,7 +321,7 @@ Kolejność przyjęta 24 gru 2026: najpierw dowody i pomiar, nowe funkcje dopier
    - [ ] Codex: `onFailure` w hookach, żeby błąd hooka zatrzymywał polecenie (zmiana wymaga ponownej zgody w `/hooks`)
    - [ ] `/ck:lessons` w Codex: `git push` podać człowiekowi do uruchomienia
    - [x] `module-paths` 0.9.2: plik zadania z poprzedniego dowodu i własna sekcja `## DoD` po wynikach (rzadkie, z recenzji 0.9.1)
-   - [ ] Lekcje: przegląd i wygaszanie reguł
+   - [x] Lekcje: przegląd i wygaszanie reguł (ADR-0025, `module-gates` 0.8.0)
 4. Pomiar na cudzym repo
    - [ ] 10–15 zwykłych zadań z ck-adlc i bez: błędy, regresje, zbędne zmiany, czas, fałszywe blokady (płatne: zgoda
      człowieka przed startem); potem 30–50 zadań

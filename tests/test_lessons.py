@@ -412,12 +412,12 @@ class RuleTest(LessonBase):
         self.assertEqual(self.rule(slug, text="First rule.").returncode, 0)
         self.assertEqual(self.rule(slug, text="Second rule.").returncode, 0)
         text = self.agents().decode("utf-8")
-        self.assertEqual(text, before + "\n## Lessons\n\n- First rule.\n- Second rule.\n")
+        self.assertEqual(text, before + "\n## Lessons\n\n- Second rule.\n")
         c, d = blocks.span(text, blocks.MD_BEGIN, blocks.MD_END)
         self.assertEqual(text[c:d], before[a:b])
         self.assertEqual(self.ck(self.root, "update").returncode, 0)
         self.assertEqual(self.agents().decode("utf-8"), text)
-        self.refuses("already in AGENTS.md", slug, text="First rule.")
+        self.refuses("already in AGENTS.md", slug, text="Second rule.")
 
     def test_section_in_the_middle_and_line_endings(self):
         add = load().add_rule

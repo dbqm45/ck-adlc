@@ -172,7 +172,11 @@ through them one at a time, and nothing is written before the human confirms.
 | `list [--all] [--json]` | new repeats with their source (gate or review); `--all` adds the proposed and rejected ones |
 | `propose <key> --kind project\|harness --what "…" --change "…"` | writes `docs/ck/lessons/<slug>.md` |
 | `reject <key> --reason "…"` | the mistake is never listed again |
-| `rule <slug> --text "…"` | one line in `## Lessons` in `AGENTS.md`, outside the ck block, within `context.budget.rulesLines` |
+| `rule <slug> --text "…"` | one line in `## Lessons` in `AGENTS.md`, outside the ck block, within `context.budget.rulesLines`; it takes the place of the lesson's older rule |
+| `review [--all] [--json]` | the rules that wait for a review, with what the log of this checkout says about them, and the lines without a lesson; `--all`: all rules of merged lessons |
+| `keep <slug> --reason "…" [--text "…"]` | the rule stays; `--text` names its line after a change by hand, or the line of a lesson from before 0.8.0 |
+| `retire <slug> --reason "…" [--text "…" \| --gone]` | takes the rule out of `AGENTS.md`; the lesson file stays. `--gone`: a human already removed the line |
+| `pr --review [--checked "…"]` | one pull request text for all decisions about rules on this branch |
 | `pr <slug> [--checked "…"]` | prints the title and body of the pull request, with a "Changes protections" warning when the change touches `gates.lessons.protections` |
 | `send <slug> --what "…" --change "…"` | prints a lesson about the harness for ck-adlc; writes and sends nothing |
 | `sent <slug> [--url <address>]` | saves in the lesson that it was sent (without `--url`: by hand) |
@@ -182,6 +186,23 @@ through them one at a time, and nothing is written before the human confirms.
 - Merging the pull request accepts the lesson. When the mistake is repeated in two new tasks after the merge, the lesson
   comes back with the note that the change did not help.
 - A project with its own `REVIEW.md` should add the categories from the module's template.
+
+### Review of the rules
+
+Every rule is read in every session, so a rule that does not help any more should go
+([ADR-0025](../../docs/adr/0025-review-of-lesson-rules.md)). ck removes none on its own.
+
+- **When:** after 20 tasks begun in this checkout after the merge of the lesson. `ck info` shows the number of rules to review.
+  A rule whose mistake was repeated in two of these tasks is a new repeat instead.
+- **What the numbers mean:** they come only from this checkout, and ck does not know whether these tasks could make the
+  mistake. With the source `gate` a gate stops the mistake also without the rule; with `review-comment` no gate does, so a
+  mistake that did not appear can mean that the rule works.
+- **Decision:** the human says keep or remove for one rule at a time. All decisions go on one branch
+  `ck/lesson-review-<date>` and in one pull request that only a human merges. They hold after the merge; until then other
+  branches still show the rule as waiting.
+- **Afterwards:** a kept rule is counted again from the merge. When the mistake is repeated in two tasks after the merge of a
+  removal, the lesson comes back with the note "repeated after its rule was removed" and the reason of the removal.
+- An older `ck` would lose the new fields of a lesson, so the commands that write one then ask for `ck update --self`.
 
 ### Sending a lesson about the harness to ck-adlc
 

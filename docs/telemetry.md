@@ -74,6 +74,20 @@ log content, and the agent sends it after the human accepts it ([ADR-0019](adr/0
   without a version does not count.
 - **Decisions:** `.git/ck-adlc/lessons.json` in this checkout and the files in `docs/ck/lessons/`.
 
+### Rules that wait for a review
+
+`ck info` also counts the rules of merged lessons that wait for a review; `lessons.py review` shows them with their numbers and
+`/ck:lessons` asks the human to keep or remove each one ([ADR-0025](adr/0025-review-of-lesson-rules.md)).
+
+- **What is counted** for each rule: the tasks (as above) begun after the date of the lesson and after its merge, in how many
+  of them the mistake appeared and the day of the last one. When the log starts later, its first day is shown too: the log
+  keeps two files of up to 5 MB.
+- **A rule waits** after 20 such tasks, except when its mistake is a new repeat.
+- **Limits:** the numbers come only from this checkout; another person or machine has others. ck does not know whether a task
+  could make the mistake at all, so no mistake is not a proof that the rule is not needed.
+- Only the text of the rule, dates, counts and the reason written by the human go to the repo, in the lesson file.
+- In `--json`: `lessons.review` of `ck info` is the number of these rules.
+
 ## Limitations
 
 - Gate times are counted from events in this clone; a task started in another clone has no start.

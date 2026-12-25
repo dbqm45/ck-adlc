@@ -247,7 +247,7 @@ def merge_problem(command: str, root: Path, settings: dict) -> str | None:
 # remote, not the name of the branch.
 LESSONS = "docs/ck/lessons"
 LESSON_SPEC = f":(top,icase){LESSONS}"
-LESSON_TEXT = re.compile(r"docs[\\/]+ck[\\/]+lessons|lessons\.py['\"]?\s+(propose|reject|resolve|sent)", re.I)
+LESSON_TEXT = re.compile(r"docs[\\/]+ck[\\/]+lessons|lessons\.py['\"]?\s+(propose|reject|rule|keep|retire|resolve|sent)", re.I)
 REDIRECT = re.compile(r"^(\d*|&)[<>]")
 VALUE_OPTS = {                               # options whose value is the next word
     "push": {"-o", "--push-option", "--repo", "--receive-pack", "--exec"},
