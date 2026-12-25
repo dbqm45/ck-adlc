@@ -1,7 +1,7 @@
 # Feature: Review and expiry of lesson rules
 
 Path: feature
-Status: reviewed
+Status: approved
 Format: 2
 Base: 514df83707bf20d944b8316b2d50c6269a58a916
 Start: 2026-12-25T16:56:19+00:00
@@ -132,4 +132,6 @@ Three rounds; the first two ended with a conflict (the merge gate did not know t
 
 ## Approval
 
-(given by the human: the message `approve <hash>` in the conversation, or `paths.py approve` in their terminal)
+2026-12-25T17:04:14+00:00, by the human in the conversation (session b15733bc-e56c-5bee-9213-20a35508bf8d), hash `52a1a2bc9b79df7c`
+
+Changing the spec after approval requires a new review and approval.
