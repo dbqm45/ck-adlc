@@ -8,8 +8,8 @@
     },
     "module-paths": {
       "source": "./modules/module-paths",
-      "version": "0.9.2",
-      "sha256": "36b77313f738004b2faf98b56ebc6011ac4d4b90e0ba5fe7d5fe88748d5b0e78"
+      "version": "0.9.3",
+      "sha256": "34216f6da25d8a9c9c5b44a49a4ec7f8ef513efd2e551a355835547fde29cf80"
     }
   }
 }

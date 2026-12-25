@@ -2,6 +2,10 @@
 
 All notable changes to ck-adlc. Format: Keep a Changelog; versions: SemVer.
 
+## [Unreleased]
+### Changed
+- **paths:** (`module-paths` 0.9.3) needs `ck` 0.12.0 or newer: an older one does not protect the session records on which the approval in the conversation relies.
+
 ## [0.12.0] — 2026-12-25
 A finished task has a proof that the harness made itself, repeated mistakes become reviewed rules, and the guard reads commands the way the shell does.
 ### After the update

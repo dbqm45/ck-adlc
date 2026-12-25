@@ -24,27 +24,27 @@ full commit id. It is a checksum of the content: git refuses anything else under
 [uv](https://docs.astral.sh/uv/getting-started/installation/), for example from your package manager.
 
 ```bash
-uv tool install --python ">=3.10" "git+https://github.com/dbqm45/ck-adlc@a39df039f41040d102d622128d475099536e527b"
+uv tool install --python ">=3.10" "git+https://github.com/dbqm45/ck-adlc@e5e9c8f6dd8301b24487fa9df689905b7ce68f51"
 ```
 
-This is release 0.11.0. For another one take the commit from its page in
+This is release 0.12.0. For another one take the commit from its page in
 [Releases](https://github.com/dbqm45/ck-adlc/releases), or:
 
 ```bash
-git ls-remote https://github.com/dbqm45/ck-adlc 'refs/tags/v0.11.0^{}'
+git ls-remote https://github.com/dbqm45/ck-adlc 'refs/tags/v0.12.0^{}'
 ```
 
 With the script: download it and check its sum. When the sum is wrong, stop.
 
 ```bash
-curl -LsSfO https://raw.githubusercontent.com/dbqm45/ck-adlc/a39df039f41040d102d622128d475099536e527b/install.sh
+curl -LsSfO https://raw.githubusercontent.com/dbqm45/ck-adlc/e5e9c8f6dd8301b24487fa9df689905b7ce68f51/install.sh
 echo "577b8f1bd917a1da37a9202b3d5bfe9b8041bcb013355f9824d6ece92bc407df  install.sh" | sha256sum -c   # macOS: shasum -a 256 -c
 ```
 
 Read `install.sh`, then run it:
 
 ```bash
-CK_SOURCE="git+https://github.com/dbqm45/ck-adlc@a39df039f41040d102d622128d475099536e527b" sh install.sh
+CK_SOURCE="git+https://github.com/dbqm45/ck-adlc@e5e9c8f6dd8301b24487fa9df689905b7ce68f51" sh install.sh
 ```
 
 What stays open:
