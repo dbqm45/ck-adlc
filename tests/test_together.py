@@ -511,14 +511,16 @@ class SetsTest(TempDirMixin, unittest.TestCase):
         git(self.root, "add", "-A")
         git(self.root, "commit", "-qm", "modules")
         first = self.root
-        git(self.base, "clone", "-q", str(first), str(self.base / "clone"))
+        git(self.base, "clone", "-q", "-c", "core.autocrlf=true", str(first), str(self.base / "clone"))
         git(first, "worktree", "add", "-q", str(self.base / "tree"))
         for name in ("clone", "tree"):
             with self.subTest(name=name):
                 self.root = self.base / name
                 self.ok("install", "--shared", "--yes", "--adapter", "claude,codex,gemini,copilot")
                 got = self.picture()
-                self.assertEqual({k for k in {*got[0], *full[0]} if got[0].get(k) != full[0].get(k)}, set())
+                # git writes CRLF in the clone, as on Windows, and ck leaves a file that differs only in this
+                a, b = ({k: v.replace(b"\r\n", b"\n") for k, v in files.items()} for files in (got[0], full[0]))
+                self.assertEqual({k for k in {*a, *b} if a.get(k) != b.get(k)}, set())
                 self.assertEqual(got[1], full[1])
                 self.assertIn("no problems", self.ok("info"))
                 self.run_in(TASK_SCRIPT, "start", "quick", "--title", "Value", "--dod", "x")
