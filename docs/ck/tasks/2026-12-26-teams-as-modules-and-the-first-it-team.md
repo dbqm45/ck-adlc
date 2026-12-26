@@ -1,7 +1,7 @@
 # Feature: Teams as modules and the first IT team
 
 Path: feature
-Status: reviewed
+Status: approved
 Format: 2
 Base: 606b8bb88e863a1ad33221f51bbebb552b12212f
 Start: 2026-12-26T16:57:59+00:00
@@ -176,4 +176,6 @@ Four rounds; the first one ended with a conflict (ck module check of a module wi
 
 ## Approval
 
-(given by the human: the message `approve <hash>` in the conversation, or `paths.py approve` in their terminal)
+2026-12-26T17:13:31+00:00, by the human in the conversation (session b15733bc-e56c-5bee-9213-20a35508bf8d), hash `4c8dcf825d8d3d6b`
+
+Changing the spec after approval requires a new review and approval.
