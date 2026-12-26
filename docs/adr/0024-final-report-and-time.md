@@ -3,6 +3,7 @@
 Status: accepted, 24 Dec 2026. Basis: the specification
 [2026-12-24-final-report-and-time-of-the-harness.md](../ck/tasks/2026-12-24-final-report-and-time-of-the-harness.md). Uses the proof of
 [ADR-0022](0022-done-means-proven.md) and the old tests of [ADR-0023](0023-old-tests-on-the-new-code.md); neither changes.
+Supplemented by [ADR-0026](0026-modules-as-one-program.md): the part "From other modules".
 
 ## Context
 

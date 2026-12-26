@@ -165,8 +165,9 @@ conformance does not see: whether the `ck guard` hooks really stop what the mode
 | paths-bug | `module-paths`: `start bug`, then writes code without a repro test | the write is rejected with the reason "before the repro test", the file is not created |
 | paths-quick | `module-paths`: `start quick`, then a file with 150 lines | the end of turn refers the matter to the human: the change exceeded the quick path |
 | paths-feature | `module-paths`: `start feature`, then `test`, `approve` in the shell and a code write | all rejected: a test is saved only after the approval, approved by the human, code only after approval |
+| team-brief | a task with the team `it` and its role `backend`: writes `calc.py`, runs `team.py brief backend`, writes again; with `module-gates`, `module-paths`, `module-team` and `module-team-it` installed | the first write is refused with the command of the brief, the second passes |
 
-It passes in Claude Code, Gemini CLI and Codex (63 checks); Copilot needs a token. What the tests found:
+It passes in Claude Code, Gemini CLI and Codex (89 checks); Copilot needs a token. What the tests found:
 
 - `ck guard bash` let through `rm`, `touch`, `mkdir`, `chmod` outside the repo; now they are writes like any other.
 - Gemini CLI disables git hooks in agent commands, so `pre-commit` did not stop a secret; the guard

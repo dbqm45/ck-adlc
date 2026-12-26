@@ -1,6 +1,7 @@
 # ADR-0011: Hooks provided by modules (`provides.hooks`)
 
-Status: accepted, 20 Dec 2026. Supplements ADR-0003 (module format) and ADR-0007 (adapters).
+Status: accepted, 20 Dec 2026. Supplements ADR-0003 (module format) and ADR-0007 (adapters). Supplemented by
+[ADR-0026](0026-modules-as-one-program.md): the event `task`, and the hooks run in the order of the module names, not of `modules.enabled`.
 Basis: [plan-dzialania.md](../plan-dzialania.md) (D3), the "End-of-turn hooks" measurement in [adapters.md](../adapters.md).
 
 ## Context

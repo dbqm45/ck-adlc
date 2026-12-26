@@ -310,6 +310,8 @@ class Module:
     config: dict[str, dict] = field(default_factory=dict)                 # key `<prefix>.…` → setting spec
     hooks: list[dict] = field(default_factory=list)                       # provides.hooks (ADR-0011)
     path_skills: set[str] = field(default_factory=set)                    # invocation: path (not in the tool's list)
+    slots: dict[str, dict] = field(default_factory=dict)                  # places for files of other modules (ADR-0026)
+    fills: dict[str, dict[str, list[str]]] = field(default_factory=dict)  # owner → slot → own files
     notes: list[str] = field(default_factory=list)
 
     @property
@@ -456,8 +458,8 @@ def parse_hooks(raw, files: dict[str, bytes]) -> tuple[list[dict], list[str]]:
         if extra:
             errors.append(f"{where}: unknown fields {', '.join(extra)}")
         event, run, tools = h.get("event"), h.get("run"), h.get("tools")
-        if event not in modhooks.EVENTS:
-            errors.append(f"{where}: event {event!r}; allowed: {', '.join(modhooks.EVENTS)}")
+        if event not in modhooks.MODULE_EVENTS:
+            errors.append(f"{where}: event {event!r}; allowed: {', '.join(modhooks.MODULE_EVENTS)}")
             continue
         if not isinstance(run, str) or not run.endswith(".py") or unsafe_path(run) or run not in files:
             errors.append(f"{where}: run {run!r}; a module script in Python (.py), path relative to the module "
@@ -477,6 +479,76 @@ def parse_hooks(raw, files: dict[str, bytes]) -> tuple[list[dict], list[str]]:
         out.append({"event": event, "tools": sorted(set(tools or []), key=modhooks.KINDS.index), "run": run,
                     "timeoutSec": t})
     return out, errors
+
+
+SLOT_KEYS = {"help", "files", "template"}
+SLOT_FILES = re.compile(r"\*\.[A-Za-z0-9]+")
+
+
+def base(rel: str) -> str:
+    return rel.rsplit("/", 1)[-1]
+
+
+def parse_slots(raw, files: dict[str, bytes]) -> tuple[dict[str, dict], list[str]]:
+    """`provides.slots` (ADR-0026): named places that other modules fill with files."""
+    if not isinstance(raw, dict):
+        return {}, ["provides.slots: an object {slot: {help, files, template}}"]
+    out, errors = {}, []
+    for name, spec in raw.items():
+        where = f"provides.slots.{name}"
+        if not COMMAND_RE.match(name):
+            errors.append(f"{where}: a name is lowercase letters, digits and hyphens")
+        elif not isinstance(spec, dict) or set(spec) != SLOT_KEYS or not all(isinstance(v, str) and v.strip() for v in spec.values()):
+            errors.append(f"{where}: an object with exactly these texts: help, files, template")
+        elif not SLOT_FILES.fullmatch(spec["files"]):
+            errors.append(f"{where}: files {spec['files']!r}; the form is *.<extension>, e.g. *.md")
+        elif spec["template"] not in files or not fnmatch.fnmatchcase(base(spec["template"]), spec["files"]):
+            errors.append(f"{where}: template {spec['template']!r}; a file of the module that fits {spec['files']}")
+        else:
+            out[name] = dict(spec)
+    return out, errors
+
+
+def parse_fills(raw, files: dict[str, bytes], requires: list[str]) -> tuple[dict[str, dict[str, list[str]]], list[str]]:
+    """`provides.fills` (ADR-0026): own files for the slots of other modules, as {owner: {slot: files}}."""
+    if not isinstance(raw, dict):
+        return {}, ["provides.fills: an object {module: {slot: [file patterns]}}"]
+    out: dict[str, dict[str, list[str]]] = {}
+    errors = []
+    for owner, slots in raw.items():
+        where = f"provides.fills.{owner}"
+        if owner not in requires:
+            errors.append(f"{where}: add {owner} to requires")
+        if not isinstance(slots, dict) or not slots:
+            errors.append(f"{where}: an object {{slot: [file patterns]}}")
+            continue
+        for slot, globs in slots.items():
+            if not isinstance(globs, list) or not globs or not all(isinstance(g, str) for g in globs):
+                errors.append(f"{where}.{slot}: a list of file patterns, e.g. [\"{slot}/*.md\"]")
+                continue
+            hits = {g: [rel for rel in files if fnmatch.fnmatchcase(rel, g)] for g in globs}
+            errors += [f"{where}.{slot}: pattern {g!r} does not match any file" for g, hit in hits.items() if not hit]
+            out.setdefault(owner, {})[slot] = found = sorted({rel for hit in hits.values() for rel in hit})
+            names = [base(rel).lower() for rel in found]
+            errors += [f"{where}.{slot}: two files are named {n}" for n in sorted({n for n in names if names.count(n) > 1})]
+    return out, errors
+
+
+def stems(rels: list[str]) -> list[str]:
+    return sorted(base(rel).rsplit(".", 1)[0] for rel in rels)
+
+
+def links(mod: Module) -> dict:
+    """What the module offers to others and adds to them, for `--json`; no field without content."""
+    fills = {owner: {slot: stems(rels) for slot, rels in slots.items()} for owner, slots in mod.fills.items()}
+    return {**({"slots": mod.slots} if mod.slots else {}), **({"fills": fills} if fills else {})}
+
+
+def link_lines(found: dict) -> list[str]:
+    """The same for a person."""
+    return [f"slot {name} ({spec['files']}): {spec['help']}" for name, spec in (found.get("slots") or {}).items()] + [
+        f"adds to {owner}: " + "; ".join(f"{slot} {', '.join(names)}" for slot, names in slots.items())
+        for owner, slots in (found.get("fills") or {}).items()]
 
 
 def validate(files: dict[str, bytes], where: str = "module") -> Module:
@@ -646,6 +718,12 @@ def validate(files: dict[str, bytes], where: str = "module") -> Module:
     if "hooks" in provides:
         mod.hooks, errs = parse_hooks(provides["hooks"], files)
         errors += errs
+    if "slots" in provides:
+        mod.slots, errs = parse_slots(provides["slots"], files)
+        errors += errs
+    if "fills" in provides:
+        mod.fills, errs = parse_fills(provides["fills"], files, requires)
+        errors += errs
     if errors:
         raise ModuleError(f"{where} rejected:\n" + "\n".join(f"  - {e}" for e in errors))
     return mod
@@ -744,7 +822,7 @@ def audit(mod: Module) -> list[Finding]:
 
 
 def collisions(mods: list[Module], core_skills: set[str]) -> list[str]:
-    """Name collisions between modules and with the core, and missing dependencies."""
+    """Name collisions between modules and with the core, missing dependencies, and files that do not fit a slot."""
     errors: list[str] = []
     seen_skill: dict[str, str] = {s: "core" for s in core_skills}
     seen_cmd: dict[str, str] = {c: "core" for c in RESERVED_COMMANDS}
@@ -776,12 +854,92 @@ def collisions(mods: list[Module], core_skills: set[str]) -> list[str]:
                 if s not in visible:
                     errors.append(f"{m.name}: agent {a.name} uses skill {s}, provided by neither the core, the module "
                                   f"nor the modules in requires")
+    given: dict[tuple[str, str, str], str] = {}
+    for m in mods:
+        for owner, slot, rel in ((o, s, rel) for o, slots in m.fills.items() for s, rels in slots.items() for rel in rels):
+            if owner not in by_name:
+                continue                             # already on the list: a missing module from requires
+            spec, name = by_name[owner].slots.get(slot), base(rel)
+            if spec is None:
+                line = f"{m.name}: fills the slot {slot} of {owner}, which has no such slot (it has: {', '.join(by_name[owner].slots) or 'none'})"
+                errors += [] if line in errors else [line]
+            elif not fnmatch.fnmatchcase(name, spec["files"]):
+                errors.append(f"{m.name}: {rel} does not fit the slot {slot} of {owner}, which takes {spec['files']}")
+            elif given.setdefault((owner, slot, name.lower()), m.name) != m.name:
+                errors.append(f"{m.name}: {rel} in the slot {slot} of {owner}: {given[owner, slot, name.lower()]} already has a file with this name")
     # Codex and Copilot get a command as the skill `ck-<command>`: it must not have the name of a skill.
     for c, owner in seen_cmd.items():
         if f"ck-{c}" in seen_skill and c not in RESERVED_COMMANDS:
             errors.append(f"{owner}: command /ck:{c} in Codex and Copilot is the skill ck-{c}, and such a skill is in "
                           f"{seen_skill[f'ck-{c}']}; rename the command or the skill")
     return errors
+
+
+def check_with(mod: Module, there: list[Module], core_skills: set[str]) -> tuple[list[str], list[str]]:
+    """(errors, notes) of one module next to `there`, the installed ones from its `requires`. What depends on a module that is
+    not there is a note: `collisions` gets a stand-in for it that has everything this module uses."""
+    missing = [n for n in mod.requires if n not in {m.name for m in there} | {mod.name}]
+    notes = [f"not checked here: {n}, which is not installed" for n in missing]
+    stands = [Module(n, "", "", "", {}, [], {}, slots={s: {"files": "*"} for s in mod.fills.get(n, {})}) for n in missing]
+    notes += [f"not checked here: the slot {s} of {m.name}" for m in stands for s in m.slots]
+    if stands:
+        seen = set(core_skills).union(mod.skills, *(m.skills for m in there))
+        unknown = sorted({s for a in mod.agents.values() for s in a.skills} - seen)
+        stands[0].skills = {s: {} for s in unknown}
+        notes += [f"not checked here: the skill {s} of an agent" for s in unknown]
+    before = collisions(there, core_skills)          # e.g. a module that one of them requires
+    return [e for e in collisions([*there, *stands, mod], core_skills) if e not in before], notes
+
+
+# ---------------------------------------------------------------- a new module
+
+
+# where a module cannot be created: git, the harness and the folders of the tools (the guard protects them)
+NOT_FOR_MODULES = {".git", ".ck-adlc", ".agents", ".claude", ".codex", ".gemini", ".copilot", ".github", ".husky"}
+
+
+def new_files(name: str, owner: Module | None = None) -> dict[str, bytes]:
+    """A module that passes the check unchanged: with an example for each slot of `owner`, or with one command."""
+    if not NAME_RE.match(name):
+        raise ModuleError(f"{name!r}: the name of the directory is the name of the module, in the form module-<name> (lowercase "
+                          "letters, digits, hyphens)")
+    if owner is not None and not owner.slots:
+        raise ModuleError(f"{owner.name} has no slots, so there is nothing to add to it")
+    short = name[len("module-"):]
+    files: dict[str, bytes] = {}
+    if owner is None:
+        command = f"{short}-example" if short in RESERVED_COMMANDS else short
+        files[f"commands/{command}.md"] = (f"---\ndescription: \"{command}: what this command does, in one sentence\"\n---\n"
+                                           "Describe here, step by step, what the agent has to do.\n\nUser arguments: {{args}}\n").encode()
+        provides: dict = {"commands": [command]}
+    else:
+        provides = {"fills": {owner.name: {}}}
+        for slot, spec in owner.slots.items():
+            rel = f"{slot}/{short}{spec['files'][1:]}"
+            files[rel] = owner.files[spec["template"]].replace(b"{{name}}", short.encode())
+            provides["fills"][owner.name][slot] = [f"{slot}/{spec['files']}"]
+    major = migrations.vtuple(__version__)
+    manifest = {"name": name, "version": "0.1.0", "type": "knowledge", "description": f"{short}: what this module adds, in one sentence.",
+                "core": f">={'.'.join(map(str, major[:3]))} <{major[0] + 1}.0", "requires": [owner.name] if owner else [],
+                "provides": provides, "permissions": {"network": False, "env": []}}
+    files = {MANIFEST: (json.dumps(manifest, indent=2) + "\n").encode(), **files}
+    validate(files, name)
+    return files
+
+
+def new_place(raw: str, root: Path, cwd: Path | None = None) -> Path:
+    """The directory of a new module: empty, in the repo and outside the protected places."""
+    path = Path(os.path.realpath((cwd or Path.cwd()) / raw))
+    try:
+        parts = path.relative_to(Path(os.path.realpath(root))).parts
+    except ValueError:
+        raise ModuleError(f"{raw} is outside the repo") from None
+    bad = [p for p in parts if p.lower().rstrip(". ") in NOT_FOR_MODULES]
+    if bad:
+        raise ModuleError(f"{raw} is in {bad[0]}/, which belongs to git, to the harness or to a tool; choose another place, e.g. ./modules/{path.name}")
+    if path.exists() and (not path.is_dir() or any(path.iterdir())):
+        raise ModuleError(f"{raw} exists and is not an empty directory")
+    return path
 
 
 def read_me_lock(root: Path) -> dict:

@@ -1,0 +1,50 @@
+{
+  "name": "module-team",
+  "version": "0.1.0",
+  "type": "workflow",
+  "description": "Teams of any field: /ck:team chooses the roles for a task, a hook loads the knowledge of a role before it writes, and the team is a part of the common task and its report. The roles and teams come from other modules.",
+  "core": ">=0.12.0 <1.0",
+  "requires": [],
+  "provides": {
+    "config": {
+      "schema": "config.schema.json"
+    },
+    "commands": [
+      "team"
+    ],
+    "agents": [
+      "agents/*.md"
+    ],
+    "hooks": [
+      {
+        "event": "pre-tool",
+        "tools": [
+          "write"
+        ],
+        "run": "hooks/team.py",
+        "timeoutSec": 20
+      },
+      {
+        "event": "task",
+        "run": "hooks/team.py",
+        "timeoutSec": 30
+      }
+    ],
+    "slots": {
+      "roles": {
+        "help": "knowledge of one field, loaded before the role writes",
+        "files": "*.md",
+        "template": "templates/role.md"
+      },
+      "teams": {
+        "help": "a list of roles and the command that leads their task",
+        "files": "*.json",
+        "template": "templates/team.json"
+      }
+    }
+  },
+  "permissions": {
+    "network": false,
+    "env": []
+  }
+}

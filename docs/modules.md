@@ -2,7 +2,8 @@
 
 A module adds skills, commands and agents (later settings) to the harness. The core fetches it, checks it, pins it
 and generates its files in all tools; it runs nothing from the module. Decisions:
-[ADR-0003](adr/0003-module-format.md) (format), [ADR-0008](adr/0008-shared-module-repo.md) (shared repo).
+[ADR-0003](adr/0003-module-format.md) (format), [ADR-0008](adr/0008-shared-module-repo.md) (shared repo),
+[ADR-0026](adr/0026-modules-as-one-program.md) (modules work as one program). Teams: [teams.md](teams.md).
 Organization modules: [dbqm45/ck-adlc-modules](https://github.com/dbqm45/ck-adlc-modules) (eventually `<org>/ck-adlc-modules`).
 
 ## Commands
@@ -14,7 +15,8 @@ Organization modules: [dbqm45/ck-adlc-modules](https://github.com/dbqm45/ck-adlc
 | `ck module add <source>` | fetches, checks, shows the audit and permissions, pins and generates files |
 | `ck module remove <name>` | disables the module and removes its files (with a backup; `ck update --rollback` undoes it) |
 | `ck module update [<name>]` | moves to the latest tag with the same prefix (`module-hello/v*`) or to the new content of the branch |
-| `ck module check <directory>` | checks a module without installing it (CI of the module repo) |
+| `ck module check <directory>` | checks a module without installing it (CI of the module repo); in a repo with ck also next to the installed modules from its `requires` |
+| `ck module new <directory> [--for <module>]` | writes a new module that passes the check, with one example command, or with one example for each slot of an installed module; enables nothing |
 
 Flags: `--project` (default: `adlc.config.json` and `adlc.lock.json`), `--me` (only you in this repo:
 `.ck-adlc/me.json` and `.ck-adlc/me.lock.json`), `--yes` (consent to permissions and audit warnings),
@@ -55,6 +57,7 @@ Flags: `--project` (default: `adlc.config.json` and `adlc.lock.json`), `--me` (o
 1. **Manifest** `ck-module.json`: `name` (`module-…`), `version` (SemVer), `type`, `core` (range of core versions,
    e.g. `>=0.1 <1.0`), `requires`, `provides.skills` (patterns of directories with `SKILL.md`), `provides.commands`,
    `provides.agents` (file patterns, e.g. `agents/*.md`), `provides.hooks` (section "Module hooks"),
+   `provides.slots` and `provides.fills` (section "Files for another module"),
    `permissions` (`network`, `env`, `timeoutSec`).
 2. **Skills**: name with the `ck-` prefix, `name` equal to the directory name, `description` up to 1024 characters,
    `invocation` (`model` by default or `path`, section "Path skills"). A name without meaning (`ck-helper`,
@@ -68,7 +71,8 @@ Flags: `--project` (default: `adlc.config.json` and `adlc.lock.json`), `--me` (o
    `module`). In the tool: `/ck:<name>` (Codex `$ck:<name>`, Copilot `/ck-<name>`).
 4. **Collisions**: the same skill or command in two modules, command `x` and skill `ck-x` (Codex and Copilot get
    the command as skill `ck-x`), the same agent in two modules, a missing module from `requires`, an agent's skill from outside
-   the core, the module and its `requires`.
+   the core, the module and its `requires`; a file for a slot that the owner does not have or that takes other files, and two
+   modules with the same file name in one slot.
 5. **Audit** (from `tf` `skill_audit.py`): `high` is a refusal (instructions that bypass the rules, code fetched from the network into
    a shell, access to keys, invisible characters, network in a script without `permissions.network`); `medium` (a binary
    file, code executed on the fly, long base64, hooks in the frontmatter, broad `allowed-tools`, an agent with shell
@@ -95,6 +99,57 @@ An agent does not change modules without a human: `ck module add|remove|update`,
 `ck update` and `ck uninstall` run by an agent always require the human's consent in the tool
 ([security.md](security.md)); a preview with `--dry-run` passes.
 
+## How modules work together
+
+Installed modules are one program, in whatever order they were added:
+
+- **One task.** The module that leads a task writes it into `ck-adlc/task.json` in the git directory: `module`, `file`, `path`, `status`, `active`. Today this is `module-paths`. Other modules read the file and never write it, and nobody takes over the active
+  task of another module.
+- **One start, one handoff, one report.** In the phases `route`, `handoff` and `finish` the leader asks every module with the hook event `task`. The answers are in the field `modules` of the route, in the handoff file, and in the report under
+  "From other modules (said by them, not proven by the harness)".
+- **Hooks in one order.** They run in the order of the module names, and the first refusal wins. When two modules refuse the same write, you see the second reason after the first cause is gone.
+- **Files for another module.** See below.
+- **Removal.** `ck module remove` refuses as long as another module requires this one. Otherwise the rest goes on, also in the middle of a task.
+
+An answer to the event `task` is `{}` or `{"lines": ["…"], "open": ["…"]}`: at most 20 lines of 300 characters in each. `lines` say what the module did, `open` what the human should know as not finished. The script gets `phase`, `file`, `path`, `status`,
+in `route` and `finish` also `files`, and its `settings`. An answer changes neither the path nor the status nor the proof. A module that fails, takes too long or answers something else gets an open point with its name. The event has no `tools`,
+never gets into the files of the tools, and a module with this event only needs no approval in Codex.
+
+```json
+{ "provides": { "hooks": [ {"event": "task", "run": "hooks/note.py", "timeoutSec": 20} ] } }
+```
+
+## Files for another module
+
+A module can offer places for files of other modules (`slots`), and a module can fill them (`fills`):
+
+```json
+{ "name": "module-team", "provides": { "slots": {
+  "roles": {"help": "knowledge of one field", "files": "*.md", "template": "templates/role.md"} } } }
+```
+
+```json
+{ "name": "module-press", "requires": ["module-team"], "provides": { "fills": {
+  "module-team": { "roles": ["roles/*.md"] } } } }
+```
+
+- All three fields of a slot are required: `help`, `files` (`*.<extension>`) and `template`, a file of the module where `{{name}}` stands for the name.
+- `fills` names the owner of the slot, which has to be in `requires`, and patterns of own files. A pattern without a file is an error.
+- The core checks that the slot exists, that the files fit, and that two modules do not bring the same file name. This also stops an update of the owner that drops a slot somebody fills.
+- `ck module list` and `ck module check` show the slots and `adds to module-team: roles editor, writer; teams editorial`; with `--json` as `slots` and `fills`.
+- What the files mean is known only to the owner. Its scripts read them from `.ck-adlc/modules/<module>/`, for the modules listed in `.ck-adlc/manifest.json`.
+
+A new module for an installed one:
+
+```bash
+ck module new modules/module-press --for module-team     # one example for each slot
+ck module check modules/module-press
+ck module add ./modules/module-press
+```
+
+The directory has to be in the repo, empty, named `module-<name>`, and outside `.git`, `.ck-adlc` and the folders of the tools. `ck module check` knows only what is installed here: for a module from `requires` that is missing it says
+"not checked here"; `ck module add` checks it.
+
 ## Module hooks
 
 A module can enforce a step instead of reminding about it ([ADR-0011](adr/0011-module-hooks.md)):
@@ -119,7 +174,8 @@ A module can enforce a step instead of reminding about it ([ADR-0011](adr/0011-m
   about; `ck hook` cleans each one (letters, digits and `_ . / -`, up to 120 characters) and writes it to the log. A block
   with a subject repeated in two tasks becomes a proposal of a lesson ([telemetry.md](telemetry.md#repeated-mistakes)), so
   give subjects only for mistakes, not for questions to the human.
-- The tool calls one entry per event: `ck hook stop --host …`. `ck hook` runs the modules' scripts in order,
+- `task`: a phase of the common task, not an event of a tool (section "How modules work together").
+- The tool calls one entry per event: `ck hook stop --host …`. `ck hook` runs the modules' scripts in the order of the module names,
   checks their sums from the installation manifest and translates the answer into the tool's format.
 - Round limit: after `hooks.maxAttempts` blocks in a row (2 by default) the next block orders the model to end the turn with a report,
   and the following end of turn passes. Codex and Gemini have no limit of their own.

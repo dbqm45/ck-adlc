@@ -1,0 +1,6 @@
+{
+  "name": "{{name}}",
+  "description": "what this team does, in one sentence",
+  "roles": ["{{name}}"],
+  "lead": "work"
+}

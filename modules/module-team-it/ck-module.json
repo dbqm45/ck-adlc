@@ -1,0 +1,28 @@
+{
+  "name": "module-team-it",
+  "version": "0.1.0",
+  "type": "knowledge",
+  "description": "The team `it` for module-team: knowledge of the roles frontend, backend and devops, and the reviewer of module-gates.",
+  "core": ">=0.12.0 <1.0",
+  "requires": [
+    "module-gates",
+    "module-paths",
+    "module-team"
+  ],
+  "provides": {
+    "fills": {
+      "module-team": {
+        "roles": [
+          "roles/*.md"
+        ],
+        "teams": [
+          "teams/*.json"
+        ]
+      }
+    }
+  },
+  "permissions": {
+    "network": false,
+    "env": []
+  }
+}

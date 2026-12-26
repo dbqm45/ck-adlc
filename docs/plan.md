@@ -315,7 +315,7 @@ Na start rdzeń dostaje jeden **moduł testowy** (`module-hello`: skill, komenda
 
 ## 9a. Agenci (neutralny format)
 
-Moduł może dostarczyć agentów: wyspecjalizowanych wykonawców z własną instrukcją, zestawem skilli i tierem modelu, uruchamianych w osobnym kontekście tam, gdzie narzędzie ma subagentów. Rdzeń zna tylko format, sprawdza go i generuje pliki dla narzędzi. **Nie wie, co to persona ani zespół**: składanie person z ról, cech i skilli oraz dobór zespołu do zadania (koncepcja z `tf`) to przyszły moduł, który na wyjściu daje pliki w tym formacie.
+Moduł może dostarczyć agentów: wyspecjalizowanych wykonawców z własną instrukcją, zestawem skilli i tierem modelu, uruchamianych w osobnym kontekście tam, gdzie narzędzie ma subagentów. Rdzeń zna tylko format, sprawdza go i generuje pliki dla narzędzi. **Nie wie, co to persona ani zespół**: składanie person z ról, cech i skilli oraz dobór zespołu do zadania (koncepcja z `tf`) to osobny moduł, `module-team`. **Rola w zespole to wiedza, a nie agent** ([ADR-0026](adr/0026-modules-as-one-program.md)): plik Markdown z innego modułu, który hook każe wczytać przed pierwszym zapisem w plikach tej roli. Agent wykonujący jest jeden, `ck-team-executor`, i to on ma ten format; jak używać: [teams.md](teams.md).
 
 Plik `agents/<nazwa>.md` w module:
 

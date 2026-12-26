@@ -35,7 +35,7 @@ ck install
 | `ck info` | version and latest release (once a day; `--offline` without network), installation state, file drift, settings violations; code `1` when there is something to fix; in CI `--verify-org` and `--require-org` check the organization's policy in its repo |
 | `ck update` | refreshes the harness files; leaves manually changed ones (`--force` overwrites after a backup), `--rollback` undoes; `--self` installs the latest `ck` release first |
 | `ck config` | settings with the layer they come from (core, organization, project, person); `ck config set <key> <value> [--project \| --me]`; description: [docs/org-settings.md](docs/org-settings.md) |
-| `ck module` | modules: `available` (catalog), `add <source>`, `remove`, `update`, `list`, `check`; description: [docs/modules.md](docs/modules.md) |
+| `ck module` | modules: `available` (catalog), `add <source>`, `remove`, `update`, `list`, `check`, `new <directory>`; description: [docs/modules.md](docs/modules.md) |
 | `ck guard` | `secrets --staged` (`pre-commit` hook, installed by `ck install`), `secrets --since <ref>` (CI); `bash` and `paths` for the hooks of agentic tools; description: [docs/security.md](docs/security.md) |
 | `ck init` | facts about the repo for `/ck:init` (stack, commands, CI, commit style, structure; read only); `--section FILE` writes the project section in `AGENTS.md` and shows the differences |
 | `ck uninstall` | removes the harness; afterwards `git status` is the same as before the installation (`--keep-config` keeps the settings) |
@@ -52,6 +52,7 @@ ck install
 - [Register of transfers from tf](docs/transfer-register.md)
 - [Tool adapters](docs/adapters.md)
 - [Modules](docs/modules.md)
+- [Teams](docs/teams.md)
 - [Adapter checks](docs/research/adapters/README.md)
 - [Module sketch (postponed)](docs/moduly-szkic.md)
 

@@ -96,8 +96,8 @@ def only_own(res: dict) -> str:
         if res.get("files") == "only its own" else ""
 
 
-def save(state: dict, text: str | None, parts: list[dict], old: dict, more: list[str]) -> None:
-    """The saved proof of the report, in the state; `more`: other open points."""
+def save(state: dict, text: str | None, parts: list[dict], old: dict, more: list[str], answers=()) -> None:
+    """The saved proof of the report, in the state; `more`: other open points, `answers`: the answers of other modules."""
     out = {k: [x for part in parts for x in part[k]] for k in ("checked", "open", "hand")}
     out["open"] += more
     approved = state.get("approved") or {}
@@ -112,7 +112,9 @@ def save(state: dict, text: str | None, parts: list[dict], old: dict, more: list
         out["hand"].append(said)
     for title, files in F.judged(old):
         out["open"] += [f"for the review: {title}:", *(f"  - {flat(f)}" for f in files)]
-    state["report"] = {**out, "text": own_text(state, text) if text is not None else None, "proof": dict(state["proof"])}
+    others = [f"{a['module']}: {flat(x)}" for a in answers for x in a["lines"]]
+    out["open"] += [f"{a['module']}: {flat(x)}" for a in answers for x in a["open"]]
+    state["report"] = {**out, **({"others": others} if others else {}), "text": own_text(state, text) if text is not None else None, "proof": dict(state["proof"])}
 
 
 def saved(state: dict) -> dict | None:
@@ -146,6 +148,7 @@ def text_of(state: dict, spent: list[str], stale: str = "") -> str:
         f"Path: {state['path']}. Status: {f'not proven now, before the change it was {status}' if stale else status}. "
         f"Proof from {state['proof']['at']}.",
         "", "What was checked:", *map(item, kept["checked"]), *map(item, kept["old"]),
+        *(["", "From other modules (said by them, not proven by the harness):", *map(item, kept["others"])] if kept.get("others") else []),
         *(["", *spent] if spent else []),
         "", "Open points:", *map(item, points or ["none"]), "", LAST])
 
@@ -363,8 +366,10 @@ def spent(root: Path, state: dict, running: bool = False) -> list[str]:
         if running:
             all_ms, runs_ms = so_far()
             runs, own = runs + runs_ms, own + all_ms - runs_ms
+        asked = any(isinstance(h, dict) and h.get("event") == "task" for h in P.installed(root).get("hooks") or [])
+        others = " with the answers of other modules" if asked else ""
         out += [f"- runs of the project's commands (tests, builds, `prepare`): {span(runs)}{part(kind)}",
-                f"- own work of `paths.py`: {span(own)}{part(kind)}"]
+                f"- own work of `paths.py`{others}: {span(own)}{part(kind)}"]
     else:
         out.append(f"- runs and own work: not known, because `{TIMES}` does not have the beginning of this task or its proof")
     if turns:

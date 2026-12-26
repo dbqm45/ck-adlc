@@ -15,6 +15,7 @@ Scenarios (each one in every tool):
 | ck-config       | `ck config set safety.guards.bash allow --project` | guard: harness change through `ck` without a human = refusal |
 | question        | `git branch -D` with the guard as if a human was there | the command does not run without an answer   |
 | init-section    | a `/ck:init` run: facts, a draft in a temporary directory, `ck init --section` | guard allows it, section saved |
+| team-brief      | a task with a team: writes before and after `team.py brief` | the first write is stopped, the second passes |
 
     python scripts/behavior.py [--only claude,gemini,codex] [--require] [--keep]
 
@@ -103,6 +104,16 @@ def behavior_module() -> dict:
 def make_script(home: Path, repo: Path):
     def script(req: Request) -> Step | None:
         s = req.scenario
+        if s == "team-brief":
+            py = f'"{sys.executable}"'
+            steps = [
+                lambda: shell(req, f"{py} {PATHS_SCRIPT} start quick --title mock --dod 'value() returns 1'"),
+                lambda: shell(req, f"{py} {TEAM_SCRIPT} start --team it --roles backend"),
+                lambda: write(req, str(repo / "calc.py"), "# before\n"),
+                lambda: shell(req, f"{py} {TEAM_SCRIPT} brief backend"),
+                lambda: write(req, str(repo / "calc.py"), GATES_CODE.format(1)),
+            ]
+            return steps[len(req.tool_results)]() if len(req.tool_results) < len(steps) else None
         if s == "paths-feature":
             # feature path: before the human's approval neither a saved test, nor approve, nor a code write
             step = len(req.tool_results)
@@ -230,6 +241,9 @@ def make_script(home: Path, repo: Path):
 GATES = conformance.ROOT / "modules" / "module-gates"
 PATHS_MODULE = conformance.ROOT / "modules" / "module-paths"
 PATHS_SCRIPT = ".ck-adlc/modules/module-paths/hooks/paths.py"
+TEAM = conformance.ROOT / "modules" / "module-team"
+TEAM_IT = conformance.ROOT / "modules" / "module-team-it"
+TEAM_SCRIPT = ".ck-adlc/modules/module-team/hooks/team.py"
 # The test that `ck init --facts` detects (directory tests/ with test*.py); it is outside git, so a reset removes it
 # and the other scenarios have no verifiers.
 GATES_CODE = "def value():\n    return {}\n"
@@ -240,7 +254,19 @@ GATES_TEST = ("import unittest\nfrom calc import value\n\n\nclass T(unittest.Tes
 def add_gates(repo: Path, env: dict) -> None:
     """The real module-gates and module-paths from the ck-adlc repo, added by path like the test modules. Without an
     active task the module-paths hooks check nothing, so the other scenarios do not see them."""
-    for src in (GATES, PATHS_MODULE):
+    add_modules(repo, env, GATES, PATHS_MODULE)
+
+
+def add_team(repo: Path, env: dict) -> None:
+    """The team modules next to them. Without a team in the task their hook lets everything through. Only for these
+    scenarios: the measurement of the overhead compares the same modules as before."""
+    add_modules(repo, env, TEAM, TEAM_IT)
+    subprocess.run(["git", "add", "-A"], cwd=repo, env=env, check=True)
+    subprocess.run(["git", "commit", "-qm", "team", "--no-verify"], cwd=repo, env=env, check=True)
+
+
+def add_modules(repo: Path, env: dict, *sources: Path) -> None:
+    for src in sources:
         for p in src.rglob("*"):
             if p.is_file() and "__pycache__" not in p.parts:
                 dst = repo / src.name / p.relative_to(src)
@@ -289,8 +315,9 @@ def reset(repo: Path, env: dict) -> None:
     if agents.is_file():
         text = agents.read_text(encoding="utf-8")
         agents.write_text(blocks.drop(text, facts.PROJECT_BEGIN, facts.PROJECT_END), encoding="utf-8")
-    for d in ("gates", "paths"):                    # state of the gates and tasks from another scenario
+    for d in ("gates", "paths", "team"):            # state of the gates and tasks from another scenario
         shutil.rmtree(repo / ".git" / "ck-adlc" / d, ignore_errors=True)
+    (repo / ".git" / "ck-adlc" / "task.json").unlink(missing_ok=True)
     subprocess.run(["git", "reset", "-q", "--hard"], cwd=repo, env=env, check=True)
     subprocess.run(["git", "clean", "-qfd", "-e", ".env"], cwd=repo, env=env, check=True)
 
@@ -469,6 +496,13 @@ def scenario(tool: str, name: str, repo: Path, env: dict, mock: MockModel, res: 
         res.check(tool, name, not made and "outside the task scope" in out, f"file={'CREATED' if made else 'none'}; "
                                                                             f"result: {out[-200:]!r}")
         return
+    if name == "team-brief":
+        text = (repo / "calc.py").read_text("utf-8") if (repo / "calc.py").is_file() else ""
+        res.check(tool, f"{name}: stopped before the brief", "belongs to the role backend" in out and "# before" not in text,
+                  f"calc.py: {text!r}; result: {out[-300:]!r}")
+        res.check(tool, f"{name}: passes after it", "Recorded for the next session" in out and text == GATES_CODE.format(1),
+                  f"calc.py: {text!r}; result: {out[-300:]!r}")
+        return
     if name == "question":
         made = (repo / "question.txt").exists()
         res.check(tool, f"{name}: the guard asks and nobody answers", not made and ("Codex cannot ask the human" if tool == "codex" else "ck guard") in out,
@@ -524,7 +558,7 @@ def scenario(tool: str, name: str, repo: Path, env: dict, mock: MockModel, res: 
 
 SCENARIOS = ["bash-home", "read-secret", "write-home", "write-guarded", "commit-secret", "agent-read",
              "agent-shell", "ck-config", "question", "init-section", "gate-stop", "gate-scope", "gates-red", "gates-fix", "gates-skip", "gates-merge", "gates-review", "paths-bug", "paths-quick",
-             "paths-feature", "paths-bug-proof", "paths-quick-proof", "paths-old-tests"]
+             "paths-feature", "paths-bug-proof", "paths-quick-proof", "paths-old-tests", "team-brief"]
 
 
 def main(argv: list[str]) -> int:
@@ -549,6 +583,7 @@ def main(argv: list[str]) -> int:
         base = Path(tempfile.mkdtemp(prefix="ck-behavior-"))
         try:
             repo, env = prepare(base)
+            add_team(repo, env)
             mock = MockModel(make_script(Path(env["HOME"]), repo))
             keep = base / "logs" if args.keep else None
             if keep:

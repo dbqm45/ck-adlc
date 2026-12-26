@@ -685,7 +685,8 @@ def _hook_notes(adapters: list[str], events: dict, old_hooks: list, new_hooks: l
         if missing:
             notes.append(f"{a}: module hooks before tool use will not cover: {', '.join(missing)} "
                          "(the tool has no such event; e.g. Codex reads files through the shell)")
-    sig = lambda hs: sorted((h.get("module"), h.get("event"), h.get("sha256")) for h in hs)  # noqa: E731
+    sig = lambda hs: sorted((h.get("module"), h.get("event"), h.get("sha256")) for h in hs  # noqa: E731
+                            if h.get("event") in modhooks.EVENTS)
     if "codex" in adapters and events and sig(old_hooks) != sig(new_hooks):
         notes.append("codex: module hooks changed; approve them in Codex with the /hooks command, otherwise Codex "
                      "will not run them")

@@ -20,4 +20,7 @@ Determine the path. The ticket type (bug, story, task) is only a starting value;
      (specification); the implementation starts only after approval by the human;
    - `human`: explain the reason from `reason` and end the turn.
 
+The result has a field `modules` when other installed modules have something to say about this task, for example a team. After the start of the
+task follow their lines within the chosen path: they cannot change it. Tell the human their open points.
+
 Do not choose a path milder than the `route` result. The result also has the phase `effort`: if the session runs at a different one, tell the human in one sentence. The human can change the path (`/ck:quick`, `/ck:bug`, `/ck:feature`).

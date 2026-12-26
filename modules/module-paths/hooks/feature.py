@@ -703,8 +703,9 @@ def handoff_file(state: dict) -> str:
     return re.sub(r"\.md$", "", state["file"]) + ".handoff.md"
 
 
-def handoff_text(root: Path, state: dict, settings: dict, note: str) -> tuple[str, str]:
-    """(handoff file path, content) for the finished phase of the active task."""
+def handoff_text(root: Path, state: dict, settings: dict, note: str, said=()) -> tuple[str, str]:
+    """(handoff file path, content) for the finished phase of the active task. `said`: the answers of other modules."""
+    import report
     rel = handoff_file(state)
     counts, _ = P.changes(root, state["base"])
     changed = sorted(f for f in counts if not P.is_task_file(f, settings))
@@ -721,6 +722,8 @@ def handoff_text(root: Path, state: dict, settings: dict, note: str) -> tuple[st
              "## State", "",
              "- approved spec: " + (state.get("approved", {}).get("hash") or "none"),
              "- changed files other than task files: " + (", ".join(changed[:20]) or "none"), "",
+             *(["## From other modules", "", *(f"- {a['module']}: {report.flat(x)}" for a in said for x in a["lines"] + a["open"]), ""]
+               if said else []),
              "## Note from the finished phase", "", note.strip() or "(none)", ""]
     return rel, "\n".join(lines)
 
@@ -1503,11 +1506,16 @@ def cmd_finish(args, root: Path) -> int:
         text = put(text, "Proof", f"{P.UNPROVEN[0].upper()}{P.UNPROVEN[1:]}, because {why}. {OLD_NOT_RUN}")
         message = f"Implementation finished, but not proven. Tell the human: {P.UNPROVEN}, because {why}. {OLD_NOT_RUN}"
         old = {"result": R.NOT_RUN, "reason": "the spec is in the old format"}
+        said = ask_at_the_end(root, state, settings, status, old)
+        if R.final_tree(root, state["base"], settings) != tree:
+            return refuse("the files changed while the other modules answered: run `finish` again")
         more += [*report.not_proven(why), OLD_FORMAT]
     else:
         v = versions(root, state, text, settings)
         records = prove(v, text, state.get("tests") or {})
         old = old_tests(root, state, changed_tests(text)[0]) if records is not None else {}
+        manual = [rec for rec in records or [] if "manual" in rec]
+        said = ask_at_the_end(root, state, settings, "done", old, manual) if records is not None else []
         state = reread(root, text) if records is not None else {}
         if not state:
             return 1
@@ -1519,12 +1527,11 @@ def cmd_finish(args, root: Path) -> int:
         print(side_by_side(text, records) + "\n")
         print(old_report(old) + "\n")
         text = with_old_tests(with_records(text, records, note), old)
-        manual = [rec for rec in records if "manual" in rec]
         saved = {rec["requirement"]: rec for rec in records}
         parts = [report.requirement(r, test_form(r["tests"][0])[0], saved[r["n"]]) for r in requirements(text)]
         status = "done"
         message = "Implementation finished: every requirement has its proof."
-    text, ask = close(root, state, text, settings, status, tree, old, manual, parts, more)
+    text, ask = close(root, state, text, settings, status, tree, old, manual, parts, more, said)
     P.event(root, "finish", labels={"path": "feature", "task": state["file"]}, status=state["status"])
     print(report.printed(root, state))
     print(f"{ask or message} Add {state['file']} to the commit; then /ck:review.")
@@ -1607,11 +1614,18 @@ def in_doubt(old: dict) -> bool:
     return old["result"] not in (R.HOLD, R.NOT_RUN)
 
 
+def ask_at_the_end(root: Path, state: dict, settings: dict, status: str, old: dict, manual=()) -> list[dict]:
+    """What other modules say in the phase `finish`, with the status that `close` will give. Called before the last comparison
+    of the files, so a script that changes one makes the proof invalid."""
+    files = sorted(f for f in P.changes(root, state["base"])[0] if not P.is_task_file(f, settings))
+    return P.ask(root, "finish", {**state, "status": P.TO_CHECK if in_doubt(old) or manual else status}, files=files)
+
+
 def close(root: Path, state: dict, text: str | None, settings: dict, status: str, tree: str, old: dict, manual=(),
-          parts=(), more=()) -> tuple[str, str]:
+          parts=(), more=(), said=()) -> tuple[str, str]:
     """Saves the task with the status that the proof gave. When the human has something to confirm, the status is `to check`
     until then: (the text of the task file, what the human has to do or an empty text). `text` None: there is no task file. `parts` and `more`
-    are what the report says about the proof (report.py)."""
+    are what the report says about the proof (report.py), `said` the answers of other modules."""
     import report
     at, ask = P.now(), ""
     approvals = load_approvals(root) or {}
@@ -1634,7 +1648,7 @@ def close(root: Path, state: dict, text: str | None, settings: dict, status: str
         text = put(text, CHECKED, waiting(state))
     elif text and section_at(text, CHECKED):
         text = put(text, CHECKED, "(nothing to confirm in this version)")
-    report.save(state, text, list(parts), old, list(more))
+    report.save(state, text, list(parts), old, list(more), list(said))
     P.save_state(root, state)
     if text is not None:
         P.write_text(root / state["file"], report.with_section(P.set_status(text, state["status"]), state))

@@ -1,6 +1,6 @@
 # ADR-0003: The `ck-module.json` module format
 
-Status: accepted, 17 Dec 2026.
+Status: accepted, 17 Dec 2026. Supplemented by [ADR-0026](0026-modules-as-one-program.md): `provides.slots` and `provides.fills`.
 
 ## Context
 

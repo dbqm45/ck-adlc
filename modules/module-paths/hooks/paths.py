@@ -9,7 +9,8 @@ One script in two roles:
   `finish`, `report`, `handoff`, `status`, `clear`.
 
 The state of the active task is in `.git/ck-adlc/paths/task.json` (outside the git tree), and the task file with
-the evidence is in `paths.dir` (default `docs/ck/tasks/`, goes into the commit).
+the evidence is in `paths.dir` (default `docs/ck/tasks/`, goes into the commit). The same task, for all modules, is in
+`.git/ck-adlc/task.json` (`share`), and `ask` lets the other modules speak in it (ADR-0026).
 
 Quick change: DoD in one sentence, no plan. A change above `paths.quick.limits` (lines, files), in risk paths
 (`paths.riskPaths`, `gates.scope.protectedPaths`), in contract files (`paths.contractFiles`) or in dependencies goes to
@@ -60,6 +61,7 @@ DEFAULTS = {
     "proof.testFiles": [],
     "proof.oldTestsTimeout": {"seconds": 900},
 }
+NAME = "module-paths"
 PATHS = ("quick", "bug", "feature")
 UNPROVEN = "done, not proven"
 TO_CHECK = "to check"                   # the proof is made, a human still has to confirm what a program cannot
@@ -158,6 +160,88 @@ def save_state(root: Path, data: dict) -> None:
     p = state_file(root)
     p.parent.mkdir(parents=True, exist_ok=True)
     write_text(p, json.dumps(data, indent=2) + "\n")      # ASCII: a file name that is not UTF-8 has to come back unchanged
+    share(root, data)
+
+
+# ---------------------------------------------------------------- the common task (ADR-0026)
+
+
+def common_file(root: Path) -> Path:
+    return state_file(root).parent.parent / "task.json"
+
+
+def installed(root: Path) -> dict:
+    """The manifest of the installation; {} without one."""
+    try:
+        data = json.loads((root / ".ck-adlc/manifest.json").read_text(encoding="utf-8"))
+        return data if isinstance(data, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
+def common_task(root: Path) -> dict:
+    """The one task of all modules, as its leading module wrote it; {} without a file that can be read."""
+    try:
+        data = json.loads(common_file(root).read_text(encoding="utf-8"))
+        return data if isinstance(data, dict) and isinstance(data.get("module"), str) else {}
+    except (OSError, ValueError):
+        return {}
+
+
+def led_by_other(root: Path) -> dict:
+    """The active task of another leading module, or {}. The file of a module that is not installed any more does not count."""
+    task = common_task(root)
+    return task if task.get("module") not in (None, NAME) and task.get("active") is True \
+        and task["module"] in (installed(root).get("modules") or {}) else {}
+
+
+def share(root: Path, state: dict) -> None:
+    """The common task as this state says it, written only when the file says something else. In one step, so that no module
+    reads a half of it. An active task of another module stays: nobody takes a task over."""
+    if led_by_other(root):
+        return
+    p, before = common_file(root), common_task(root)
+    try:
+        if not state:
+            if before.get("module") == NAME:
+                p.unlink()
+            return
+        status = state.get("status")
+        want = {"module": NAME, "file": state.get("file"), "path": state.get("path"), "status": status,
+                "active": status not in (*DONE, TO_CHECK)}
+        if before == want:
+            return
+        p.parent.mkdir(parents=True, exist_ok=True)
+        new = p.with_name(f"task.{os.getpid()}.tmp")
+        write_text(new, json.dumps(want, indent=2) + "\n")
+        for wait in (0.02, 0.1, 0.5, None):          # Windows: not while another program reads the file
+            try:
+                os.replace(new, p)
+                return
+            except PermissionError:
+                if wait is None:
+                    new.unlink()
+                else:
+                    time.sleep(wait)
+    except OSError:
+        pass                                         # the next command or hook writes it
+
+
+def ask(root: Path, phase: str, state: dict, **data) -> list[dict]:
+    """What the other modules say in this phase: `[{"module", "lines", "open"}]`. The core asks them; without the core this
+    is said, and with an older one there is no such event."""
+    names = sorted({str(h.get("module")) for h in installed(root).get("hooks") or []
+                    if isinstance(h, dict) and h.get("event") == "task"})
+    if not names:
+        return []
+    import proof
+    if not proof.load_core():
+        return [{"module": n, "lines": [], "open": ["was not asked, because the ck core cannot be loaded (`ck` in PATH)"]}
+                for n in names]
+    from ck import modhooks
+    if not hasattr(modhooks, "task"):
+        return []
+    return modhooks.task(root, phase, {"file": state.get("file"), "path": state.get("path"), "status": state.get("status"), **data})
 
 
 def settings_from_ck(root: Path) -> dict:
@@ -411,16 +495,18 @@ def last_route(root: Path) -> str:
 
 
 def cmd_route(args, root: Path) -> int:
-    settings = settings_from_ck(root)
-    res = route(args.kind, args.unclear == "yes", args.oracle == "yes",
-                [p.strip().strip("/") for p in (args.paths or "").split(",") if p.strip()], args.lines,
-                settings, protected_paths(root))
+    settings, files = settings_from_ck(root), [p.strip().strip("/") for p in (args.paths or "").split(",") if p.strip()]
+    res = route(args.kind, args.unclear == "yes", args.oracle == "yes", files, args.lines, settings, protected_paths(root))
     level = (settings.get("effort") or {}).get("feature.spec" if res["path"] == "feature" else res["path"]) \
         if isinstance(settings.get("effort"), dict) else None
     defaults = {"quick": "low", "bug": "medium", "feature": "high"}
     if res["path"] in defaults:
         res["effort"] = level if level in ("low", "medium", "high", "max") else defaults[res["path"]]
     event(root, "route", labels={"path": res["path"]}, kind=args.kind)
+    # after the choice of the path: loading the core also shows the protected paths, which would change it
+    said = ask(root, "route", {}, path=res["path"], kind=args.kind, files=files)
+    if said:
+        res["modules"] = said
     print(json.dumps(res, ensure_ascii=False))
     return 0
 
@@ -701,6 +787,7 @@ def cmd_verify(args, root: Path) -> int:
               "again", file=sys.stderr)
         return 1
     old_tests = feature.old_tests(root, state)
+    said = feature.ask_at_the_end(root, state, settings, "verified", old_tests)
     if load_state(root) != state or proof.final_tree(root, state["base"], settings) != v.final:
         print("the files or the task changed while the tests were running: run `verify` again", file=sys.stderr)
         return 1
@@ -714,7 +801,7 @@ def cmd_verify(args, root: Path) -> int:
         text = feature.put(text, "After the fix", run_record(repro["cmd"], code, out)
                            + (f"\n\n{LOAD_NOTE}" if repro.get("load") else ""))
         text = feature.with_old_tests(feature.with_records(text, [{**repro, "result": result}]), old_tests)
-    _, ask = feature.close(root, state, text, settings, "verified", v.final, old_tests, parts=[report.bug(repro, result)], more=[
+    _, ask = feature.close(root, state, text, settings, "verified", v.final, old_tests, parts=[report.bug(repro, result)], said=said, more=[
         f"the change touches a contract ({report.flat(', '.join(contracts))}), and a bug has no section Contract, so nothing says how "
         "it behaves for its consumers"] if contracts else [])
     # a verified bug has no status in its event: earlier versions of the core do not know `verified`
@@ -742,7 +829,7 @@ def cmd_handoff(args, root: Path) -> int:
     if not state:
         print("no active task", file=sys.stderr)
         return 1
-    rel, text = feature.handoff_text(root, state, settings_from_ck(root), args.note or "")
+    rel, text = feature.handoff_text(root, state, settings_from_ck(root), args.note or "", ask(root, "handoff", state))
     target = root / rel
     target.parent.mkdir(parents=True, exist_ok=True)
     write_text(target, text)
@@ -826,6 +913,7 @@ def cmd_finish(args, root: Path) -> int:
             return 1
         result["old"], unproven = quick_result(v, args.cmd, args.expect if expect else "", out)
     old_tests = feature.old_tests(root, state)
+    said = feature.ask_at_the_end(root, state, settings, UNPROVEN if unproven else "done", old_tests)
     if load_state(root) != state or proof.final_tree(root, state["base"], settings) != v.final:
         print("the files or the task changed while the command was running: run `finish` again", file=sys.stderr)
         return 1
@@ -839,7 +927,7 @@ def cmd_finish(args, root: Path) -> int:
     proof.load_core()                                # for the protected paths of module-gates
     _, ask = feature.close(root, state, text, settings, UNPROVEN if unproven else "done", v.final, old_tests,
                            parts=[report.quick(rec, result, unproven, over_limits(root, counts, settings))],
-                           more=[] if protected_known(root) else [NOT_CHECKED])
+                           said=said, more=[] if protected_known(root) else [NOT_CHECKED])
     event(root, "finish", labels={"path": "quick", "task": state["file"]}, status=state["status"])
     print(feature.old_report(old_tests) + "\n")
     print(report.printed(root, state))
@@ -857,6 +945,7 @@ def cmd_clear(args, root: Path) -> int:
         state_file(root).unlink()
     except OSError:
         pass
+    share(root, {})
     print("active task cleared (the task file stays)")
     return 0
 
@@ -1047,7 +1136,8 @@ def hook(raw: str) -> int:
             print(json.dumps(res, ensure_ascii=False))
             return 0
     state = load_state(root)
-    if not state:
+    share(root, state)                               # also for a task from before the common file
+    if not state or led_by_other(root):
         print("{}")
         return 0
     settings = {**DEFAULTS, **(data.get("settings") or {})}
@@ -1139,6 +1229,12 @@ def main(argv: list[str]) -> int:
     import report
     report.begin(began)
     before, code = load_state(root), 1
+    share(root, before)
+    other = led_by_other(root)
+    if other and args.command not in ("route", "status", "report", "clear"):
+        print(f"{other['module']} leads the active task {other.get('file')} here (status {other.get('status')}), and there is one task "
+              "for all modules. Finish it or end it there first", file=sys.stderr)
+        return 1
     try:
         code = {"route": cmd_route, "start": cmd_start, "repro": cmd_repro, "verify": cmd_verify,
                 "spec-check": cmd_feature, "spec-review": cmd_feature, "approve": cmd_feature, "test": cmd_feature,

@@ -20,7 +20,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 SLOW = {"test_paths", "test_proof", "test_gates", "test_orgsource", "test_modules", "test_modhooks", "test_lifecycle",
-        "test_tf_edges"}
+        "test_tf_edges", "test_together", "test_team", "test_extensions"}
 # started first, so the end waits for no single class
 LONG = SLOW | {"test_security", "test_lessons", "test_lesson_review", "test_userhooks"}
 

@@ -1,0 +1,7 @@
+{
+  "name": "it",
+  "description": "builds and changes software: interface, server, infrastructure, with a review by a fresh agent",
+  "roles": ["frontend", "backend", "devops", "reviewer"],
+  "lead": "work",
+  "review": "review"
+}

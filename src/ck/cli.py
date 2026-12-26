@@ -12,7 +12,7 @@ from pathlib import Path
 
 from ck import __version__
 from ck import adapters, blocks, config, facts, info, lifecycle, migrations, modules, repo, sandbox, selfver, system
-from ck.fsutil import JsonError, TextError
+from ck.fsutil import JsonError, TextError, write_bytes
 
 EXIT_OK, EXIT_PROBLEM, EXIT_USAGE = 0, 1, 2
 
@@ -338,7 +338,6 @@ def cmd_init(args: argparse.Namespace) -> int:
     result = {"file": facts.SECTION_FILE, "changed": new != old, "diff": diff,
               "tracked": repo.tracked(root, facts.SECTION_FILE), "dryRun": args.dry_run}
     if new != old and not args.dry_run:
-        from ck.fsutil import write_bytes
         write_bytes(target, new.encode("utf-8"))
     if args.json:
         print(json.dumps(result, ensure_ascii=False, indent=2))
@@ -491,7 +490,7 @@ def cmd_config(args: argparse.Namespace) -> int:
 
 
 MODULE_USAGE = ("usage: ck module list | available | add <source> | remove <name> | update [<name>] | check <dir> "
-                "[--project | --me] [--yes] [--dry-run] [--json]")
+                "| new <dir> [--for <module>] [--project | --me] [--yes] [--dry-run] [--json]")
 
 
 def _confirm(out: Out, args: argparse.Namespace, question: str, input_fn=input) -> bool:
@@ -586,8 +585,8 @@ def cmd_module(args: argparse.Namespace, input_fn=input) -> int:
     action = words[0] if words else "list"
     rest = words[1:]
     out.data.update({"command": f"module {action}", "dryRun": args.dry_run})
-    if action not in ("list", "available", "add", "remove", "update", "check") \
-            or (action in ("add", "remove", "check") and len(rest) != 1) \
+    if action not in ("list", "available", "add", "remove", "update", "check", "new") \
+            or (action in ("add", "remove", "check", "new") and len(rest) != 1) or (args.owner is not None and action != "new") \
             or (action in ("list", "available") and rest) or (action == "update" and len(rest) > 1):
         out.err(MODULE_USAGE)
         return out.done(EXIT_USAGE)
@@ -603,6 +602,8 @@ def cmd_module(args: argparse.Namespace, input_fn=input) -> int:
             return out.done(EXIT_PROBLEM)
         if action == "available":
             return _module_available(out, root)
+        if action == "new":
+            return _module_new(out, root, rest[0], args.owner, args.dry_run)
         if action == "list":
             data = info.module_status(root)
             out.data.update(data)
@@ -610,7 +611,8 @@ def cmd_module(args: argparse.Namespace, input_fn=input) -> int:
                 out.say("No modules. To add one: ck module add github:<owner>/<repo>/<directory>@<version>")
             for r in data["modules"]:
                 out.say(f"{r['name']:<24} {r['version'] or '-':<10} {r['scope'] or '-':<8} {r['state']}"
-                        + ("  [required]" if r["required"] else "") + f"\n{'':<24} {r['source'] or ''}")
+                        + ("  [required]" if r["required"] else "") + f"\n{'':<24} {r['source'] or ''}",
+                        *(f"{'':<24} {line}" for line in modules.link_lines(r)))
             bad = [r for r in data["modules"] if r["state"] != "installed"]
             return out.done(EXIT_PROBLEM if bad else EXIT_OK)
         if lifecycle.read_manifest(root) is None:
@@ -634,21 +636,55 @@ def cmd_module(args: argparse.Namespace, input_fn=input) -> int:
 
 
 def _module_check(out: Out, path: Path) -> int:
-    """Checks a module directory without installing it (CI of a module repo): manifest, structure, audit."""
+    """Checks a module directory without installing it (CI of a module repo): manifest, structure, audit. In a repo with ck
+    also next to the installed modules that it requires; what is not installed there is a note."""
     mod = modules.validate(modules.read_dir(path), str(path))
     findings = modules.audit(mod)
-    errors = modules.collisions([mod], {"ck-harness"})
+    root = repo.git_root()
+    errors, notes = modules.check_with(mod, _installed_modules(root, mod.requires, known=mod.name) if root else [], {"ck-harness"})
+    found = modules.links(mod)
     out.data.update({"module": mod.name, "version": mod.version, "skills": list(mod.skills),
                      "commands": list(mod.commands), "agents": list(mod.agents),
                      "audit": [vars(f) for f in findings], "errors": errors,
-                     "digest": mod.digest})
+                     "digest": mod.digest, "notes": [*mod.notes, *notes], **found})
     out.say(f"{mod.name} {mod.version} ({mod.type}): skills {', '.join(mod.skills) or '-'}; "
             f"commands {', '.join('/ck:' + c for c in mod.commands) or '-'}"
-            + (f"; agents {', '.join(mod.agents)}" if mod.agents else ""), *(f"  {f}" for f in findings),
-            *(f"  ✗ {e}" for e in errors), *(f"  ⚠ {n}" for n in mod.notes))
+            + (f"; agents {', '.join(mod.agents)}" if mod.agents else ""), *(f"  {x}" for x in modules.link_lines(found)),
+            *(f"  {f}" for f in findings), *(f"  ✗ {e}" for e in errors), *(f"  ⚠ {n}" for n in [*mod.notes, *notes]))
     bad = errors or any(f.severity == "high" for f in findings)
     out.say("✗ the module will not pass ck module add" if bad else "✓ module valid")
     return out.done(EXIT_PROBLEM if bad else EXIT_OK)
+
+
+def _installed_modules(root: Path, names: list[str], known: str = "") -> list[modules.Module]:
+    """Those of the named modules that are installed here, with their content, without the network. `known`: the module that
+    is checked, which is not compared with another copy of itself."""
+    have = (lifecycle.read_manifest(root) or {}).get("modules") or {}
+    return [modules.load(root, n, have[n], fetch=False) for n in names if n in have and n != known]
+
+
+def _module_new(out: Out, root: Path, raw: str, owner: str | None, dry: bool) -> int:
+    """Writes a new module; enabling it is another step, which belongs to the human."""
+    place, mods = modules.new_place(raw, root), []
+    if owner is not None:
+        mods = _installed_modules(root, [owner])
+        if not mods:
+            out.err(f"{owner} is not installed here (ck module list), so its slots are not known")
+            return out.done(EXIT_PROBLEM)
+    files = modules.new_files(place.name, *mods)
+    try:
+        shown = "./" + Path(os.path.relpath(place, os.path.realpath(Path.cwd()))).as_posix()
+    except ValueError:                                                       # another drive on Windows
+        shown = place.as_posix()
+    shown = shown.replace("./../", "../")
+    if not dry:
+        for rel, data in files.items():
+            write_bytes(place / rel, data)
+    word = f'"{shown}"' if " " in shown else shown
+    out.data.update({"module": place.name, "directory": shown, "files": sorted(files), "next": [f"ck module check {word}", f"ck module add {word}"]})
+    out.say(f"{'Would create' if dry else '✓ Created'} {place.name} in {shown}:", *(f"  {rel}" for rel in sorted(files)),
+            "It is not enabled. Fill the files in, then:", *(f"  {line}" for line in out.data["next"]))
+    return out.done(EXIT_OK)
 
 
 def _module_add(out: Out, args: argparse.Namespace, root: Path, spec: str, scope: str, input_fn) -> int:
@@ -777,13 +813,16 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("--json", action="store_true")
     s.set_defaults(run=cmd_config)
 
-    s = sub.add_parser("module", allow_abbrev=False, help="modules: list, available, add, remove, update, check",
+    s = sub.add_parser("module", allow_abbrev=False, help="modules: list, available, add, remove, update, check, new",
                        description="available: modules from modules.catalog (network); "
                                    "add <source>: github:<owner>/<repo>/<directory>@<version> or a path; "
                                    "remove <name>; update [<name>]: the latest tag with the same prefix; "
-                                   "check <directory>: checks a module without installing it (CI of a module repo).")
+                                   "check <directory>: checks a module without installing it (CI of a module repo); "
+                                   "new <directory>: writes a new module, with --for one that adds files to an installed module.")
     s.add_argument("args", nargs="*",
-                   help="list | available | add <source> | remove <name> | update [<name>] | check <directory>")
+                   help="list | available | add <source> | remove <name> | update [<name>] | check <directory> | "
+                        "new <directory>")
+    s.add_argument("--for", dest="owner", metavar="MODULE", help="new: the installed module whose slots the new one fills")
     s.add_argument("--project", action="store_true", help="in the project settings (default)")
     s.add_argument("--me", action="store_true", help="only for you in this repo (.ck-adlc/me.json)")
     s.add_argument("--yes", action="store_true", help="consent to permissions and audit warnings")

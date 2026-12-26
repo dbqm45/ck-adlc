@@ -335,6 +335,22 @@ Kolejność przyjęta 24 gru 2026: najpierw dowody i pomiar, nowe funkcje dopier
    - [ ] `/ck:swarm`, krok 2: rój piszący kod: podział na pliki zatwierdza człowiek, każdy agent ma własną kopię repo,
      zapisu poza przydziałem pilnuje hook, części łączy po kolei program z testami; na start 4–5 agentów
    - [ ] Rój: po planie harness sam ocenia, czy praca się dzieli; ustawienie `off` / `ask` (domyślne) / `auto`
+   - [x] Zespoły jako moduły i pierwszy zespół `it` (ADR 0026, `module-team` i `module-team-it` 0.1.0, `module-paths`
+     0.10.0): wspólne zadanie wszystkich modułów, miejsca na pliki innych modułów, wiedza roli wczytana przed zapisem
+   - [ ] Wzorce współpracy agentów (z przeglądu sześciu wzorców, 26 gru 2026); wzorzec to później pole w pliku zespołu, a
+     silnik zna tylko te, które ma sprawdzone testem
+      - [x] Sekwencyjny: ścieżki zadań; w pierwszej wersji zespołu role po kolei
+      - [x] Generator i weryfikator: bramki na końcu tury z limitem rund, dowody i świeży recenzent
+      - [ ] Generator i weryfikator poza kodem: lista kryteriów w pliku zespołu, limit rund, ocena modelu nie jest
+        nazywana dowodem
+      - [ ] Orkiestrator i wykonawcy: najpierw równolegle tylko czytanie (zespół review), potem zapis z podziałem plików i
+        osobną kopią repo
+      - [ ] Wspólna tablica: dla roju i dużych migracji; pobranie zadania jednym krokiem, wynik z dowodem; początkiem jest
+        wspólny plik zadania
+      - [ ] Debata: tylko decyzje i hipotezy przyczyn błędu, bez zapisu plików, najwyżej 3 agentów i stała liczba rund,
+        decyduje człowiek; po pomiarze
+      - Bez swobodnego przekazywania rozmowy między agentami (handoff): skład i kolejność są znane przed startem; wrócić
+        przy zespołach, które rozmawiają z klientem
    - [ ] Automatyczne uszkodzenia kodu (mutation testing) tylko dla zmienionych linii
 6. Wnioski z rad twórcy Claude Code (Boris Cherny, X, 23 gru 2026; praktyka jednej osoby, nie pomiar). Kolejność punktów
    1–5 się nie zmienia; każda rzecz dostaje osobną specyfikację

@@ -1,0 +1,7 @@
+{
+  "suggest": {
+    "type": "bool",
+    "default": true,
+    "help": "/ck:work names the roles of installed teams for the files of a task"
+  }
+}

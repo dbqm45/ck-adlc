@@ -3,7 +3,15 @@
 All notable changes to ck-adlc. Format: Keep a Changelog; versions: SemVer.
 
 ## [Unreleased]
+### Added
+- **team:** (`module-team` 0.1.0) teams of any field as a part of the task (ADR-0026): `/ck:team` chooses the roles, a hook asks for the knowledge of a role before the first write in its files, the agent `ck-team-executor` does one role after another when there are two or more, and the report says what was loaded and which files changed. Roles and teams come from other modules. The setting `team.suggest` turns off the hint in `/ck:work`. Description and limits: [docs/teams.md](docs/teams.md).
+- **team:** (`module-team-it` 0.1.0) the first team, `it`: `frontend`, `backend`, `devops` and the reviewer of `module-gates`.
+- **core:** installed modules work as one program: the hook event `task` lets a module speak at the start, in the handoff and in the report of the common task. Its words are marked as not proven, and a failed module is an open point.
+- **core:** a module can offer places for files of other modules (`provides.slots`) and fill them (`provides.fills`). `ck module list` and `ck module check` show who adds what; a file that does not fit stops `add`, `install` and `update`.
+- **core:** `ck module new <directory> [--for <module>]` writes a new module that passes the check and enables nothing.
+- **paths:** (`module-paths` 0.10.0) the active task is in `.git/ck-adlc/task.json` for other modules; `route`, the handoff file and the report have what they say. An active task of another module is never taken over.
 ### Changed
+- **core:** `ck module check` of a module with `requires` compares it with those of them that are installed in this repo, and names what it could not check. Before, it always refused such a module.
 - **paths:** (`module-paths` 0.9.3) needs `ck` 0.12.0 or newer: an older one does not protect the session records on which the approval in the conversation relies.
 
 ## [0.12.0] — 2026-12-25

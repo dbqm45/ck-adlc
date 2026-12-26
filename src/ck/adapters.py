@@ -285,9 +285,12 @@ def copilot_hooks(events: dict | None = None) -> dict:
 
 def hook_events(hooks: list[dict]) -> dict:
     """Events from module hooks: {"pre-tool": {"kinds", "timeout"}, "stop": {"timeout"}}. The time limit of a tool's
-    entry is the sum of the script limits (`ck hook` calls them one by one) plus a margin, at most 600 s."""
+    entry is the sum of the script limits (`ck hook` calls them one by one) plus a margin, at most 600 s. Only events of the
+    tools: `task` never reaches their files."""
     out: dict = {}
     for h in hooks:
+        if h["event"] not in modhooks.EVENTS:
+            continue
         e = out.setdefault(h["event"], {"kinds": set(), "timeout": 5})
         e["kinds"] |= set(h.get("tools") or [])
         e["timeout"] = min(600, e["timeout"] + int(h.get("timeoutSec") or 60))

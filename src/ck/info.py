@@ -155,13 +155,14 @@ def diagnose(root: Path | None, sysinfo: system.SystemInfo | None = None) -> dic
                 same = False
             if not same:
                 problems.append(f"hook of module {h.get('module')} ({h.get('event')}): script {h.get('run')} changed "
-                                "or removed; ck hook blocks until it is fixed (ck update)")
+                                "or removed; " + ("ck hook blocks" if h.get("event") in modhooks.EVENTS else "it does not run")
+                                + " until it is fixed (ck update)")
         kinds = {k for h in module_hooks if h.get("event") == "pre-tool" for k in h.get("tools") or []}
         for a in data["adapters"]:
             missing = modhooks.missing_kinds(a, kinds)
             if missing:
                 warnings.append(f"{a}: module hooks before tool use will not cover: {', '.join(missing)}")
-        if "codex" in data["adapters"]:
+        if "codex" in data["adapters"] and any(h.get("event") in modhooks.EVENTS for h in module_hooks):
             warnings.append("codex: module hooks (gates) work only after approval in Codex with the /hooks command; "
                             "ck does not see this consent, check it after every change of modules")
     if GATES not in {h.get("module") for h in module_hooks}:
@@ -221,22 +222,23 @@ def module_status(root: Path, resolved: config.Resolved | None = None) -> dict:
         state = ("source missing" if name in missing else "to install (ck update)" if pin and not inst
                  else "to remove (ck update)" if inst and not pin
                  else "outdated (ck update)" if pin.get("sha256") != inst.get("sha256") else "installed")
+        mod = _content(inst)
         rows.append({"name": name, "version": (pin or inst or {}).get("version"),
                      "scope": (pin or inst or {}).get("scope"), "source": (pin or inst or {}).get("source"),
                      "required": name in (resolved.value("modules.required") or []), "state": state,
-                     "agents": _agents(inst)})
+                     "agents": list(mod.agents) if mod else [], **(modules.links(mod) if mod else {})})
     return {"modules": rows}
 
 
-def _agents(inst: dict | None) -> list[str]:
-    """Agents of an installed module (from content in the cache; an empty list without it)."""
+def _content(inst: dict | None) -> modules.Module | None:
+    """An installed module from the cache; None without it."""
     files = modules.cache_get(inst.get("sha256", "")) if inst else None
     if files is None:
-        return []
+        return None
     try:
-        return list(modules.validate(files, inst.get("name", "module")).agents)
+        return modules.validate(files, inst.get("name", "module"))
     except modules.ModuleError:
-        return []
+        return None
 
 
 def repo_json(path: Path) -> dict:

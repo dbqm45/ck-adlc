@@ -16,6 +16,9 @@ Round limit: the tools only give `stop_hook_active`, so `ck` counts consecutive 
 directory (`ck-adlc/hooks/<session>.json`). After `hooks.maxAttempts` blocks the last block tells the agent to end
 the turn with a report for the human, and the next end of turn passes. Codex and Gemini have no limit of their own.
 
+The event `task` (ADR-0026) belongs to no tool: the leading module of a task calls `task`, and the scripts of all
+installed modules with this event answer what they want to say in it.
+
 With `--user` (the hook at the user level, ADR-0020) one event runs the hooks of several repos: `user_pre` and `user_stop`.
 
 An error in a script or in `ck hook` blocks (like the guard). Exception: at `stop`, on a repeated attempt, an error
@@ -26,15 +29,21 @@ from __future__ import annotations
 
 import hashlib
 import json
+import math
 import os
 import re
 import signal
 import subprocess
 import sys
 import time
+import unicodedata
 from pathlib import Path
 
-EVENTS = ("pre-tool", "stop")
+EVENTS = ("pre-tool", "stop")            # events of the tools: their hook files are written from this list
+TASK = "task"                            # the common task: called by the leading module, never by a tool
+MODULE_EVENTS = (*EVENTS, TASK)
+PHASES = ("route", "handoff", "finish")
+MAX_LINES, LINE_CHARS = 20, 300          # of one list in an answer to `task`
 KINDS = ("shell", "write", "read")
 MANIFEST = ".ck-adlc/manifest.json"
 DEFAULT_ATTEMPTS = 2
@@ -291,26 +300,25 @@ def _run(args: list[str], text: str, limit: float, **kw) -> subprocess.Completed
     return subprocess.CompletedProcess(args, p.returncode, out, err)
 
 
-def run_one(root: Path, entry: dict, payload: dict, deadline: float | None = None) -> dict:
-    """One module script. Returns {"block": bool, "reason": str, "escalate": bool, "error": bool}. `deadline`: the end of the
-    common time budget of several repos; a script that does not finish before it is a block, not an error."""
+def _script(root: Path, entry: dict, payload: dict, deadline: float | None = None) -> tuple[dict, dict | None]:
+    """Runs one module script, when its sum is right: (its JSON answer, None) or ({}, the refusal that says what failed)."""
     module = entry.get("module", "?")
     rel = str(entry.get("run") or "")
     script = root / rel
     try:
         data = script.read_bytes()
     except OSError:
-        return {"block": True, "error": True, "reason": f"{module}: hook script {rel} missing (run ck update)"}
+        return {}, {"block": True, "error": True, "reason": f"{module}: hook script {rel} missing (run ck update)"}
     if hashlib.sha256(data).hexdigest() != entry.get("sha256"):
-        return {"block": True, "error": True,
-                "reason": f"{module}: hook script {rel} changed after installation; restore it (ck update) "
-                          "or install the module again"}
+        return {}, {"block": True, "error": True,
+                    "reason": f"{module}: hook script {rel} changed after installation; restore it (ck update) "
+                              "or install the module again"}
     own = int(entry.get("timeoutSec") or 60)
     left = own if deadline is None else min(own, deadline - time.monotonic())
     late = {"block": True, "error": False, "kind": "time", "reason":
             f"{module}: the hook did not finish in the time that all repos have together, so its check did not pass"}
     if left <= 0:
-        return late
+        return {}, late
     try:
         given = {**payload, "settings": (payload.get("_settings") or {}).get(module, {})}
         given.pop("_settings", None)
@@ -322,19 +330,29 @@ def run_one(root: Path, entry: dict, payload: dict, deadline: float | None = Non
             r = _run(args, text, left, cwd=root, env=_env(entry))
     except subprocess.TimeoutExpired:
         if left < own:
-            return late
-        return {"block": True, "error": True, "reason": f"{module}: hook exceeded {entry.get('timeoutSec')} s"}
+            return {}, late
+        return {}, {"block": True, "error": True, "reason": f"{module}: hook exceeded {entry.get('timeoutSec')} s"}
     except OSError as e:
-        return {"block": True, "error": True, "reason": f"{module}: cannot run the hook ({e})"}
+        return {}, {"block": True, "error": True, "reason": f"{module}: cannot run the hook ({e})"}
     if r.returncode != 0:
         tail = (r.stderr or r.stdout).strip().splitlines()[-1:] or [f"code {r.returncode}"]
-        return {"block": True, "error": True, "reason": f"{module}: hook ended with an error ({tail[0][:300]})"}
+        return {}, {"block": True, "error": True, "reason": f"{module}: hook ended with an error ({tail[0][:300]})"}
     try:
         out = json.loads(r.stdout) if r.stdout.strip() else {}
     except ValueError:
-        return {"block": True, "error": True, "reason": f"{module}: hook returned something other than JSON"}
+        return {}, {"block": True, "error": True, "reason": f"{module}: hook returned something other than JSON"}
     if not isinstance(out, dict):
-        return {"block": True, "error": True, "reason": f"{module}: hook returned something other than a JSON object"}
+        return {}, {"block": True, "error": True, "reason": f"{module}: hook returned something other than a JSON object"}
+    return out, None
+
+
+def run_one(root: Path, entry: dict, payload: dict, deadline: float | None = None) -> dict:
+    """One module script. Returns {"block": bool, "reason": str, "escalate": bool, "error": bool}. `deadline`: the end of the
+    common time budget of several repos; a script that does not finish before it is a block, not an error."""
+    out, failed = _script(root, entry, payload, deadline)
+    if failed:
+        return failed
+    module = entry.get("module", "?")
     reason = out.get("reason") if isinstance(out.get("reason"), str) else ""
     kind = out.get("kind") if isinstance(out.get("kind"), str) else ""
     labels = out.get("labels") if isinstance(out.get("labels"), dict) else {}
@@ -380,6 +398,48 @@ def run_all(root: Path, event: str, payload: dict, trace: list | None = None, de
             res["module"] = entry.get("module")
             return res
     return None
+
+
+# ---------------------------------------------------------------- the common task (ADR-0026)
+
+
+def _said(answer: dict, key: str) -> tuple[list[str], str]:
+    """(lines of an answer, what is wrong with it). A line has no control characters and no line ends, so it cannot start a
+    line of the report by itself."""
+    raw = answer.get(key, [])
+    if not isinstance(raw, list) or not all(isinstance(x, str) for x in raw):
+        return [], f"`{key}` is not a list of texts"
+    lines = [" ".join("".join(" " if unicodedata.category(c) in ("Cc", "Cf", "Cs", "Zl", "Zp") else c for c in x).split()) for x in raw]
+    lines = [x if len(x) <= LINE_CHARS else x[:LINE_CHARS - 1] + "\u2026" for x in lines if x]
+    if len(lines) > MAX_LINES:
+        lines = [*lines[:MAX_LINES - 1], f"\u2026 ({len(lines) - MAX_LINES + 1} more lines)"]
+    return lines, ""
+
+
+def task(root: Path, phase: str, data: dict) -> list[dict]:
+    """A phase of the common task: what the installed modules with the event `task` say, `[{"module", "lines", "open"}]`. A
+    module that says nothing is not on the list; one that fails is there with an open point. Nothing else of an answer
+    counts, so a module cannot change the path, the status or the proof."""
+    if phase not in PHASES:
+        raise ValueError(f"phase {phase!r}; one of {', '.join(PHASES)}")
+    found = entries(root, TASK)
+    if not found:
+        return []
+    payload = {**data, "event": TASK, "phase": phase, "root": str(root), "cwd": str(root), "_settings": module_settings(root)}
+    out, trace, began = [], [], time.monotonic()
+    for entry in found:
+        t0, module = time.monotonic(), str(entry.get("module", "?"))
+        answer, failed = _script(root, entry, payload, math.inf)      # with a limit also its children end
+        lines, wrong = _said(answer, "lines")
+        points, bad = _said(answer, "open")
+        why = failed["reason"] if failed else f"{module}: the answer does not count: {wrong or bad}" if wrong or bad else ""
+        if why:
+            lines, points = [], _said({"open": [f"no answer for the phase {phase}: " + why.removeprefix(f"{module}: ")]}, "open")[0]
+        if lines or points:
+            out.append({"module": module, "lines": lines, "open": points})
+        trace.append({"module": module, "ms": int((time.monotonic() - t0) * 1000), "result": "error" if why else "pass"})
+    _log(root, {"event": TASK, "phase": phase, "ms": int((time.monotonic() - began) * 1000), "modules": trace})
+    return out
 
 
 # ---------------------------------------------------------------- reply

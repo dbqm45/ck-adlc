@@ -68,7 +68,8 @@ review is needed. After the approval: phase 2.
 
 ## Phase 2: implementation (medium effort, new session)
 
-10. Read the handoff file and the spec. Do not change the spec: a change invalidates the approval.
+10. Read the handoff file and the spec. When the handoff file has a part `From other modules`, follow it before the first change, for example the
+    start of a team. Do not change the spec: a change invalidates the approval.
 11. The steps of the plan in order. For each requirement:
     - write the test from the acceptance criterion, then the code, and run the project's verifiers;
     - `paths.py test --requirement N --cmd "<command>" --expect "<message fragment>"`. It runs the test in a copy of the old
@@ -94,7 +95,7 @@ review is needed. After the approval: phase 2.
     end the turn with the report (step 14) and the message `checked <hash>` that it printed, in a code block. After the human sends it, run
     `python .ck-adlc/modules/module-paths/hooks/paths.py checked` as a command of its own. You do not confirm it yourself.
 14. Show the human the report that `finish` printed as it is, translated into their language if needed, with all open
-    points; after `checked` the one that it printed. Write your own remarks apart from it. `paths.py report` prints it again
+    points and what other modules said (it is not proven by the harness); after `checked` the one that it printed. Write your own remarks apart from it. `paths.py report` prints it again
     without a new proof.
 15. A commit with the spec, then `/ck:review`. After any later change of the files run `finish` again: the end of a turn
     takes the status back until then.
