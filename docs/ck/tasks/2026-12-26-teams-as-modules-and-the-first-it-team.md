@@ -1,7 +1,7 @@
 # Feature: Teams as modules and the first IT team
 
 Path: feature
-Status: to check
+Status: done
 Format: 2
 Base: 606b8bb88e863a1ad33221f51bbebb552b12212f
 Start: 2026-12-26T16:57:59+00:00
@@ -205,13 +205,15 @@ Changing the spec after approval requires a new review and approval.
 
 ## Checked by hand
 
-(waits for the human: `checked 2350c4ce15e5eeaa`)
+2026-12-26T19:18:16+00:00, by the human in the conversation (session b15733bc-e56c-5bee-9213-20a35508bf8d), hash `2350c4ce15e5eeaa`
+
+Requirements: 11, 12
 
 ## Report
 
 ```text
 Report of the harness: Teams as modules and the first IT team
-Path: feature. Status: `to check`. Proof from 2026-12-26T18:33:44+00:00.
+Path: feature. Status: `done`. Proof from 2026-12-26T18:33:44+00:00.
 
 What was checked:
 - requirement 1: **There is one common task, and every module can see it and speak in it.** Two parts:
@@ -271,8 +273,8 @@ What was checked:
 - old tests on the new code: not run, because the task changed no existing test file and added no file that can switch old tests off
 
 Open points:
-- requirement 11 is checked by hand (the human sees the green workflow conformance on GitHub for the commit of this task): waits for the human
-- requirement 12 is checked by hand (the human reads docs/teams.md and the role files frontend, backend and devops in modules/module-team-it/roles): waits for the human
+- requirement 11 is checked by hand (the human sees the green workflow conformance on GitHub for the commit of this task): confirmed by the human in the conversation, 2026-12-26T19:18:16+00:00
+- requirement 12 is checked by hand (the human reads docs/teams.md and the role files frontend, backend and devops in modules/module-team-it/roles): confirmed by the human in the conversation, 2026-12-26T19:18:16+00:00
 
 Not in this report: the verifiers and hooks at the end of the turn, and the review.
 ```
