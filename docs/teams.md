@@ -10,10 +10,10 @@ Decision: [ADR-0026](adr/0026-modules-as-one-program.md).
 The team `it` has the roles `frontend`, `backend` and `devops`, and a `reviewer` that is the agent `ck-gates-reviewer`. It needs three other modules, in this order:
 
 ```bash
-ck module add github:dbqm45/ck-adlc/modules/module-gates@<tag>
-ck module add github:dbqm45/ck-adlc/modules/module-paths@<tag>
-ck module add github:dbqm45/ck-adlc/modules/module-team@<tag>
-ck module add github:dbqm45/ck-adlc/modules/module-team-it@<tag>
+ck module add github:dbqm45/ck-adlc/modules/module-gates@v0.13.0
+ck module add github:dbqm45/ck-adlc/modules/module-paths@v0.13.0
+ck module add github:dbqm45/ck-adlc/modules/module-team@v0.13.0
+ck module add github:dbqm45/ck-adlc/modules/module-team-it@v0.13.0
 ```
 
 `module-team` has no roles of its own. You can use it with your own team only, without `module-team-it`.

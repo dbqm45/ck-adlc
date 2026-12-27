@@ -2,7 +2,13 @@
 
 All notable changes to ck-adlc. Format: Keep a Changelog; versions: SemVer.
 
-## [Unreleased]
+## [0.13.0] — 2026-12-27
+Modules work together as one program, and the first team can work on a task: it loads the knowledge of a role before anybody writes in its files.
+### After the update
+- `ck update --self` in each repo, then `ck module update`: `module-paths` 0.10.0 is the version that asks the other modules.
+- The teams are not added by themselves: the four commands are in [docs/teams.md](docs/teams.md). An older `ck` refuses `module-team` with "event 'task'".
+- Codex: the hooks changed, so approve them again with `/hooks`; without it Codex does not run them.
+- Nobody has measured yet whether a team gives a better result than one agent; it costs more. The report says so too.
 ### Added
 - **team:** (`module-team` 0.1.0) teams of any field as a part of the task (ADR-0026): `/ck:team` chooses the roles, a hook asks for the knowledge of a role before the first write in its files, the agent `ck-team-executor` does one role after another when there are two or more, and the report says what was loaded and which files changed. Roles and teams come from other modules. The setting `team.suggest` turns off the hint in `/ck:work`. Description and limits: [docs/teams.md](docs/teams.md).
 - **team:** (`module-team-it` 0.1.0) the first team, `it`: `frontend`, `backend`, `devops` and the reviewer of `module-gates`.
