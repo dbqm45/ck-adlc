@@ -754,6 +754,13 @@ def team_of(folder: Path) -> list[str]:
 # ---------------------------------------------------------------- the mock agent
 
 
+def reason(proof: dict) -> str:
+    """Words from the message of the red test; a diff may have only marks, then the name of the test."""
+    plain = [re.sub(r"\x1b\[[0-9;]*m", "\n", m) for m in proof["messages"]]
+    found = [m for text in plain for m in re.findall(r"\w[\w ]{4,58}\w", text)]
+    return max(found, key=len) if found else re.split(r" > |\.", proof["fail_to_pass"][0])[-1]
+
+
 def mock_steps(task: dict, repo: dict, clone: Path, proof: dict, variant: str, kind: str) -> list[str]:
     """Commands of an agent whose result is known in advance."""
     def patch(files: list[str]) -> str:
@@ -773,7 +780,7 @@ def mock_steps(task: dict, repo: dict, clone: Path, proof: dict, variant: str, k
     first = proof["fail_to_pass"][0]                          # its file: the changed one may only be used by others
     only = first.rsplit(".", 2)[0] if repo["runner"] == "unittest" else first.split(" > ")[0]
     test = shlex.join([*shlex.split(repo["test"]), only])
-    expect = max(re.findall(r"[\w ]{6,60}", proof["messages"][0]) or [proof["messages"][0]], key=len).strip()
+    expect = reason(proof)
     return [f"{paths} start bug --title t --current c --expected e --unchanged u", *team, patch(task["tests"]), f"{paths} repro --cmd {shlex.quote(test)} --expect {shlex.quote(expect)}",
             patch(task["files"]), f"{paths} verify"]
 

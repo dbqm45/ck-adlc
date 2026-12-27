@@ -721,6 +721,10 @@ class CountersTest(Base):
         self.assertEqual(F.price({}, 0, 0, False, 3.0), (0.0, False))             # nothing reached the model
         self.assertEqual(F.price({"total_cost_usd": 0.4}, 100, 300, True, 3.0), (0.4 * 300 / 100, True))    # the agent started another one
 
+    def test_the_reason_that_the_mock_names(self):
+        for message, want in (("AssertionError: 1 != 1.5", "AssertionError"), ("?    ++++  ++++", "test_struct"), ("  SELECT a(x)\x1b[4m)\x1b[0m", "SELECT a")):
+            self.assertEqual(F.reason({"messages": [message], "fail_to_pass": ["tests.a.T.test_struct"]}), want)
+
     def test_a_broken_log(self):
         with tempfile.TemporaryDirectory() as tmp:
             p = Path(tmp) / "log.jsonl"
