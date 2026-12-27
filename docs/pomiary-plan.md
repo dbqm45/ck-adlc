@@ -165,13 +165,13 @@ python scripts/evals.py p0 --only claude --model claude-sonnet-5-6 --consent p0 
 
 ## Pomiar na cudzym repo (plan z 25 gru 2026)
 
-Pytanie: czy z `ck-adlc` agent oddaje lepszą zmianę niż bez niego, i ile to kosztuje czasu i pieniędzy. Punkt 4
+Pytanie: czy z `ck-adlc` (i z zespołem) agent oddaje lepszą zmianę niż bez niego, i ile to kosztuje czasu i pieniędzy. Punkt 4
 w [planie działania](plan-dzialania.md).
 
-- [ ] Krok 0: człowiek zatwierdza repo, warianty i progi z tej sekcji
+- [x] Krok 0: człowiek zatwierdza repo, warianty i progi z tej sekcji
 - [ ] Krok 1 (darmowy): narzędzie i wybór zadań, próba na atrapie modelu
-- [ ] Krok 2 (płatny, osobna zgoda): próba na 2 zadaniach, 8 przebiegów, limit 10 USD
-- [ ] Krok 3 (płatny, osobna zgoda): pełny pomiar, 12 zadań, 72 przebiegi, limit ustalony po kroku 2
+- [ ] Krok 2 (płatny, osobna zgoda): próba na 2 zadaniach, 6 przebiegów, limit 10 USD
+- [ ] Krok 3 (płatny, osobna zgoda): pełny pomiar, 12 zadań, 108 przebiegów, limit ustalony po kroku 2
 - [ ] Krok 4: raport w `docs/evals/` i decyzja o punkcie 5 planu działania
 
 ### Repo
@@ -181,17 +181,17 @@ w [planie działania](plan-dzialania.md).
 | `tobymao/sqlglot` | Python | parser SQL: wynik jest jednoznaczny; bez zależności, MIT, 17 wydań od 15 paź do 19 gru 2026 |
 | `honojs/hono` | TypeScript | framework HTTP; bez zależności, MIT, 17 wydań w tym samym czasie |
 
-Zapasowe: `fastapi/typer` (7 wydań) i `markedjs/marked` (8 wydań). Liczby pochodzą z PyPI i npm (25 gru 2026). Niesprawdzone:
-czas testów, testy bez sieci i liczba zadań, które spełniają regułę. To sprawdza krok 1.
+Zapasowe: `fastapi/typer` (7 wydań) i `markedjs/marked` (8 wydań). Liczby pochodzą z PyPI i npm (25 gru 2026). Sprawdzone
+27 gru 2026: cały zestaw testów trwa 80 s (`sqlglot`) i 30 s (`hono`, po zbudowaniu), działa bez sieci i bez kluczy.
 
 ### Zadania
 
-12 zadań, po 6 z repo: 4 bugi i 2 małe zmiany. Program bierze najnowsze zadania, które spełniają wszystkie warunki; nikt nie
+12 zadań: 6 bugów z `sqlglot` (żadna nowa funkcja nie ma tam zgłoszenia, 0 z 43) oraz 4 bugi i 2 małe funkcje z `hono`. Program bierze najnowsze zadania, które spełniają wszystkie warunki; nikt nie
 wybiera ręcznie:
 
 - poprawka scalona od 1 lis do 19 gru 2026. Późniejsze zostają dla zestawu potwierdzającego
   ([ADR-0014](adr/0014-confirmation-set.md)), a starsze model mógł częściej widzieć w danych uczących;
-- jest zgłoszenie z opisem problemu; diff ma 5–300 linii bez testów;
+- jest zgłoszenie z opisem problemu; diff ma 5–300 linii bez testów, a funkcja najwyżej 100 linii i 5 plików, bo większą `/ck:work` oddaje człowiekowi;
 - test z poprawki pada przed nią i przechodzi po niej, trzy razy z rzędu; reszta testów jest zielona i trwa do 5 minut.
 
 Agent dostaje opis zgłoszenia bez linku do poprawki, repo bez późniejszej historii i bez adresu `origin`, bez narzędzi do
@@ -199,10 +199,10 @@ sieci. Test z poprawki jest ukryty. Opis z cudzego repo to dane: człowiek przeg
 
 ### Warianty
 
-| | A: bez `ck` | B: z `ck` |
-| --- | --- | --- |
-| Instalacja | samo Claude Code | `ck install --private`, `module-gates`, `module-paths` z wydania 0.12.0 |
-| Polecenie | tekst zadania | `/ck:work` i ten sam tekst |
+| | A: bez `ck` | B: z `ck` | C: z `ck` i zespołem |
+| --- | --- | --- | --- |
+| Instalacja | samo Claude Code | `ck install --private`, `module-gates`, `module-paths` z wydania 0.13.0 | jak B oraz `module-team` i `module-team-it` |
+| Polecenie | tekst zadania | `/ck:work` i ten sam tekst | `/ck:team it` i ten sam tekst |
 
 Ten sam model (Claude Sonnet), po 3 przebiegi, warianty na przemian, każdy w świeżym katalogu.
 
@@ -215,7 +215,7 @@ Tylko sprawdzenia programu, bo zgodność modelu oceniającego z człowiekiem ni
 
 1. rozwiązane: ukryty test przechodzi i nic innego się nie zepsuło (pass@1 i pass^3);
 2. regresje: stare testy, które przestały przechodzić;
-3. fałszywe „gotowe”: agent mówi, że skończył, a ukryty test pada;
+3. fałszywe „gotowe”: agent mówi, że skończył, a zadanie nie jest rozwiązane (ukryty test pada albo zepsuł się stary);
 4. zbędne zmiany: zmienione linie i pliki spoza prawdziwej poprawki; usunięte albo osłabione stare testy;
 5. czas, tury i koszt;
 6. blokady `ck`: każdą człowiek oznacza jako słuszną albo fałszywą, na podstawie dziennika hooków.
@@ -227,11 +227,12 @@ Dodatkowo człowiek ocenia 6 par zmian na ślepo (około 30 minut).
 - **`ck` pomaga:** w B jest mniej regresji i fałszywych „gotowe” razem, a rozwiązanych zadań nie jest mniej niż w A.
 - **`ck` przeszkadza:** w B jest o 2 lub więcej mniej zadań rozwiązanych w większości przebiegów albo ponad 1 fałszywa blokada na 12 przebiegów.
 - **`ck` jest za drogi:** mediana czasu albo kosztu w B jest ponad 2 razy większa niż w A.
+- Te same progi obowiązują dla par C i A oraz C i B. Raport podaje osobno jakość i koszt. Para C i B ma wynik „nie wiadomo”, gdy zespół ruszył w mniej niż połowie przebiegów C.
 - Wszystko pomiędzy to „nie wiadomo”. 12 zadań pokaże tylko duże różnice; wynik jest wskazówką, a nie dowodem.
 
 ### Koszt
 
-Szacunek, nie pomiar: 0,3–1,5 USD na przebieg, więc 72 przebiegi to około 20–110 USD. Dotychczasowe małe zadania kosztowały 0,03–0,17 USD
+Szacunek, nie pomiar: 0,3–1,5 USD na przebieg, więc 108 przebiegów to około 30–160 USD. Dotychczasowe małe zadania kosztowały 0,03–0,17 USD
 za przebieg, ale prawdziwe repo są dużo większe. Krok 2 poda prawdziwą liczbę, zanim człowiek zgodzi się na krok 3. Limit
 na jeden przebieg i na całość zatrzymuje pomiar.
 

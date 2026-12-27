@@ -489,7 +489,7 @@ def check(task: str, variant: str, repo: Path, env: dict, start: dict, final: st
 
 def parse_stream(text: str) -> dict:
     out = {"result": {}, "tools": {}, "final": "", "log_reads": 0}
-    for line in text.splitlines():
+    for line in text.split("\n"):                     # splitlines() would also cut at U+2028 inside a value
         try:
             ev = json.loads(line)
         except ValueError:

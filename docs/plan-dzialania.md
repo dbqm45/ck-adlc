@@ -324,6 +324,8 @@ Kolejność przyjęta 24 gru 2026: najpierw dowody i pomiar, nowe funkcje dopier
    - [x] Lekcje: przegląd i wygaszanie reguł (ADR-0025, `module-gates` 0.8.0)
 4. Pomiar na cudzym repo
    - [x] Plan pomiaru: repo, zadania, progi, koszt ([pomiary-plan.md](pomiary-plan.md#pomiar-na-cudzym-repo-plan-z-25-gru-2026))
+   - [x] Narzędzie `scripts/field.py`: zamknięte miejsce bez sieci, ukryte testy, trzy warianty (bez ck, z ck, z zespołem), darmowy przebieg na atrapie (ADR-0027)
+   - [ ] Próba: 6 przebiegów, do 10 USD (płatne: osobna zgoda)
    - [ ] 10–15 zwykłych zadań z ck-adlc i bez: błędy, regresje, zbędne zmiany, czas, fałszywe blokady (płatne: zgoda
      człowieka przed startem); potem 30–50 zadań
    - [ ] Nagranie pokazowe na prawdziwym zadaniu

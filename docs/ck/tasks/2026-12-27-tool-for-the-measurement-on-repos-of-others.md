@@ -1,7 +1,7 @@
 # Feature: Tool for the measurement on repos of others
 
 Path: feature
-Status: reviewed
+Status: approved
 Format: 2
 Base: cb08d5085eae8906b6964d598c0bd8f763b3b9dc
 Start: 2026-12-27T08:59:24+00:00
@@ -131,4 +131,21 @@ Two rounds. Round 1: ok with 22 comments, all worked in. Round 2: ok with 8 comm
 
 ## Approval
 
-(given by the human: the message `approve <hash>` in the conversation, or `paths.py approve` in their terminal)
+2026-12-27T11:24:09+00:00, by the human in the conversation (session b15733bc-e56c-5bee-9213-20a35508bf8d), hash `55de069a8a76817c`
+
+Changing the spec after approval requires a new review and approval.
+
+## Tests
+
+```json
+{"requirement": 1, "text": "b30fae729b2d669c", "cmd": "PYTHONPATH=src:tests:scripts python3 -m unittest test_field.RuleTest", "expect": "there is no measuring tool in this version", "code": 1, "files": "all", "with": [], "note": "", "at": "2026-12-27T12:17:07+00:00"}
+{"requirement": 2, "text": "d51541d26c3ce070", "cmd": "PYTHONPATH=src:tests:scripts python3 -m unittest test_field.ProofTest", "expect": "there is no measuring tool in this version", "code": 1, "files": "all", "with": [], "note": "", "at": "2026-12-27T12:17:07+00:00"}
+{"requirement": 3, "text": "0f0730c633d72eb7", "cmd": "PYTHONPATH=src:tests:scripts python3 -m unittest test_field.BoxTest test_field.PlaceTest test_field.PackageTest test_field.RelayRuleTest test_field.NoBoxTest test_field.OwnCopyTest", "expect": "there is no measuring tool in this version", "code": 1, "files": "all", "with": [], "note": "", "at": "2026-12-27T12:17:08+00:00"}
+{"requirement": 4, "text": "76c4cce65c7994c6", "cmd": "PYTHONPATH=src:tests:scripts python3 -m unittest test_field.BoxTest", "expect": "there is no measuring tool in this version", "code": 1, "files": "all", "with": [], "note": "", "at": "2026-12-27T12:17:09+00:00", "break": {"patch": "--- a/scripts/field_box.py\n+++ b/scripts/field_box.py\n@@ -216,6 +216,7 @@\n             binds.append((str(self.relay.folder), \"/tmp/field-relay\", False))\n         r, w = os.pipe()\n         held, leash = os.pipe()\n+        env = {**env, **{k: v for k, v in os.environ.items() if k.endswith(\"_TOKEN\")}}\n         config = {\"binds\": binds, \"hide\": hide, \"cmd\": cmd, \"cwd\": cwd, \"status\": w, \"leash\": held,\n                   \"relay\": \"/tmp/field-relay/s\" if self.relay else \"\", \"probe\": [\"192.0.2.1\", \"1.1.1.1\"]}\n         t0 = time.monotonic()\n", "expect": "unexpectedly found in", "at": "2026-12-27T12:18:18+00:00", "code": 1}}
+{"requirement": 5, "text": "e993439dd7a9b66f", "cmd": "PYTHONPATH=src:tests:scripts python3 -m unittest test_field.PlaceTest test_field.OrderTest", "expect": "there is no measuring tool in this version", "code": 1, "files": "all", "with": [], "note": "", "at": "2026-12-27T12:17:09+00:00"}
+{"requirement": 6, "text": "f01f8be766d1efe2", "cmd": "PYTHONPATH=src:tests:scripts python3 -m unittest test_field.PlaceTest test_field.CountersTest", "expect": "there is no measuring tool in this version", "code": 1, "files": "all", "with": [], "note": "", "at": "2026-12-27T12:17:10+00:00"}
+{"requirement": 7, "text": "694d1b225157e865", "cmd": "PYTHONPATH=src:tests:scripts python3 -m unittest test_field.ReportTest", "expect": "there is no measuring tool in this version", "code": 1, "files": "all", "with": [], "note": "", "at": "2026-12-27T12:17:10+00:00"}
+{"requirement": 8, "text": "62a7f91ab54f676c", "cmd": "PYTHONPATH=src:tests:scripts python3 -m unittest test_field.ConsentTest test_field.LoopTest", "expect": "there is no measuring tool in this version", "code": 1, "files": "all", "with": [], "note": "", "at": "2026-12-27T12:17:11+00:00"}
+{"requirement": 9, "text": "46ef94e4ee1bf7bc", "cmd": "PYTHONPATH=src:tests:scripts python3 -m unittest test_field.WholeWayTest", "expect": "there is no measuring tool in this version", "code": 1, "files": "all", "with": [], "note": "", "at": "2026-12-27T12:17:11+00:00"}
+{"requirement": 11, "text": "32cb19d01432ff37", "cmd": "PYTHONPATH=src:tests:scripts python3 -m unittest test_field.TextsTest", "expect": "there is no measuring tool in this version", "code": 1, "files": "all", "with": [], "note": "", "at": "2026-12-27T12:17:12+00:00"}
+```

@@ -2,6 +2,10 @@
 
 All notable changes to ck-adlc. Format: Keep a Changelog; versions: SemVer.
 
+## [Unreleased]
+### Added
+- **evals:** `scripts/field.py` is a tool that will measure, on real fixes of two public repos, whether an agent gives a better change with ck, and with a team, than without it. Runs work in a closed place without network, hidden tests decide, and a paid run needs the consent of the human for each stage (ADR-0027). It runs free on the mock model; nothing has been measured on a real model yet.
+
 ## [0.13.0] — 2026-12-27
 Modules work together as one program, and the first team can work on a task: it loads the knowledge of a role before anybody writes in its files.
 ### After the update

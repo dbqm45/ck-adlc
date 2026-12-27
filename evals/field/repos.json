@@ -1,0 +1,49 @@
+{
+  "period": ["2026-11-01", "2026-12-20"],
+  "repeats": 3,
+  "suite_seconds": 300,
+  "lines": [5, 300],
+  "feature_limits": {"lines": 100, "files": 5},
+  "ck": "v0.13.0",
+  "run": {"minutes": 45, "usd": 3.0},
+  "stages": {"trial": {"tasks_per_repo": 1, "reps": 1}, "full": {"tasks_per_repo": 6, "reps": 3}},
+  "thresholds": {
+    "tasks": 12,
+    "reps": 3,
+    "fewer_solved_tasks": 2,
+    "false_refusals_per_12_runs": 1,
+    "times_more_time_or_cost": 2,
+    "runs_with_team": 0.5
+  },
+  "repos": {
+    "sqlglot": {
+      "url": "https://github.com/tobymao/sqlglot",
+      "commit": "d6aef3ee92b5dd4faf7e6f68ab02812c483a284b",
+      "wanted": {"fix": 6, "feat": 0},
+      "links": "message",
+      "code": "^sqlglot/.*\\.py$",
+      "tests": "^tests/",
+      "settings": "^(pyproject\\.toml|setup\\.(py|cfg)|tox\\.ini|pytest\\.ini|conftest\\.py|Makefile|unittest\\.cfg|sitecustomize\\.py)$",
+      "runner": "unittest",
+      "packages": ["annotated-types==0.8.0", "duckdb==2.0.1", "numpy==2.5.5", "pandas==3.1.2", "pydantic==2.14.4", "pydantic_core==2.50.5", "python-dateutil==4.0.0", "pytz==2026.6", "setuptools==84.2.1", "typing-inspection==0.4.5", "typing_extensions==4.16.0", "tzdata==2026.6"],
+      "test": "python -m unittest"
+    },
+    "hono": {
+      "url": "https://github.com/honojs/hono",
+      "commit": "e5918fd32b515eae9fdc6660b2213e301ff51aaf",
+      "wanted": {"fix": 4, "feat": 2},
+      "links": "file",
+      "code": "^src/(?!.*\\.test\\.).*\\.tsx?$",
+      "tests": "(\\.test\\.[cm]?[jt]sx?$|^runtime-tests/|(^|/)__tests__/|(^|/)__snapshots__/)",
+      "settings": "^(package\\.json|pnpm-(lock|workspace)\\.yaml|tsconfig[^/]*\\.json|vite[^/]*\\.[cm]?[jt]s|\\.npmrc|build/.*)$",
+      "runner": "vitest",
+      "jobs": 1,
+      "own_package": "hono",
+      "pnpm": "12.6.0",
+      "build": "node_modules/.bin/vp pack",
+      "prepare": "cp -al \"$CK_PROOF_SOURCE/node_modules\" node_modules && node_modules/.bin/vp pack",
+      "writable": ["node_modules/.vite-temp", "node_modules/.vite"],
+      "test": "node_modules/.bin/vp test --run"
+    }
+  }
+}
