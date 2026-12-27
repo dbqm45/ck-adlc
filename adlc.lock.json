@@ -8,8 +8,18 @@
     },
     "module-paths": {
       "source": "./modules/module-paths",
-      "version": "0.9.3",
-      "sha256": "34216f6da25d8a9c9c5b44a49a4ec7f8ef513efd2e551a355835547fde29cf80"
+      "version": "0.10.0",
+      "sha256": "66000bb9d49389d3ba530c7747a87fe7ab59bd4637f8bde43915509651a28430"
+    },
+    "module-team": {
+      "source": "./modules/module-team",
+      "version": "0.1.0",
+      "sha256": "1d2b32b8958f027fd96edde473c4ecef5f158a06e262b58c03a6a10023e53704"
+    },
+    "module-team-it": {
+      "source": "./modules/module-team-it",
+      "version": "0.1.0",
+      "sha256": "fdebd3f9eb9266ef6e2fc0cbb4b6962d811a099314b5e7fc943cbc5cc0fa2776"
     }
   }
 }

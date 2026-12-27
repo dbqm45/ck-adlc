@@ -2,7 +2,9 @@
   "modules": {
     "enabled": [
       "module-gates",
-      "module-paths"
+      "module-paths",
+      "module-team",
+      "module-team-it"
     ],
     "required": [
       "module-gates"
