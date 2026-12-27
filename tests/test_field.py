@@ -1007,7 +1007,8 @@ class WholeWayTest(Case):
     def test_known_agents_give_known_results(self):
         r = Repo(self.tmp / "src")
         r.commit("fix: half\n\nFixes #1", {"calc.py": CALC.replace("// 2", "/ 2") + PAD, "tests/test_calc.py": TESTS + HALF})
-        F.write_json(self.data / "repos.json", r.config())
+        # a proof of ck links files of the repo into its copy: that works only when both are on one disk of the box
+        F.write_json(self.data / "repos.json", r.config(prepare='cp -al "$CK_PROOF_SOURCE/README.md" linked.txt'))
         self.text(1)
         self.assertEqual(F.main(["pick", "--work", str(self.work)], self.data), 0)
         out, log = self.tmp / "out", io.StringIO()
@@ -1030,6 +1031,22 @@ class WholeWayTest(Case):
         self.assertTrue(F.surprises(good, "nothing"))
         self.assertTrue(F.surprises({**good, "solved": False}, "fix"))
         self.assertTrue(F.surprises({"technical": "x"}, "fix"))
+        self.assertTrue(F.surprises({**good, "step_errors": ["no proof"]}, "fix"))
+        by_ck = {**good, "variant": "B"}
+        self.assertEqual(F.surprises(by_ck, "fix"), [])
+        self.assertIn("handed a right fix over", F.surprises({**by_ck, "escalations": 1}, "fix")[0])
+
+    def test_a_failed_command_of_the_mock_is_seen(self):
+        def line(**more):
+            return json.dumps({"type": "user", "message": {"content": [{"type": "tool_result", "content": "Exit code 1", **more}]}})
+        self.assertEqual(F.step_errors("\n".join(["not json", '{"type": "result"}', line(), line(is_error=True)])), ["Exit code 1"])
+
+    def test_the_repro_runs_the_files_of_all_red_tests(self):
+        proof = {"fail_to_pass": ["tests.a.T.test_x", "tests.a.T.test_y", "tests.b.T.test_z"], "messages": ["AssertionError"]}
+        task = {"id": "t", "files": ["calc.py"], "tests": ["tests/a.py"], "parent": "p", "commit": "c"}
+        with mock.patch.object(F, "git", return_value="diff"):
+            steps = F.mock_steps(task, {"code": "calc", "runner": "unittest", "test": "python -m unittest"}, self.tmp, proof, "B", "fix")
+        self.assertIn("python -m unittest tests.a tests.b", steps[2])
 
 
 if __name__ == "__main__":

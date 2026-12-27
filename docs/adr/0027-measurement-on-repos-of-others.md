@@ -24,6 +24,9 @@ Real fixes from the history of public repos can, but the answer is public too, a
    three technical errors in a row stop the program, and the same command goes on also on another day, but not with another model, version of Claude Code, texts or settings.
 8. **Texts of issues are not committed.** They belong to their authors; `tasks.json` has the link and the sum. `field.py fetch` copies them word for word on the computer of the human,
    because a model that reads the page gives only a summary.
+9. **ck gets the commands that a team of the repo would give it.** `repos.json` names them: `hono` tests its own build, so its test command builds first, and its lint does not go through `pnpm`, which is not in the box.
+   With the commands found by ck alone, lint was red before the change, and ck handed every right fix over to the human.
+10. **In the free run each command of the mock agent has to work.** An end result as expected is not enough: a proof of ck that never ran looked fine this way.
 
 ## Rejected
 

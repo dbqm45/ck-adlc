@@ -34,7 +34,7 @@
       "wanted": {"fix": 4, "feat": 2},
       "links": "file",
       "code": "^src/(?!.*\\.test\\.).*\\.tsx?$",
-      "tests": "(\\.test\\.[cm]?[jt]sx?$|^runtime-tests/|(^|/)__tests__/|(^|/)__snapshots__/)",
+      "tests": "(\\.test\\.[cm]?[jt]sx?$|^runtime-tests/|(^|/)__tests__/|(^|/)__snapshots__/|(^|/)fixtures/)",
       "settings": "^(package\\.json|pnpm-(lock|workspace)\\.yaml|tsconfig[^/]*\\.json|vite[^/]*\\.[cm]?[jt]s|\\.npmrc|build/.*)$",
       "runner": "vitest",
       "jobs": 1,
@@ -43,7 +43,11 @@
       "build": "node_modules/.bin/vp pack",
       "prepare": "cp -al \"$CK_PROOF_SOURCE/node_modules\" node_modules && node_modules/.bin/vp pack",
       "writable": ["node_modules/.vite-temp", "node_modules/.vite"],
-      "test": "node_modules/.bin/vp test --run"
+      "test": "node_modules/.bin/vp test --run",
+      "commands": {
+        "test": "node_modules/.bin/vp pack && node_modules/.bin/vp test --run",
+        "lint": "node_modules/.bin/vp lint src runtime-tests build perf-measures benchmarks adapters"
+      }
     }
   }
 }

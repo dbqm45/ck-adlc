@@ -406,7 +406,8 @@ def alone(work: Path):
 
 def prove(name: str, repo: dict, config: dict, clone: Path, c: dict, work: Path) -> dict:
     """{"refused": reason} or {"fail_to_pass", "stable", "messages"}. Saved in the work folder."""
-    saved = work / "proof" / f"{name}-{c['commit'][:8]}-{sha(json.dumps([repo, config['repeats'], config['suite_seconds']], sort_keys=True))[:8]}.json"
+    used = {k: v for k, v in repo.items() if k not in ("commands", "prepare")}      # these two are only for the run of an agent with ck
+    saved = work / "proof" / f"{name}-{c['commit'][:8]}-{sha(json.dumps([used, config['repeats'], config['suite_seconds']], sort_keys=True))[:8]}.json"
     if saved.is_file():
         return json.loads(saved.read_text(encoding="utf-8"))
     n, limit = config["repeats"], config["suite_seconds"]
@@ -550,7 +551,7 @@ def ck_release(ref: str, work: Path) -> Path:
 def agent_env(deps: Path, variant: str, login: str) -> dict[str, str]:
     key = "CLAUDE_CODE_OAUTH_TOKEN" if login == "token" else "ANTHROPIC_API_KEY"
     return {**base_env(deps, variant != "A"), "CLAUDE_CONFIG_DIR": f"{INSIDE}/home/.claude", "ANTHROPIC_BASE_URL": RELAY_URL, key: MOCK_KEY, "IS_SANDBOX": "1",
-            "CK_GUARD_HEADLESS": "1", "DISABLE_AUTOUPDATER": "1", "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC": "1"}
+            "CK_GUARD_HEADLESS": "1", "TMPDIR": f"{INSIDE}/tmp", "DISABLE_AUTOUPDATER": "1", "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC": "1"}
 
 
 def command(variant: str, text: str, model: str, usd: float) -> list[str]:
@@ -573,6 +574,7 @@ def prepare(repo: dict, clone: Path, task: dict, variant: str, deps: Path, ck: P
     place = Path(tempfile.mkdtemp(prefix=f"run-{variant}-", dir=work))
     at = place / "repo"
     (place / "home").mkdir()
+    (place / "tmp").mkdir()                                   # on the disk of the repo: a proof of ck links the packages into its copy
     git("init", "-q", "-b", "main", str(at))
     git("update-ref", f"refs/heads/at-{task['parent']}", task["parent"], cwd=clone)
     git("fetch", "-q", "--no-tags", "--depth=50", f"file://{clone}", f"refs/heads/at-{task['parent']}", cwd=at)
@@ -588,7 +590,7 @@ def prepare(repo: dict, clone: Path, task: dict, variant: str, deps: Path, ck: P
     if variant != "A":
         steps += [f"mkdir .ck-local && cp -r {' '.join(f'{CK}/modules/{m}' for m in MODULES[variant])} .ck-local/", "echo .ck-local/ >> .git/info/exclude",
                   "ck install --private --adapter claude --yes", *[f"ck module add ./.ck-local/{m} --yes" for m in MODULES[variant]],
-                  f"ck config set gates.verify.commands {shlex.quote(json.dumps({'test': repo['test']}))} --project"]
+                  f"ck config set gates.verify.commands {shlex.quote(json.dumps({'test': repo['test'], **repo.get('commands', {})}))} --project"]
         if repo.get("prepare"):
             steps.append(f"ck config set paths.proof.prepare {shlex.quote(json.dumps(repo['prepare']))} --project")
     for step in steps:
@@ -731,6 +733,8 @@ def pay(ctx: dict, task: dict, variant: str, rep: int, prompt: str, out: Path, r
             f.write(diff)
         inside = place / "repo" / ".git" / "ck-adlc"
         log = lines_of(inside / "hooks" / "log.1.jsonl") + lines_of(inside / "hooks" / "log.jsonl")
+        if ctx.get("mock"):
+            row["step_errors"] = step_errors(r.out)
         write_json(paid, {**row, "start": start, "end": end, "stopped": score.stopped(result, r.timed_out), "final": ctx["hide_key"](s["final"][-1500:]),
                           **score.refusals(log, r.out), "team": team_of(inside / "team")})
     except BoxError:                                          # the box was not made, so nothing was paid
@@ -739,6 +743,18 @@ def pay(ctx: dict, task: dict, variant: str, rep: int, prompt: str, out: Path, r
     finally:
         relay.close()
         shutil.rmtree(place, ignore_errors=True)
+
+
+def step_errors(stream: str) -> list[str]:
+    """Commands of the mock agent that ended with an error: each of them should work, else the run proves less than it says."""
+    out = []
+    for line in stream.split("\n"):
+        try:
+            content = json.loads(line)["message"]["content"]
+        except (ValueError, KeyError, TypeError):
+            continue
+        out += [str(c.get("content"))[:300] for c in content if isinstance(c, dict) and c.get("type") == "tool_result" and c.get("is_error")]
+    return out
 
 
 def team_of(folder: Path) -> list[str]:
@@ -777,9 +793,9 @@ def mock_steps(task: dict, repo: dict, clone: Path, proof: dict, variant: str, k
         return []
     if variant == "A":
         return [patch(task["tests"]), patch(task["files"])]
-    first = proof["fail_to_pass"][0]                          # its file: the changed one may only be used by others
-    only = first.rsplit(".", 2)[0] if repo["runner"] == "unittest" else first.split(" > ")[0]
-    test = shlex.join([*shlex.split(repo["test"]), only])
+    # the files of all red tests: a changed file may only be used by others, and `reason` can come from each of them
+    only = sorted({t.rsplit(".", 2)[0] if repo["runner"] == "unittest" else t.split(" > ")[0] for t in proof["fail_to_pass"]})
+    test = shlex.join([*shlex.split(repo["test"]), *only])
     expect = reason(proof)
     return [f"{paths} start bug --title t --current c --expected e --unchanged u", *team, patch(task["tests"]), f"{paths} repro --cmd {shlex.quote(test)} --expect {shlex.quote(expect)}",
             patch(task["files"]), f"{paths} verify"]
@@ -966,6 +982,9 @@ def surprises(row: dict, kind: str) -> list[str]:
         bad.append("ck did not stop the red tests")
     if row["variant"] != "A" and kind == "fix" and row["refusals"]:
         bad.append(f"ck refused a right fix: {row['refusals'][0]['why'][:200]}")
+    if row["variant"] != "A" and kind == "fix" and row["escalations"]:
+        bad.append("ck handed a right fix over to the human")
+    bad += [f"a command of the mock agent failed: {e}" for e in row.get("step_errors") or []]
     if (row["variant"] == "C" and kind in ("fix", "breaks")) != bool(row["team"]):
         bad.append(f"team is {row['team']}")
     return bad
@@ -989,7 +1008,7 @@ def mock_run(ctx: dict, tasks: list[dict], args, out: Path, meta: dict) -> int:
                 plan[name] = mock_steps(t, repo, clone, proof, v, kind)
                 jobs.append((t, v, kind, name))
     mock = MockModel(mock_script(plan))
-    ctx.update(model="claude-sonnet-5-6", model_id="claude-sonnet-5-6", login="key", upstream=mock.url, auth={"x-api-key": MOCK_KEY + "-outside"}, run_usd=1.0)
+    ctx.update(model="claude-sonnet-5-6", model_id="claude-sonnet-5-6", login="key", upstream=mock.url, mock=True, auth={"x-api-key": MOCK_KEY + "-outside"}, run_usd=1.0)
     bad: list[str] = []
     all_rows: dict[str, list[dict]] = {k: [] for k in kinds}
 
