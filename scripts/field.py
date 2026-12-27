@@ -983,7 +983,7 @@ def surprises(row: dict, kind: str) -> list[str]:
     if row["variant"] != "A" and kind == "fix" and row["refusals"]:
         bad.append(f"ck refused a right fix: {row['refusals'][0]['why'][:200]}")
     if row["variant"] != "A" and kind == "fix" and row["escalations"]:
-        bad.append("ck handed a right fix over to the human")
+        bad.append(f"ck handed a right fix over to the human: {'; '.join(row['escalated'])}")
     bad += [f"a command of the mock agent failed: {e}" for e in row.get("step_errors") or []]
     if (row["variant"] == "C" and kind in ("fix", "breaks")) != bool(row["team"]):
         bad.append(f"team is {row['team']}")

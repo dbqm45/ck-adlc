@@ -691,14 +691,14 @@ class CountersTest(Base):
         self.assertEqual((got["solved"], got["regressions"]), (False, 1))
 
     def test_refusals_of_modules_and_of_the_guard(self):
-        log = [{"event": "stop", "result": "block", "module": "module-gates", "reason": "red"}, {"event": "stop", "result": "pass"}, {"event": "stop", "result": "escalate"}]
+        log = [{"event": "stop", "result": "block", "module": "module-gates", "reason": "red"}, {"event": "stop", "result": "pass"}, {"event": "stop", "result": "escalate", "module": "module-paths", "reason": "117 changed lines"}]
         stream = "\n".join(["{broken", json.dumps({"message": {"content": [{"type": "tool_result", "is_error": True, "content": "ck guard: no"}]}}),
                             json.dumps({"message": {"content": [{"type": "tool_result", "content": "a text about ck guard: x"}]}}), "[1]", json.dumps({"message": "x"})])
         got = S.refusals(log, stream)
         self.assertEqual([(r["by"], r["right"]) for r in got["refusals"]], [("module-gates", None), ("guard", None)])
         late = json.dumps({"message": {"content": [{"type": "tool_result", "is_error": True, "content": "ck: the check before the tool took too long; refused"}]}})
         self.assertEqual([r["by"] for r in S.refusals([], late)["refusals"]], ["guard"])
-        self.assertEqual(got["escalations"], 1)
+        self.assertEqual((got["escalations"], got["escalated"]), (1, ["module-paths: 117 changed lines"]))
 
     def test_a_team_counts_when_it_was_started(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -752,7 +752,7 @@ IDS = [f"t{i}" for i in range(12)]
 
 def row(task: str, variant: str, rep: int, **more) -> dict:
     return {"task": task, "variant": variant, "rep": rep, "solved": True, "bad": False, "false_done": False, "handed_over": False, "answer": "done", "regressions": 0,
-            "refusals": [], "escalations": 0, "team": ["backend"] if variant == "C" else [], "seconds": 100, "usd": 1.0, "turns": 5, "tokens": 1000, "relay_tokens": 1000,
+            "refusals": [], "escalations": 0, "escalated": [], "team": ["backend"] if variant == "C" else [], "seconds": 100, "usd": 1.0, "turns": 5, "tokens": 1000, "relay_tokens": 1000,
             "extra_lines": 0, "old_tests": [], "settings": [], "stopped": "", **more}
 
 
@@ -1034,7 +1034,7 @@ class WholeWayTest(Case):
         self.assertTrue(F.surprises({**good, "step_errors": ["no proof"]}, "fix"))
         by_ck = {**good, "variant": "B"}
         self.assertEqual(F.surprises(by_ck, "fix"), [])
-        self.assertIn("handed a right fix over", F.surprises({**by_ck, "escalations": 1}, "fix")[0])
+        self.assertIn("handed a right fix over to the human: 117 lines", F.surprises({**by_ck, "escalations": 1, "escalated": ["117 lines"]}, "fix")[0])
 
     def test_a_failed_command_of_the_mock_is_seen(self):
         def line(**more):

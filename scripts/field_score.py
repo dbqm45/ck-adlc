@@ -96,7 +96,8 @@ GUARD = re.compile(r"ck guard: |ck: the check before the tool ")
 
 
 def refusals(log: list[dict], stream: str) -> dict:
-    """Refusals of the modules from the hook log and of the guard from the session record; `escalations` apart."""
+    """Refusals of the modules from the hook log and of the guard from the session record; `escalations` apart, with their reasons."""
+    asked = [h for h in log if h.get("result") == "escalate"]
     found = [{"by": str(h.get("module") or h.get("event") or "ck"), "event": h.get("event"), "why": str(h.get("reason") or "")[:300], "right": None}
              for h in log if h.get("result") in ("block", "deny")]
     for line in stream.split("\n"):
@@ -110,7 +111,8 @@ def refusals(log: list[dict], stream: str) -> dict:
                 said = GUARD.search(text) if block.get("is_error") else None
                 if said:
                     found.append({"by": "guard", "event": "pre-tool", "why": text[said.start():][:300], "right": None})
-    return {"refusals": found, "escalations": sum(h.get("result") == "escalate" for h in log)}
+    return {"refusals": found, "escalations": len(asked),
+            "escalated": [f"{h.get('module') or 'ck'}: {h.get('reason') or 'no reason in the log'}"[:300] for h in asked]}
 
 
 def technical(result: dict, code: int, timed_out: bool, relay: list[dict]) -> str:
