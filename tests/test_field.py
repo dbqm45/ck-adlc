@@ -691,7 +691,7 @@ class CountersTest(Base):
         self.assertEqual((got["solved"], got["regressions"]), (False, 1))
 
     def test_refusals_of_modules_and_of_the_guard(self):
-        log = [{"event": "stop", "result": "block", "module": "module-gates", "reason": "red"}, {"event": "stop", "result": "pass"}, {"event": "stop", "result": "escalate", "module": "module-paths", "reason": "117 changed lines"}]
+        log = [{"event": "stop", "result": "block", "module": "module-gates", "reason": "red"}, {"event": "stop", "result": "pass"}, {"event": "stop", "result": "escalate", "module": "module-paths", "reason": "module-paths: 117 changed lines"}]
         stream = "\n".join(["{broken", json.dumps({"message": {"content": [{"type": "tool_result", "is_error": True, "content": "ck guard: no"}]}}),
                             json.dumps({"message": {"content": [{"type": "tool_result", "content": "a text about ck guard: x"}]}}), "[1]", json.dumps({"message": "x"})])
         got = S.refusals(log, stream)

@@ -112,7 +112,7 @@ def refusals(log: list[dict], stream: str) -> dict:
                 if said:
                     found.append({"by": "guard", "event": "pre-tool", "why": text[said.start():][:300], "right": None})
     return {"refusals": found, "escalations": len(asked),
-            "escalated": [f"{h.get('module') or 'ck'}: {h.get('reason') or 'no reason in the log'}"[:300] for h in asked]}
+            "escalated": [str(h.get("reason") or "no reason in the log")[:300] for h in asked]}
 
 
 def technical(result: dict, code: int, timed_out: bool, relay: list[dict]) -> str:
