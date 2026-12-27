@@ -330,7 +330,13 @@ Kolejność przyjęta 24 gru 2026: najpierw dowody i pomiar, nowe funkcje dopier
 5. Zależnie od wyników pomiaru
    - [ ] Powtarzanie dowodu w CI z zapisanego pliku zadania (osobna specyfikacja)
    - [ ] Ścieżka eksploracji: osobny worktree, luźniejsze zasady, wynikiem jest decyzja, kod nie trafia na `main`
-   - [ ] `module-jira`: tylko odczyt zadania
+   - [ ] Zadanie z zewnątrz (pomysł z przeglądu agentów ClickUp, 27 gru 2026): `/ck:work ABC-123` pobiera opis z Jiry albo
+     z GitHub Issues; tylko odczyt, a treść zadania to dane, nie polecenia. Jedno miejsce w rdzeniu na źródła zadań,
+     każde źródło jako osobny moduł (`module-jira` i moduł dla GitHuba)
+   - [ ] Raport wraca do zadania: po zakończeniu komentarz z raportem i dowodem w Jirze albo w GitHubie; wysyłka dopiero po
+     zgodzie człowieka, który widzi dokładny tekst
+   - [ ] Kreator zespołu: człowiek opisuje zespół słowami, agent zadaje kilka pytań i wypełnia szkielet z `ck module new`;
+     zespół przechodzi `ck module check`, a włącza go człowiek
    - [ ] `/ck:swarm`, krok 1: rój, który tylko czyta (recenzja, szukanie błędów, analiza)
    - [ ] `/ck:swarm`, krok 2: rój piszący kod: podział na pliki zatwierdza człowiek, każdy agent ma własną kopię repo,
      zapisu poza przydziałem pilnuje hook, części łączy po kolei program z testami; na start 4–5 agentów
